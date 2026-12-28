@@ -45,8 +45,9 @@ func JSONBrute(p Poster, o Options, onProgress func(done, total int, msg string)
 	total := len(combos)
 
 	// 失败基线：一组必然错误的提交（仅取响应体尺寸/状态）。
-	bStatus, bBody, _, berr := postJSONFull(p, endpoint, applyJSON(o.JSONTemplate, "__nl__", "__nl__"))
+	bStatus, bBody, bHeader, berr := postJSONFull(p, endpoint, applyJSON(o.JSONTemplate, "__nl__", "__nl__"))
 	baseSize := len(bBody)
+	base := newLoginBaseline(bStatus, bBody, bHeader)
 	if berr != nil {
 		baseSize = 0
 	} else if sig := lockoutSignal(bStatus, bBody); sig != "" {
@@ -76,11 +77,25 @@ func JSONBrute(p Poster, o Options, onProgress func(done, total int, msg string)
 			return hits, fmt.Errorf("检测到锁号/限流信号（%s）：已立即停止对 %s 的 JSON 登录爆破"+
 				"（已尝试 %d/%d 组）。请稍后人工复核，避免锁死真实账号", sig, endpoint, i+1, len(combos))
 		}
-		if status == 200 &&
-			(o.SuccessContains == "" || strings.Contains(rbody, o.SuccessContains)) &&
-			(baseSize == 0 || rbody != bBody) {
+		// 命中判定：语义优先（success/token/error/code 字段 + Set-Cookie 变动），
+		// 无任何语义信号时才回退「200 + 偏离基线」的既有启发式。
+		hit, why := false, ""
+		baseDiff := baseSize == 0 || rbody != bBody
+		if status == 200 && baseDiff &&
+			(o.SuccessContains == "" || strings.Contains(rbody, o.SuccessContains)) {
+			hit, why = judgeJSONSuccess(rbody, header, base)
+		} else if status < 400 {
+			// 状态码不是 200（201/202 建会话等）但语义明确成功：同样采信
+			if v, w := jsonSemanticVerdict(rbody); v > 0 {
+				hit, why = true, "响应语义为成功（"+w+"）"
+			}
+		}
+		if hit {
 			onProgress(i+2, total, progress) // 命中：不标失败
 			ev := jsonEvidence(endpoint, body, status, rbody, header, bStatus, baseSize)
+			if why != "" {
+				ev.Summary += "；判定依据：" + why
+			}
 			hits = append(hits, Hit{
 				Type: "json-api", User: c.u, Password: c.pw, URL: endpoint,
 				Note:     "JSON API 登录命中为启发式判定，请人工复核",

@@ -124,8 +124,10 @@ func BruteMultiStep(p Poster, opts Options, steps []Step,
 	// 失败基线：用 probe 凭据完整走一遍两步（第二步失败响应作为基线）。
 	base := runner.attempt("__nl_probe__", "__nl_probe__")
 	baseStatus, baseSize := base.status, len(base.body)
+	baseLB := newLoginBaseline(baseStatus, base.body, base.header)
 	if base.err != nil {
 		baseStatus = 0 // 与 Brute 同口径：基线请求失败 → 只按启发式判定
+		baseLB.Status = 0
 	}
 	if base.lockSignal != "" {
 		return nil, fmt.Errorf("失败基线即触发锁号/限流信号（%s）：已停止对 %s 的爆破，避免误锁真实账号",
@@ -166,10 +168,18 @@ func BruteMultiStep(p Poster, opts Options, steps []Step,
 			onProgress(i+2, total, progress+" [失败: "+FailureUnknown+"]")
 			continue
 		}
-		if isSuccess(out.status, out.body, baseStatus, baseSize) &&
-			(!out.singleStepFinal || isRedirectStatus(out.status)) {
+		ok, why := judgeLoginSuccess(out.status, out.body, out.header, baseLB)
+		if out.singleStepFinal {
+			// 用户名优先页在第一步就收尾：只认 3xx，200 更可能是「用户名不存在」
+			ok, why = isRedirectStatus(out.status), ""
+		}
+		if ok && (!out.singleStepFinal || isRedirectStatus(out.status)) {
 			onProgress(i+2, total, progress) // 命中：不标失败
-			hits = append(hits, buildMultiStepHit(c.u, c.pw, out, baseStatus, baseSize))
+			h := buildMultiStepHit(c.u, c.pw, out, baseStatus, baseSize)
+			if why != "" {
+				h.Evidence += "；判定依据：" + why
+			}
+			hits = append(hits, h)
 			break
 		}
 		cat := notifyFailure(&opts, c.u, out.status, out.body)

@@ -520,8 +520,9 @@ func Brute(p Poster, opts Options, onProgress func(done, total int, msg string))
 			baselineFields[form.CaptchaField] = code
 		}
 	}
-	bStatus, bBody, _, berr := postFormFull(p, form.Action, baselineFields)
+	bStatus, bBody, bHeader, berr := postFormFull(p, form.Action, baselineFields)
 	baseSize := len(bBody)
+	base := newLoginBaseline(bStatus, bBody, bHeader)
 	if berr != nil {
 		bStatus = 0
 	}
@@ -573,9 +574,12 @@ func Brute(p Poster, opts Options, onProgress func(done, total int, msg string))
 			return hits, fmt.Errorf("检测到锁号/限流信号（%s）：已立即停止对 %s 的爆破"+
 				"（已尝试 %d/%d 组）。请稍后人工复核，避免锁死真实账号", sig, pageURL, i+1, len(combos))
 		}
-		if isSuccess(rStatus, rBody, bStatus, baseSize) {
+		if ok, why := judgeLoginSuccess(rStatus, rBody, rHeader, base); ok {
 			onProgress(i+2, total, progress) // 命中：不标失败
 			ev := formEvidence(form.Action, fields, rStatus, rBody, rHeader, bStatus, baseSize)
+			if why != "" {
+				ev.Summary += "；判定依据：" + why
+			}
 			hits = append(hits, Hit{
 				User: c.u, Password: c.pw, URL: form.Action,
 				Note:     submitTargetNote,
