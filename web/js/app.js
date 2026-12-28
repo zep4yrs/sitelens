@@ -645,8 +645,28 @@ function startScan() {
 
   /* 后端 /api/scan 从 body 顶层读取各选项（data.get("deep") 等），必须平铺不能嵌套 */
   var payload = Object.assign({ url: url }, options);
+  var loginURL = document.getElementById("scan-login-url").value.trim();
+  if (loginURL) {
+    var loginUser = document.getElementById("scan-login-user").value;
+    var loginPass = document.getElementById("scan-login-pass").value;
+    if (!loginUser || !loginPass) {
+      var authHint = document.getElementById("hint");
+      if (authHint) { authHint.textContent = "填写登录地址后，还需要填写用户名和密码"; authHint.className = "hint warn"; }
+      return;
+    }
+    payload.auth_login = {
+      url: loginURL,
+      user_field: document.getElementById("scan-login-user-field").value.trim(),
+      pass_field: document.getElementById("scan-login-pass-field").value.trim(),
+      username: loginUser,
+      password: loginPass,
+      success_marker: document.getElementById("scan-login-marker").value.trim()
+    };
+  }
   if (preflightId && preflightFor === url) payload.preflight_id = preflightId;
-  lastScanPayload = payload;
+  // 「继续扫描」不缓存一次性登录凭据；敏感字段只随当前请求发送。
+  lastScanPayload = Object.assign({}, payload);
+  delete lastScanPayload.auth_login;
   runScanPayload(payload, options);
 }
 
@@ -662,6 +682,14 @@ function runScanPayload(payload, options) {
 
   api.post("/api/scan", payload)
     .then(function (r) {
+      if (payload.auth_login) {
+        ["scan-login-user", "scan-login-pass"].forEach(function (id) {
+          var field = document.getElementById(id);
+          if (field) field.value = "";
+        });
+        payload.auth_login.username = "";
+        payload.auth_login.password = "";
+      }
       /* URL 自动修正回显：后端只改格式不改目标，修正说明必须让用户看见 */
       if (r && r.url_corrections && r.url_corrections.length) {
         toast("地址已自动修正：" + r.url_corrections.join("、"), "ok");
@@ -762,7 +790,28 @@ window.resumePartialScan = function () {
   document.getElementById("url").value = url;
   if (lastScanPayload && lastScanPayload.url === url) {
     toast("按上次参数重新扫描…", "ok");
-    runScanPayload(JSON.parse(JSON.stringify(lastScanPayload)), lastScanPayload);
+    var replayPayload = JSON.parse(JSON.stringify(lastScanPayload));
+    var loginURL = document.getElementById("scan-login-url").value.trim();
+    if (loginURL) {
+      var loginUser = document.getElementById("scan-login-user").value;
+      var loginPass = document.getElementById("scan-login-pass").value;
+      if (!loginUser || !loginPass) {
+        var loginDetails = document.getElementById("scan-auth-login");
+        if (loginDetails) loginDetails.open = true;
+        toast("账号密码不会保存到续扫参数，请重新填写后再继续", "err");
+        document.getElementById("scan-login-user").focus();
+        return;
+      }
+      replayPayload.auth_login = {
+        url: loginURL,
+        user_field: document.getElementById("scan-login-user-field").value.trim(),
+        pass_field: document.getElementById("scan-login-pass-field").value.trim(),
+        username: loginUser,
+        password: loginPass,
+        success_marker: document.getElementById("scan-login-marker").value.trim()
+      };
+    }
+    runScanPayload(replayPayload, lastScanPayload);
     return;
   }
   startScan();

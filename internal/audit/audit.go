@@ -92,7 +92,11 @@ var skipDirs = map[string]bool{
 var textExt = map[string]bool{
 	".py": true, ".js": true, ".jsx": true, ".ts": true, ".tsx": true,
 	".php": true, ".java": true, ".go": true,
-	".rb": true, ".html": true, ".css": true, ".json": true, ".yaml": true,
+	".cs": true, ".csx": true,
+	".c": true, ".h": true, ".cc": true, ".cpp": true, ".cxx": true, ".hpp": true,
+	".vue": true, ".svelte": true,
+	".rb": true, ".html": true, ".htm": true, ".css": true, ".scss": true, ".xml": true,
+	".json": true, ".yaml": true,
 	".yml": true, ".md": true, ".txt": true, ".sql": true, ".sh": true,
 	".env": true, ".ini": true, ".cfg": true,
 }
@@ -113,10 +117,11 @@ type Finding struct {
 
 // Report 审计报告。
 type Report struct {
-	Findings   []Finding      `json:"findings"`
-	Files      int            `json:"files"`
-	Lines      int            `json:"lines"`
-	BySeverity map[string]int `json:"by_severity"`
+	Findings      []Finding      `json:"findings"`
+	Files         int            `json:"files"`
+	Lines         int            `json:"lines"`
+	BySeverity    map[string]int `json:"by_severity"`
+	RuleLanguages []string       `json:"rule_languages,omitempty"`
 	// 25A 源码预览（server 侧填充，audit 引擎不感知）：
 	// Sources 为文本源码相对路径；Contents 为 UTF-8 文本全量内容（不截断——
 	// 用户拍板；单文件上限由上传/解压 8MB 闸门把守，总量可控）。
@@ -165,6 +170,27 @@ func CollectSources(root string) (sources []string, contents map[string]string) 
 // Run 审计目录或单文件（既有行为不变；AU-02/03 附加能力见 RunWithOptions）。
 func Run(root string, cfg config.AuditConfig, onProgress func(done, total int, msg string)) (*Report, error) {
 	return run(root, cfg, RunOptions{}, onProgress, nil)
+}
+
+func auditRuleLanguage(ext string) string {
+	switch ext {
+	case "py":
+		return "Python"
+	case "js", "ts":
+		return "JavaScript / TypeScript"
+	case "java":
+		return "Java"
+	case "go":
+		return "Go"
+	case "php":
+		return "PHP"
+	case "cs":
+		return "C# / .NET"
+	case "cxx":
+		return "C / C++"
+	default:
+		return ""
+	}
 }
 
 // run 是 Run 的核心实现。wb 非空时（P4）顺带把白盒发现实体化进图；
@@ -216,6 +242,7 @@ func run(root string, cfg config.AuditConfig, opts RunOptions,
 	rep := &Report{Findings: []Finding{}, BySeverity: map[string]int{
 		"high": 0, "medium": 0, "low": 0}}
 	ruleHits := map[string]int{}
+	ruleLanguages := map[string]bool{}
 	taintHits := 0
 	for i, fp := range files {
 		st, serr := os.Stat(fp)
@@ -244,6 +271,19 @@ func run(root string, cfg config.AuditConfig, opts RunOptions,
 			ruleExt = "ts"
 		case "jsx":
 			ruleExt = "js"
+		case "vue", "svelte":
+			ruleExt = "js"
+		case "htm":
+			ruleExt = "html"
+		case "scss":
+			ruleExt = "css"
+		case "csx":
+			ruleExt = "cs"
+		case "c", "h", "cc", "cpp", "cxx", "hpp":
+			ruleExt = "cxx"
+		}
+		if language := auditRuleLanguage(ruleExt); language != "" {
+			ruleLanguages[language] = true
 		}
 		lines := strings.Split(string(data), "\n")
 
@@ -347,6 +387,10 @@ func run(root string, cfg config.AuditConfig, opts RunOptions,
 	for _, f := range rep.Findings {
 		rep.BySeverity[f.Severity]++
 	}
+	for language := range ruleLanguages {
+		rep.RuleLanguages = append(rep.RuleLanguages, language)
+	}
+	sort.Strings(rep.RuleLanguages)
 	rep.Files = len(files)
 	// AU-02/03 附加处理：基线/更新基线/diff/SCA（RunOptions 零值时零副作用）。
 	if err := applyRunOptions(rep, root, opts); err != nil {

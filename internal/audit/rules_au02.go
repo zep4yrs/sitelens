@@ -126,6 +126,45 @@ var au02Rules = []rule{
 	mustRule("GO-TEMPLATE", "high", "go", "template.HTML 等绕过自动转义（XSS）",
 		`\btemplate\.(?:HTML|JS|URL|CSS|HTMLAttr)\s*\(`,
 		"避免 template.HTML 包裹不可信输入；插入前先消毒"),
+	mustRule("GO-SQLI-CONCAT", "high", "go", "SQL 调用包含字符串拼接",
+		`(?:db|tx|conn)\.(?:Query|QueryRow|Exec|QueryContext|ExecContext)\s*\([^\n]*(?:"\s*\+|\+\s*[^,)]*\)`,
+		"将用户输入作为占位符参数传入，避免拼接 SQL 语句"),
+
+	// ---- C# / .NET ----
+	mustRule("CS-SQLI", "high", "cs", "SQL 命令动态拼接（SQL 注入）",
+		`(?:SqlCommand|Execute(?:Reader|Scalar|NonQuery))\s*\([^\n;]*(?:\+|string\.Format\s*\(|\$")`,
+		"改用参数化 SqlCommand.Parameters，禁止把输入拼进 SQL"),
+	mustRule("CS-CMD", "high", "cs", "Process.Start 参数动态拼接",
+		`Process\.Start\s*\([^\n;]*(?:\+|string\.Format\s*\(|\$")`,
+		"避免从请求或配置拼接进程参数；固定可执行文件并逐项校验参数"),
+	mustRule("CS-DESER", "high", "cs", "不安全的 .NET 对象反序列化",
+		`(?:BinaryFormatter|LosFormatter|NetDataContractSerializer)[^\n]*(?:Deserialize|\.Deserialize)\s*\(`,
+		"不要反序列化不可信数据；迁移到受限类型的安全格式"),
+	mustRule("CS-TLS", "high", "cs", "TLS 证书校验被关闭",
+		`(?:DangerousAcceptAnyServerCertificateValidator|ServerCertificateValidationCallback\s*=\s*[^;]*=>\s*true)`,
+		"恢复证书链和主机名验证；测试环境使用受信任的本地 CA"),
+	mustRule("CS-XSS", "medium", "cs", "请求内容直接写入 HTML 响应（XSS）",
+		`Response\.Write\s*\(\s*(?:Request\.|HttpContext\.Request\.)`,
+		"输出前按 HTML 上下文编码，避免直接回显请求参数"),
+	mustRule("CS-REDIRECT", "medium", "cs", "请求参数控制重定向地址",
+		`Response\.Redirect\s*\(\s*(?:Request\.|HttpContext\.Request\.)`,
+		"仅允许跳转到站内固定路径或经过白名单验证的地址"),
+
+	// ---- PHP ----
+	mustRule("PHP-SQLI", "high", "php", "SQL 查询动态拼接（SQL 注入）",
+		`(?:mysqli_query|mysql_query|->(?:query|exec))\s*\([^\n;]*(?:\.\s*\$|\$[A-Za-z_]|sprintf\s*\()`,
+		"改用 PDO/mysqli 预处理语句和参数绑定，避免拼接用户输入"),
+	mustRule("PHP-DESER", "high", "php", "unserialize 处理不可信数据",
+		`\bunserialize\s*\(`,
+		"避免对外部数据调用 unserialize；优先使用 JSON 并校验结构"),
+
+	// ---- C / C++ ----
+	mustRule("CXX-UNSAFE-API", "high", "cxx", "使用不安全的缓冲区 API",
+		`\b(?:gets|strcpy|strcat|sprintf|vsprintf)\s*\(`,
+		"使用有长度约束的接口并校验输入长度；优先采用安全字符串类型"),
+	mustRule("CXX-SHELL", "high", "cxx", "system 调用附近包含外部输入",
+		`system\s*\([^\n]*(?:argv|input|param|request|user)`,
+		"避免 shell 命令执行；将固定命令与参数分离，并校验输入白名单"),
 
 	// ---- TypeScript（tsx 归一到 ts） ----
 	mustRule("TS-EVAL", "high", "ts", "eval/new Function 动态执行",

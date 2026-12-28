@@ -468,7 +468,7 @@
   .sl-version .ver-big{font:640 clamp(20px,2vw,27px)/1.35 var(--sl-sans);letter-spacing:-.5px}
   .sl-version>:nth-child(n+3){grid-column:1/-1}
   .sl-version .sl-mini-stack{color:var(--foreground)}
-  [data-sl-page="settings"] .doc-wrap{padding:clamp(14px,2.2vw,32px);line-height:1.9;max-height:57vh;scrollbar-gutter:stable}
+  [data-sl-page="settings"] .doc-wrap{padding:clamp(14px,2.2vw,32px);line-height:1.9;max-height:min(57vh,760px);overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
   [data-sl-page="settings"] .doc-wrap article{max-width:80ch;margin-inline:auto;animation:sl-page-in var(--t-med) var(--ease)}
   [data-sl-page="settings"] .doc-wrap h3{font-size:20px;letter-spacing:0}
   [data-sl-page="settings"] .doc-wrap h4{font-size:16px;line-height:1.6;margin:24px 0 7px}

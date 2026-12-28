@@ -37,9 +37,10 @@
     }).finally(function () { settingsLoading = false; });
   }
 
-  var LANGS = { py: "python", js: "javascript", jsx:"javascript", ts:"typescript", tsx:"typescript", php: "php", go: "go", sql: "sql",
-    html: "html", css: "css", json: "json", java: "java", rb: "ruby",
-    c: "c", cpp: "cpp", cc: "cpp", h: "cpp", sh: "shell", yml: "yaml", yaml: "yaml" };
+  var LANGS = { py: "python", js: "javascript", jsx:"javascript", ts:"typescript", tsx:"typescript", php: "php", go: "go",
+    cs: "csharp", csx: "csharp", c: "cpp", h: "cpp", cc: "cpp", cpp: "cpp", cxx: "cpp", hpp: "cpp",
+    vue:"javascript", svelte:"javascript", sql: "sql", html: "html", css: "css", json: "json", java: "java", rb: "ruby",
+    sh: "shell", yml: "yaml", yaml: "yaml" };
   var SEV_MARK = { critical: 8, high: 8, medium: 4, low: 2, info: 2 };
   var SEV_LINE = { critical: "audit-line-critical", high: "audit-line-high",
     medium: "audit-line-medium", low: "audit-line-low", info: "audit-line-low" };
@@ -93,7 +94,7 @@
 
   // 文件夹同时保留源码和只读预览用的文本文件。
   var DIR_OK_EXT = ["py", "js", "php", "go", "java", "ts", "tsx", "jsx", "html", "htm",
-    "css", "scss", "sql", "yml", "yaml", "json", "rb", "c", "h", "cpp", "cc", "sh", "md", "txt", "env", "ini", "xml"];
+    "css", "scss", "sql", "yml", "yaml", "json", "rb", "c", "h", "cpp", "cc", "cxx", "hpp", "cs", "csx", "vue", "svelte", "sh", "md", "txt", "env", "ini", "xml"];
   var DIR_SKIP_DIR = /(^|\/)(node_modules|\.git|vendor|dist|build|__pycache__|\.venv|venv|target|\.idea|\.vscode)(\/|$)/;
   var MAX_DIR_FILES = 800;
   var MAX_DIR_BYTES = 8 << 20;
@@ -615,6 +616,7 @@
     summaryEl.style.display = "grid";
     summaryEl.innerHTML =
       cell("扫描文件", r.files) + cell("代码行", (r.lines || 0).toLocaleString()) +
+      cell("语言规则", (r.rule_languages || []).join("、") || "通用规则") +
       cell("发现总数", (r.findings || []).length) +
       '<div class="cell"><span>高危</span><b><span class="badge danger">' + esc(sev.high || 0) + "</span></b></div>" +
       '<div class="cell"><span>中危</span><b><span class="badge warn">' + esc(sev.medium || 0) + "</span></b></div>" +
@@ -633,7 +635,12 @@
       window.slFixReview.mount({bar:reviewBar, list:outEl, report:r, locate:locateReview,
         previous:previous, keepIndex:function (snapshot) { nextReviewIndex = snapshot; }});
     } else if (!findings.length) {
-      outEl.innerHTML = '<p class="muted" style="font-size:13.5px">未命中任何规则线索。</p>';
+      var ruleLangs = (r.rule_languages || []).join("、");
+      outEl.innerHTML = '<div class="audit-empty-note"><b>已检查 ' + esc(r.files || 0) + ' 个文件、' +
+        esc((r.lines || 0).toLocaleString()) + ' 行，未匹配到当前规则线索。</b>' +
+        (ruleLangs ? '<p>本次适用的语言规则：' + esc(ruleLangs) + '；其他文本文件只运行通用规则。</p>' :
+          '<p>本次文件没有对应的专用语言规则，只运行了通用规则。</p>') +
+        '<p>静态规则未命中不代表代码没有漏洞。复杂数据流、运行环境、权限配置和业务逻辑仍需要结合代码路径与动态验证检查。</p></div>';
     } else {
       var html = '<div class="sec-title">审计发现 <span class="count">最多展示 120 条 · 点击跳转源码</span></div>';
       findings.slice(0, 120).forEach(function (f) {

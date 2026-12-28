@@ -11,7 +11,10 @@ import (
 
 func acceptsAuditFile(name string) bool {
 	switch strings.ToLower(filepath.Ext(name)) {
-	case ".py", ".js", ".jsx", ".ts", ".tsx", ".java", ".go", ".php":
+	case ".py", ".js", ".jsx", ".ts", ".tsx", ".java", ".go", ".php",
+		".cs", ".csx", ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".vue", ".svelte",
+		".rb", ".html", ".htm", ".css", ".scss", ".xml", ".json", ".yaml", ".yml",
+		".md", ".txt", ".sql", ".sh", ".env", ".ini", ".cfg":
 		return true
 	}
 	return false

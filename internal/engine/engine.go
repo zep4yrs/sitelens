@@ -73,6 +73,7 @@ type Options struct {
 	SubMaxWords    int                     // 子域名字典词数上限（0 = 用配置默认）
 	ProbePorts     []int                   // 端口探测端口集（nil = 用配置/默认常见端口集）
 	AuthCookie     string                  // 授权扫描 Cookie
+	AuthLogin      *config.AuthConfig      `json:"-"` // 本次扫描登录凭据；不写入 job/options
 	Graph          bool                    // 收集结构化事实图（4.0 P2，默认关；关时与 3.0 行为一致）
 	OnEvent        func(kind, text string) // 实时事件回调（阶段/命中/认证，nil = 不回调）
 	OnLive         func(LiveStats)         // 实时统计回调（请求/页面/拦截/速率，节流 ~250ms，nil = 不回调）
@@ -357,6 +358,11 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 	onProgress(5, "校验目标："+seedURL)
 
 	client := e.newClientWith(cfg, opts)
+	// 单次扫描提交的认证参数优先于全局设置；只保存在本次运行内存中。
+	authCfg := cfg.Auth
+	if opts.AuthLogin != nil {
+		authCfg = *opts.AuthLogin
+	}
 	authDone := false
 	// CP-02：认证矩阵注入（SLENS_AUTH_*；无配置零行为变化）。既有表单登录流
 	// 在下方 authn.Login 路径保持不变；矩阵配置非法时显式失败（不静默降级）。
@@ -389,12 +395,14 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 
 	// 认证深化：配置了登录流则以凭证登录，捕获的会话 Cookie 供
 	// 整次扫描（爬虫/DAST/目录探测）复用；用户显式给的 Cookie 优先
-	if cfg.Auth.LoginURL != "" && opts.AuthCookie == "" {
+	if authCfg.LoginURL != "" && opts.AuthCookie == "" {
 		dt, ds := diag.begin()
 		onProgress(8, "认证登录…")
-		emit("auth", "登录中："+cfg.Auth.LoginURL)
-		if cookie, ok, msg := authn.Login(client, cfg.Auth); ok {
-			client.SetCookie(cookie)
+		emit("auth", "登录中："+authCfg.LoginURL)
+		if cookie, ok, msg := authn.Login(client, authCfg); ok {
+			if cookie != "" {
+				client.SetCookie(cookie)
+			}
 			authDone = true
 			onProgress(9, "认证成功："+msg)
 			emit("auth", "登录成功（"+msg+"），后续扫描带认证态")
@@ -412,7 +420,7 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 	var home *httpx.Response
 	var ferr error
 	reused := false
-	if pf := opts.Preflight; pf.ValidFor(seedURL, opts.AuthCookie, time.Now()) {
+	if pf := opts.Preflight; authCfg.LoginURL == "" && pf.ValidFor(seedURL, opts.AuthCookie, time.Now()) {
 		home = pf.Response()
 		reused = true
 		diag.preflightReused = true
@@ -568,8 +576,8 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 		allLinks = append(allLinks, cr.AllLinks...)
 		// 认证深化：未配置 login_url 时，从爬到的表单里自动发现登录表单
 		// （含 password 输入框）并以凭证登录——DAST/目录探测随后带认证态
-		if cfg.Auth.LoginURL == "" && opts.AuthCookie == "" &&
-			cfg.Auth.Username != "" && cfg.Auth.Password != "" && !authDone {
+		if authCfg.LoginURL == "" && opts.AuthCookie == "" &&
+			authCfg.Username != "" && authCfg.Password != "" && !authDone {
 			sigs := make([]authn.FormSig, 0, len(cr.Forms))
 			for _, f := range cr.Forms {
 				if !f.HasPwd {
@@ -581,7 +589,7 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 				}
 				sigs = append(sigs, sg)
 			}
-			if cookie, ok, msg := authn.AutoDetect(client, sigs, baseURL, cfg.Auth); ok {
+			if cookie, ok, msg := authn.AutoDetect(client, sigs, baseURL, authCfg); ok {
 				client.SetCookie(cookie)
 				authDone = true
 				onProgress(45, "自动发现登录表单并登录："+msg)

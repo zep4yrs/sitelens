@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"cnb.cool/feng-qiao/sitelens/internal/config"
+	"cnb.cool/feng-qiao/sitelens/internal/htmlx"
 	"cnb.cool/feng-qiao/sitelens/internal/httpx"
 )
 
@@ -37,23 +38,75 @@ func Login(client *httpx.Client, cfg config.AuthConfig) (string, bool, string) {
 		cfg.PassField = "password"
 	}
 	client.SetTimeout(15 * time.Second)
+	var pageCookie string
+	formMsg := ""
+	// 先读取登录页，保留隐藏 CSRF 字段和页面建立的会话 Cookie；
+	// 许多本地靶场需要这两项，直接向 URL POST 用户名/密码会被登录框拒绝。
+	if page, err := client.GetFollow(cfg.LoginURL); err == nil && page != nil {
+		pageCookie = captureSetCookie(page)
+		if pageCookie != "" {
+			client.SetCookie(pageCookie)
+		}
+		formPageURL := page.FinalURL
+		if formPageURL == "" {
+			formPageURL = cfg.LoginURL
+		}
+		if sameOriginURL(cfg.LoginURL, formPageURL) {
+			for _, form := range htmlx.Parse(page.Body).Forms {
+				if !form.HasPassword {
+					continue
+				}
+				inputs := make([]InputSig, 0, len(form.Inputs))
+				for _, in := range form.Inputs {
+					inputs = append(inputs, InputSig{Name: in.Name, Type: in.Type, Value: in.Value})
+				}
+				cookie, ok, msg := LoginForm(client, form.Action, formPageURL, inputs, cfg)
+				if ok {
+					return mergeCookies(pageCookie, cookie), true, msg
+				}
+				formMsg = msg
+			}
+		}
+	}
 	resp, err := client.PostForm(cfg.LoginURL, map[string]string{
 		cfg.UserField: cfg.Username,
 		cfg.PassField: cfg.Password,
 	})
 	if err != nil {
+		if formMsg != "" {
+			return "", false, "表单登录失败（" + formMsg + "）：" + err.Error()
+		}
 		return "", false, "登录请求失败: " + err.Error()
 	}
 	if resp == nil {
 		return "", false, "登录响应为空"
 	}
-	cookie := captureSetCookie(resp)
+	responseCookie := captureSetCookie(resp)
+	cookie := mergeCookies(pageCookie, responseCookie)
 	marker := strings.TrimSpace(cfg.SuccessMarker)
-	if marker != "" && strings.Contains(resp.Body, marker) {
-		return cookie, true, "成功标记命中"
+	if marker != "" {
+		if strings.Contains(resp.Body, marker) {
+			return cookie, true, "成功标记命中"
+		}
+		return "", false, fmt.Sprintf("成功标记未命中（HTTP %d）", resp.Status)
 	}
-	if cookie != "" {
+	if loginRedirectedAway(resp, cfg.LoginURL) {
+		return cookie, true, "登录后收到站内跳转"
+	}
+	if resp.Status < 200 || resp.Status >= 400 {
+		return "", false, fmt.Sprintf("登录端点返回 HTTP %d", resp.Status)
+	}
+	if htmlx.Parse(resp.Body).HasPassword {
+		return "", false, fmt.Sprintf("登录响应仍显示密码表单（HTTP %d）", resp.Status)
+	}
+	if responseCookie != "" {
 		return cookie, true, "Set-Cookie 捕获"
+	}
+	if pageCookie != "" {
+		return pageCookie, true, "登录响应已离开密码表单"
+	}
+	if formMsg != "" {
+		return "", false, "未确认登录成功（" + formMsg + "; " + fmt.Sprintf("HTTP %d，无 Cookie 且成功标记未命中）", resp.Status)
 	}
 	return "", false, fmt.Sprintf("未确认登录成功（HTTP %d，无 Cookie 且成功标记未命中）", resp.Status)
 }
@@ -82,6 +135,53 @@ func captureSetCookie(resp *httpx.Response) string {
 		pairs = append(pairs, strings.TrimSpace(kv[0])+"="+strings.TrimSpace(kv[1]))
 	}
 	return strings.Join(pairs, "; ")
+}
+
+func mergeCookies(existing, updated string) string {
+	values := map[string]string{}
+	order := []string{}
+	for _, raw := range []string{existing, updated} {
+		for _, pair := range strings.Split(raw, ";") {
+			pair = strings.TrimSpace(pair)
+			parts := strings.SplitN(pair, "=", 2)
+			if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" {
+				continue
+			}
+			name := strings.TrimSpace(parts[0])
+			if _, ok := values[name]; !ok {
+				order = append(order, name)
+			}
+			values[name] = strings.TrimSpace(parts[1])
+		}
+	}
+	out := make([]string, 0, len(order))
+	for _, name := range order {
+		out = append(out, name+"="+values[name])
+	}
+	return strings.Join(out, "; ")
+}
+
+func loginRedirectedAway(resp *httpx.Response, pageURL string) bool {
+	if resp == nil || resp.Status < 300 || resp.Status >= 400 {
+		return false
+	}
+	location := strings.TrimSpace(resp.Header("Location"))
+	if location == "" {
+		return false
+	}
+	base, err := url.Parse(pageURL)
+	if err != nil {
+		return false
+	}
+	ref, err := url.Parse(location)
+	if err != nil {
+		return false
+	}
+	resolved := base.ResolveReference(ref)
+	if !sameOriginURL(pageURL, resolved.String()) {
+		return false
+	}
+	return resolved.EscapedPath() != base.EscapedPath()
 }
 
 // AutoDetect 自动发现登录表单并登录：在已爬取页面解析出的表单里找
@@ -113,7 +213,11 @@ func LoginForm(client *httpx.Client, action, pageURL string, inputs []InputSig,
 		if err != nil || rerr != nil {
 			return "", false, "表单 action 解析失败"
 		}
-		postURL = base.ResolveReference(ref).String()
+		resolved := base.ResolveReference(ref)
+		if !sameOriginURL(pageURL, resolved.String()) {
+			return "", false, "表单 action 跨域，已阻止发送凭据"
+		}
+		postURL = resolved.String()
 	}
 	data := map[string]string{}
 	userSet, passSet := false, false
@@ -123,7 +227,8 @@ func LoginForm(client *httpx.Client, action, pageURL string, inputs []InputSig,
 		}
 		low := strings.ToLower(in.Name)
 		switch {
-		case in.Type == "password" || strings.Contains(low, "pass"):
+		case in.Type == "password" || strings.Contains(low, "pass") ||
+			(cfg.PassField != "" && in.Name == cfg.PassField):
 			data[in.Name] = cfg.Password
 			passSet = true
 		case strings.Contains(low, "user") || strings.Contains(low, "email") ||
@@ -147,11 +252,44 @@ func LoginForm(client *httpx.Client, action, pageURL string, inputs []InputSig,
 	}
 	cookie := captureSetCookie(resp)
 	marker := strings.TrimSpace(cfg.SuccessMarker)
-	if marker != "" && strings.Contains(resp.Body, marker) {
-		return cookie, true, "成功标记命中"
+	if marker != "" {
+		if strings.Contains(resp.Body, marker) {
+			return cookie, true, "成功标记命中"
+		}
+		return "", false, fmt.Sprintf("成功标记未命中（HTTP %d）", resp.Status)
+	}
+	if loginRedirectedAway(resp, postURL) {
+		return cookie, true, "登录后收到站内跳转"
+	}
+	if resp.Status < 200 || resp.Status >= 400 {
+		return "", false, fmt.Sprintf("登录端点返回 HTTP %d", resp.Status)
+	}
+	if htmlx.Parse(resp.Body).HasPassword {
+		return "", false, fmt.Sprintf("登录响应仍显示密码表单（HTTP %d）", resp.Status)
 	}
 	if cookie != "" {
 		return cookie, true, "Set-Cookie 捕获"
 	}
-	return "", false, fmt.Sprintf("未确认登录成功（HTTP %d）", resp.Status)
+	return "", true, "登录响应已离开密码表单"
+}
+
+func sameOriginURL(left, right string) bool {
+	a, errA := url.Parse(strings.TrimSpace(left))
+	b, errB := url.Parse(strings.TrimSpace(right))
+	if errA != nil || errB != nil || a == nil || b == nil || a.User != nil || b.User != nil ||
+		a.Hostname() == "" || b.Hostname() == "" {
+		return false
+	}
+	return strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Hostname(), b.Hostname()) &&
+		effectivePort(a) == effectivePort(b)
+}
+
+func effectivePort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	if strings.EqualFold(u.Scheme, "https") {
+		return "443"
+	}
+	return "80"
 }

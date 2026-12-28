@@ -14,6 +14,7 @@ import (
 	"log"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path"
@@ -677,8 +678,32 @@ func (s *Server) hScan(w http.ResponseWriter, r *http.Request) {
 	}
 
 	opts := scanOptions(body)
+	if rawAuth, ok := body["auth_login"].(map[string]any); ok {
+		loginURL := strings.TrimSpace(authString(rawAuth["url"]))
+		if loginURL != "" {
+			auth := &config.AuthConfig{
+				LoginURL:      loginURL,
+				UserField:     truncateStr(authString(rawAuth["user_field"]), 128),
+				PassField:     truncateStr(authString(rawAuth["pass_field"]), 128),
+				Username:      truncateStr(authString(rawAuth["username"]), 512),
+				Password:      truncateStr(authString(rawAuth["password"]), 512),
+				SuccessMarker: truncateStr(authString(rawAuth["success_marker"]), 200),
+			}
+			if auth.Username == "" || auth.Password == "" {
+				writeJSON(w, 400, map[string]any{"error": "填写登录 URL 后，用户名和密码也必须填写"})
+				return
+			}
+			resolved, err := sameOriginLoginURL(urlStr, auth.LoginURL)
+			if err != nil {
+				writeJSON(w, 400, map[string]any{"error": err.Error()})
+				return
+			}
+			auth.LoginURL = resolved
+			opts.AuthLogin = auth
+		}
+	}
 	// 预检结果注入：命中且未过期时，引擎首页复用该响应（总请求不增加）。
-	if pid, _ := body["preflight_id"].(string); pid != "" {
+	if pid, _ := body["preflight_id"].(string); pid != "" && opts.AuthLogin == nil {
 		if pf := s.preflights.get(pid); pf != nil {
 			opts.Preflight = pf
 		}
@@ -709,6 +734,42 @@ func (s *Server) hScan(w http.ResponseWriter, r *http.Request) {
 		resp["url_corrections"] = urlCorrections
 	}
 	writeJSON(w, 200, resp)
+}
+
+// sameOriginLoginURL resolves a relative login path and prevents credentials
+// from being posted to a different scheme, host, or port than the scan target.
+func sameOriginLoginURL(targetURL, loginURL string) (string, error) {
+	base, err := url.Parse(strings.TrimSpace(targetURL))
+	if err != nil || base.Scheme == "" || base.Hostname() == "" {
+		return "", fmt.Errorf("扫描目标地址无效，无法设置登录入口")
+	}
+	ref, err := url.Parse(strings.TrimSpace(loginURL))
+	if err != nil {
+		return "", fmt.Errorf("登录 URL 无效：%v", err)
+	}
+	resolved := base.ResolveReference(ref)
+	if resolved.User != nil || resolved.Hostname() == "" ||
+		!strings.EqualFold(resolved.Scheme, base.Scheme) ||
+		!strings.EqualFold(resolved.Hostname(), base.Hostname()) || effectiveURLPort(resolved) != effectiveURLPort(base) {
+		return "", fmt.Errorf("登录 URL 必须与扫描目标使用相同协议、主机和端口")
+	}
+	resolved.Fragment = ""
+	return resolved.String(), nil
+}
+
+func authString(v any) string {
+	s, _ := v.(string)
+	return strings.TrimSpace(s)
+}
+
+func effectiveURLPort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	if strings.EqualFold(u.Scheme, "https") {
+		return "443"
+	}
+	return "80"
 }
 
 // levelPresets 语义化扫描模式（level 参数）：先套预设，显式键仍可逐项覆盖。
@@ -1710,7 +1771,7 @@ func (s *Server) hAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(skipped) > 0 {
 		writeJSON(w, 400, map[string]any{
-			"error": "以下文件不是受支持格式（请使用 .zip、.py、.js、.jsx、.ts、.tsx、.java、.go 或 .php）：" +
+			"error": "以下文件不是受支持格式（请使用 .zip、Python、JavaScript/TypeScript、Java、Go、PHP、C#、C/C++ 源码文件）：" +
 				strings.Join(skipped, ", ")})
 		return
 	}
