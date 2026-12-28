@@ -52,7 +52,7 @@ func TestSettingsAllowPrivateToggle(t *testing.T) {
 	if _, _, _, err := target.Validate("http://127.0.0.1:8080/", true); err != nil {
 		t.Fatalf("开启后本机目标应放行：%v", err)
 	}
-	if raw, err := os.ReadFile(s.cfgPath); err != nil || !strings.Contains(raw, "allow_private: true") {
+	if raw, err := os.ReadFile(s.cfgPath); err != nil || !strings.Contains(string(raw), "allow_private: true") {
 		t.Fatalf("allow_private 未写回 yml：%q, %v", raw, err)
 	}
 	// 硬保护不随开关放宽。
@@ -74,7 +74,7 @@ func TestSettingsAllowPrivateToggle(t *testing.T) {
 	if _, _, _, err := target.Validate("http://127.0.0.1:8080/", true); err == nil {
 		t.Fatal("关闭后本机目标应重新被拒")
 	}
-	if raw, err := os.ReadFile(s.cfgPath); err != nil || !strings.Contains(raw, "allow_private: false") {
+	if raw, err := os.ReadFile(s.cfgPath); err != nil || !strings.Contains(string(raw), "allow_private: false") {
 		t.Fatalf("allow_private=false 未写回 yml：%q, %v", raw, err)
 	}
 }
