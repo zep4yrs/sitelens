@@ -79,7 +79,22 @@ func BruteMultiStep(p Poster, opts Options, steps []Step,
 	doc := htmlx.Parse(pageBody)
 	plan, err := buildStepPlan(doc, pageURL, steps)
 	if err != nil {
-		return nil, err
+		// 多步页没有 <form>（SPA 两步登录：先用户名，再密码）：退回登录请求
+		// 自动识别确认端点，按「一步走完」执行（自动识别拿到的端点本身就是
+		// 收双字段的处理器）。识别不到才把原错误抛回去。
+		// 只在「解析不到登录表单」时回退：显式步骤超限这类用法错误照旧报错。
+		if len(steps) != 0 || !strings.Contains(err.Error(), "未解析到登录表单") {
+			return nil, err
+		}
+		if cand, derr := autoDiscover(p, &opts, pageURL, pageBody, doc); derr == nil {
+			plan = stepPlan{
+				first: Step{Action: cand.URL, UserField: cand.UserField,
+					PassField: cand.PassField, Fields: copyFields(cand.Extra)},
+			}
+			plan.second = plan.first
+		} else {
+			return nil, err
+		}
 	}
 	if plan.first.UserField == "" {
 		plan.first.UserField = "username"

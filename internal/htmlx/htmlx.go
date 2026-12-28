@@ -37,6 +37,10 @@ type Doc struct {
 	HasPassword bool     // 是否存在 password 输入框（登录页特征）
 	NextRoutes  []string // SPA 数据岛（__NEXT_DATA__/__NUXT__）中的路由路径
 	CaptchaImgs []string // 疑似验证码图片地址（img src 含 captcha/code/verify 线索）
+	// LooseInputs 不在任何 <form> 内的输入框（React/Vue 受控组件常无 form 标签，
+	// 只渲染 <input type=password> + onClick 提交）。此前这类登录框完全不可见：
+	// 登录爆破报「未解析到含密码框的登录表单」、弱口令审计入口为零。
+	LooseInputs []Input
 }
 
 // Parse 解析 HTML 原文。
@@ -180,6 +184,7 @@ func Parse(body string) *Doc {
 	}
 
 	// <form>
+	var formSpans [][2]int // 各 <form> 区间的字节范围（游离输入框剔除用）
 	pos = 0
 	for {
 		i := strings.Index(low[pos:], "<form")
@@ -209,6 +214,7 @@ func Parse(body string) *Doc {
 		}
 		if ef := strings.Index(lowRegionFull, "</form>"); ef >= 0 && ef < regionEnd {
 			region = region[:ef]
+			regionEnd = ef // 与 region 对齐：否则 </form> 之后的输入框会被跳过
 		}
 		ipos := 0
 		lowRegion := asciiLower(region)
@@ -244,9 +250,63 @@ func Parse(body string) *Doc {
 			ipos = istart + iEnd + 1
 		}
 		doc.Forms = append(doc.Forms, form)
+		formSpans = append(formSpans, [2]int{start, start + tagEnd + 1 + regionEnd})
 		pos = start + tagEnd + 1 + regionEnd
 	}
+	doc.LooseInputs = looseInputs(body, low, formSpans)
+	for _, in := range doc.LooseInputs {
+		if in.Type == "password" {
+			doc.HasPassword = true
+			break
+		}
+	}
 	return doc
+}
+
+// looseInputs 收集不在任何 <form> 内的输入框（含 type=password 等）。
+// spans 为 <form> 区间的字节范围；落在任区间内的 <input> 已由表单解析收集，跳过。
+func looseInputs(body, low string, spans [][2]int) []Input {
+	var out []Input
+	pos := 0
+	for {
+		i := strings.Index(low[pos:], "<input")
+		if i < 0 {
+			break
+		}
+		start := pos + i
+		tagEnd := strings.Index(low[start:], ">")
+		if tagEnd < 0 {
+			break
+		}
+		end := start + tagEnd + 1
+		pos = end
+		inForm := false
+		for _, sp := range spans {
+			if start >= sp[0] && start < sp[1] {
+				inForm = true
+				break
+			}
+		}
+		if inForm {
+			continue
+		}
+		iTag := body[start:end]
+		in := Input{
+			Name:        attrValue(iTag, "name"),
+			Type:        strings.ToLower(attrValue(iTag, "type")),
+			ID:          attrValue(iTag, "id"),
+			Placeholder: attrValue(iTag, "placeholder"),
+			Value:       attrValue(iTag, "value"),
+		}
+		if in.Type == "" {
+			in.Type = "text"
+		}
+		if in.Name == "" && in.ID == "" && in.Placeholder == "" {
+			continue
+		}
+		out = append(out, in)
+	}
+	return out
 }
 
 // asciiLower 仅将 A-Z 转小写，字节长度不变——索引与原文严格对齐。

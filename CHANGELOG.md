@@ -2,6 +2,36 @@
 
 ## v5.3.4 发布后主分支维护（2026-12-28，尚未进入已发布安装包）
 
+### 登录爆破：直接识别登录请求（不再只认 `<form>`）
+
+「登录爆破经常识别不到登录框」的根因是三条：
+① `htmlx` 只收 `<form>` 内的 `<input>`，React/Vue 受控组件的登录框（无 `form` 标签）在解析层就不可见；
+② 爬虫对 `<form>` 未写 `action` 的表单登记成空字符串，引擎侧按空值丢弃；
+③ 无头渲染得到的 DOM 只合并了链接/脚本，**没有合并表单**——SPA 登录框渲染出来也进不了爆破入口。
+
+- `htmlx.Doc` 新增 `LooseInputs`（`<form>` 之外的输入框），`Doc.HasPassword` 一并计入；同时修掉 `</form>` 之后的输入框被漏扫的区间对齐 bug。
+- 爬虫：空 `action` 按 HTML 语义归一为文档自身 URL；渲染后 DOM 的表单/输入框在静态解析为空时并入；游离密码框也登记为登录表单条目。
+- 新增**登录请求自动识别**（`internal/loginbrute/discover.go`）：解析不到 `<form>` 时（或表单是从游离输入框拼出来的），从页面内联脚本、同域外链脚本（≤4 个、单包 256KB）、游离输入框、常见登录路径推断候选端点，**每个端点发一次「故意错误」凭据探测**确认它确实是登录处理器（401/403/422、登录失败语义、JSON 语义字段），再继续爆破；404/405/5xx、把登录页原样吐回的端点一律否决，候选上限 5 个。
+- 识别到的是 JSON 接口时自动转 JSON 模式（模板由字段名合成）；`415/400` 这种「不收表单体」的明确信号会自动改按 JSON 再探一次并回写编码。
+- 识别过程逐候选写进事件流（`login` 类事件 / `OnDiscover`），CLI 扫完能回看「探了哪些端点、为什么否决」，不再是静默跳过或一句「未解析到登录表单」。
+- 新增开关 `Options.AutoDiscover`（默认开）与接口参数 `/api/loginbrute` 的 `auto_discover`（默认 true，传 false 回到「只认 `<form>`」的旧行为）。
+- 弱口令审计：登录页一个表单都没有时也交给 `loginbrute.Brute`（由它走自动识别），并对登记到的登录入口去重。
+
+### 白盒纵深：净化器（sanitizer）
+
+行级正则不看上下文，`echo htmlspecialchars($_GET['name'])` 照样命中 `PHP-XSS` —— 误报压不下来，规则再多也是噪声。
+
+- 新增按通道分类的 PHP 净化器表（`internal/audit/sanitizer.go`）：`htmlspecialchars`/`htmlentities`/`strip_tags`/`urlencode`/`json_encode` → XSS；`intval`/`floatval`/`abs`/`mysqli_real_escape_string`/`pg_escape_string`/`addslashes` → SQL；`escapeshellarg`/`escapeshellcmd` → 命令；`basename`/`realpath` → 路径；`intval` 亦覆盖 SSRF/重定向。
+- 行级规则判定前先做净化豁免：净化调用被整体抹掉后行内不再含请求参数 → 该参数已被对应通道净化，不报（snippet 仍取原行，可读性不变）。括号未配平时不出手，宁可漏净化也不误删整行。
+- PHP 行级污点（`PHP-TAINT-*`）同步：`$x = htmlspecialchars($_GET['x'])` / `$id = intval(...)` 不再标污点；sink 行里被净化器包裹的变量同样不算污点流入。
+- 净化器只作用于自己那条通道（`escapeshellarg` 不净化 XSS、`htmlspecialchars` 不净化命令），白名单外的函数一律不当净化器。
+
+### 黑盒纵深：PHP 语义类探针
+
+- 深度面新增 `php-ssti`（Twig / Blade / Smarty 模板表达式求值，5 个探针，含 Blade `{!! !!}`、Blade `@php`、Twig `{% set %}`）与 `php-deser`（PHP 序列化对象 / `phar://` 入口，3 个探针）。
+- 判定一律「先求差、后确认」：乘积/特征必须在基线里没有，且不是探针自身字面量回显；探针只含算术表达式与标记串，不含命令执行/读写/外带语义。
+- 两个类都接进深度面序列类表（预算口径与进度条同源）。
+
 ### 审计豁免（AU-04）
 
 - `.sitelens.yml` 新增 `audit.waivers`：规则 ID（精确 / `GO-*` 前缀 / `*` 全通配）+ 文件 glob + 理由 + 可选条数上限（`count`，防止一条配置清空整类规则）。被豁免的发现不进 `findings`，但报告新增 `waived` 段（条数 + 规则/文件/行号/来源/理由），豁免必须可审计。

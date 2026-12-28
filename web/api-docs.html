@@ -233,9 +233,13 @@
   "login_mode": "form",      // form（表单）| json（JSON API 登录）
   "json_endpoint": "",       // json 模式登录接口（空 = 登录页地址）
   "json_template": "",       // json 模式 JSON 模板（含 {user}/{pass} 占位符）
-  "success_contains": ""     // json 模式可选成功响应特征
+  "success_contains": "",    // json 模式可选成功响应特征
+  "auto_discover": true      // 登录请求自动识别（默认开）：登录页解析不到 <form>
+                             // 时，从脚本字面量/游离密码框/常见登录路径推断端点，
+                             // 每个端点发一次错误凭据探测确认后再爆破
 }
-→ 轮询 /api/job/&lt;id&gt;，完成后 result.hits = [{"user": "…", "password": "…", "url": "…"}]</pre>
+→ 轮询 /api/job/&lt;id&gt;，完成后 result.hits = [{"user": "…", "password": "…", "url": "…"}]
+自动识别过程逐候选写入 job.message（前缀「自动识别：」），失败原因可回看</pre>
   </div>
 
   <h2 class="title">安全约定</h2>

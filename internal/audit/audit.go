@@ -335,7 +335,18 @@ func run(root string, cfg config.AuditConfig, opts RunOptions,
 				continue
 			}
 			for n, line := range lines {
-				if m := r.Re.FindString(line); m != "" {
+				// 净化器降噪（仅 PHP）：行级正则不看上下文，`echo
+				// htmlspecialchars($_GET['x'])` 会照样命中 PHP-XSS。判定前把
+				// 「净化器调用整体」抹成占位符；snippet 仍取原行（可读性不变）。
+				evalLine := line
+				if ruleExt == "php" {
+					var done bool
+					evalLine, done = phpSanitizedLine(line)
+					if done {
+						continue
+					}
+				}
+				if m := r.Re.FindString(evalLine); m != "" {
 					if ruleHits[r.ID] >= cfg.MaxFindingsPerRule {
 						break
 					}

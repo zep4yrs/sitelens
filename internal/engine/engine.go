@@ -1127,9 +1127,20 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 			// 表单弱口令：爬取阶段发现的登录表单（DVWA/pikachu 这类弱口令
 			// 靶场的入口就在表单里）。此前只做 HTTP Basic 401 审计，
 			// 表单口令完全没覆盖——这是「登录爆破未识别 DVWA 表单」的根因。
+			// 登录页一个表单都没有时（SPA 受控组件、登录接口藏在 bundle 里），
+			// 仍把首页交给弱口令审计：Brute 会在解析不到表单时走「登录请求
+			// 自动识别」（脚本字面量/游离密码框/常见登录路径 + 错误凭据探测确认）。
+			if len(loginForms) == 0 {
+				loginForms = append(loginForms, loginFormEntry{URL: home.FinalURL})
+			}
 			if len(loginForms) > 0 {
 				onProgress(89, "登录表单弱口令审计…")
+				seenLogin := map[string]bool{}
 				for _, lf := range loginForms {
+					if seenLogin[lf.URL] {
+						continue // 同一提交地址只审计一次（多页登记会重复打）
+					}
+					seenLogin[lf.URL] = true
 					if cancelled() {
 						break
 					}
@@ -1155,9 +1166,15 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 						OCRURL:      ocrURL,
 						FetchImage:  fetchImg,
 						AllowHosts:  cfg.Scan.AllowHosts,
+						// 自动识别日志走事件流：扫完想回看「为什么这个站点
+						// 认到了/没认到登录请求」，只有进度行是不够的。
+						OnDiscover: func(line string) { emit("login", "登录请求识别："+line) },
 					}, nil)
 					if lerr != nil {
-						continue // 无表单 / 验证码页：跳过，不中断其余审计
+						// 无表单 / 验证码页 / 自动识别也没认到端点：写进事件流，
+						// 否则「登录爆破识别不到登录框」只剩一句静默跳过。
+						emit("login", "登录爆破跳过 "+lf.URL+"："+lerr.Error())
+						continue
 					}
 					for _, h := range hits {
 						res.Verified = append(res.Verified, verifiedMap(map[string]any{
@@ -1978,6 +1995,21 @@ func collectFormSignals(doc *htmlx.Doc, pageURL string,
 		}
 		addFormTarget(action, names, f.Method, files, loginFieldsOf(f.Inputs), links, forms)
 	}
+	// <form> 之外的登录框（SPA 受控组件）：登录入口取页面自身。此前只从
+	// doc.Forms 取，这类登录页在弱口令审计里入口为零——审计根本看不到它。
+	if hasLoosePassword(doc.LooseInputs) {
+		*loginForms = append(*loginForms, loginFormEntry{URL: pageURL})
+	}
+}
+
+// hasLoosePassword 游离输入框里是否有密码框（登录框存在性判定）。
+func hasLoosePassword(inputs []htmlx.Input) bool {
+	for _, in := range inputs {
+		if in.Type == "password" {
+			return true
+		}
+	}
+	return false
 }
 
 // addFormTarget 登记一个表单探测目标；GET 表单额外合成带参 URL——

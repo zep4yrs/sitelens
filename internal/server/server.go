@@ -1610,6 +1610,11 @@ func (s *Server) hLoginBrute(w http.ResponseWriter, r *http.Request) {
 	jsonTemplate, _ := body["json_template"].(string)
 	successContains, _ := body["success_contains"].(string)
 	multiStep, _ := body["multistep"].(bool)
+	// 登录请求自动识别：默认开（请求里 auto_discover=false 可关）
+	autoDiscover := true
+	if v, ok := body["auto_discover"].(bool); ok {
+		autoDiscover = v
+	}
 	jobID := newID()
 	s.jobs.Create(jobID, "loginbrute", map[string]any{"url": urlStr, "login_mode": loginMode}, 100)
 	// BL-5：作业归属租户（token 模式下 /api/job/{id} 按租户过滤，不写入
@@ -1668,6 +1673,12 @@ func (s *Server) hLoginBrute(w http.ResponseWriter, r *http.Request) {
 				j.Message = msg
 			})
 		}
+		// 自动识别过程日志：逐候选一行写进作业消息（失败时前端能看到
+		// 探了哪些端点、为什么否决，而不是一句「未解析到登录表单」）。
+		discoverLog := func(line string) {
+			log.Printf("[loginbrute %s] %s", jobID, line)
+			s.jobs.Update(jobID, func(j *store.Job) { j.Message = "自动识别：" + line })
+		}
 		var hits []loginbrute.Hit
 		var err error
 		if strings.EqualFold(loginMode, "json") {
@@ -1684,6 +1695,8 @@ func (s *Server) hLoginBrute(w http.ResponseWriter, r *http.Request) {
 				MultiStep:       multiStep,
 				AllowHosts:      cfg.Scan.AllowHosts,
 				Cancel:          func() bool { return s.jobs.CancelRequested(jobID) },
+				AutoDiscover:    &autoDiscover,
+				OnDiscover:      discoverLog,
 			}, progress)
 		} else {
 			hits, err = loginbrute.Brute(f, loginbrute.Options{
@@ -1706,6 +1719,8 @@ func (s *Server) hLoginBrute(w http.ResponseWriter, r *http.Request) {
 					return []byte(rr.Body), nil
 				},
 				RenderedBody: rendered,
+				AutoDiscover: &autoDiscover,
+				OnDiscover:   discoverLog,
 			}, progress)
 		}
 		// 取消检查须在 Update 回调外（RWMutex 不可重入），且优先于 error/done 收尾
