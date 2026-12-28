@@ -1,0 +1,272 @@
+// PHP 白盒纵深回归：新增行级规则、PHP 行级污点追踪、composer.lock SCA。
+package audit
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"cnb.cool/feng-qiao/sitelens/internal/config"
+)
+
+// TestPHPRulesCoverage 规则表里 PHP 规则数达到纵深水位，且每条都有 OWASP/CWE。
+func TestPHPRulesCoverage(t *testing.T) {
+	n := 0
+	for _, r := range auditRules {
+		if r.Lang != "php" {
+			continue
+		}
+		n++
+		if r.OWASP == "" {
+			t.Errorf("PHP 规则 %s 缺 OWASP 映射", r.ID)
+		}
+		if ruleCWE(r.ID) == "" {
+			t.Errorf("PHP 规则 %s 缺 CWE 映射", r.ID)
+		}
+	}
+	if n < 12 {
+		t.Fatalf("PHP 规则数 %d，纵深要求 ≥12（既有 4 + 新增 9）", n)
+	}
+}
+
+// TestPHPRulesHit PHP 纵深规则逐条命中。
+func TestPHPRulesHit(t *testing.T) {
+	dir := t.TempDir()
+	writeAuditFile(t, dir, "vuln.php", `<?php
+$cmd = $_GET['cmd'];
+system($cmd);
+eval($_POST['code']);
+echo $_GET['name'];
+$f = $_GET['file'];
+file_get_contents($f);
+readfile($_GET['path']);
+move_uploaded_file($_FILES['f']['tmp_name'], $_FILES['f']['name']);
+$h = md5($password);
+$out = preg_replace('/(.*)/e', 'strtoupper("\\1")', $in);
+extract($_REQUEST);
+parse_str($_SERVER['QUERY_STRING']);
+curl_setopt($ch, CURLOPT_URL, $_GET['url']);
+header("Location: " . $_GET['next']);
+`)
+	rep, err := Run(dir, config.AuditConfig{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := hitRules(rep)
+	for _, want := range []string{
+		"PHP-CMD", "PHP-EVAL", "PHP-XSS", "PHP-PATH", "PHP-UPLOAD",
+		"PHP-HASH", "PHP-PREG-E", "PHP-EXTRACT", "PHP-SSRF", "PHP-REDIRECT",
+	} {
+		if !rules[want] {
+			t.Errorf("PHP 规则 %s 未命中（findings=%v）", want, ruleIDsOf(rep))
+		}
+	}
+}
+
+// ruleIDsOf 把发现里的规则 ID 去重列出（失败信息用）。
+func ruleIDsOf(rep *Report) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, f := range rep.Findings {
+		if !seen[f.Rule] {
+			seen[f.Rule] = true
+			out = append(out, f.Rule)
+		}
+	}
+	return out
+}
+
+// TestPHPRulesNoFalsePositive 常规 PHP 写法不得误报（净化后再用）。
+func TestPHPRulesNoFalsePositive(t *testing.T) {
+	dir := t.TempDir()
+	writeAuditFile(t, dir, "clean.php", `<?php
+$id = (int)$_GET['id'];
+$stmt = $pdo->prepare("SELECT * FROM u WHERE id = ?");
+$stmt->execute([$id]);
+echo htmlspecialchars($_GET['name'], ENT_QUOTES, 'UTF-8');
+$path = '/var/www/data/' . basename($_GET['file']);
+readfile($path);
+$hash = password_hash($password, PASSWORD_DEFAULT);
+$out = preg_replace_callback('/(.*)/', fn($m) => strtoupper($m[1]), $in);
+header('Location: /dashboard');
+`)
+	rep, err := Run(dir, config.AuditConfig{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range rep.Findings {
+		switch f.Rule {
+		case "PHP-PATH", "PHP-HASH", "PHP-PREG-E", "PHP-REDIRECT", "PHP-XSS":
+			// htmlspecialchars 包裹的 echo 命中 PHP-XSS 属可接受（行级正则不看净化），
+			// 其余规则不应命中净化后的写法。
+			if f.Rule != "PHP-XSS" {
+				t.Errorf("净化写法误报 %s: %+v", f.Rule, f)
+			}
+		}
+	}
+	if strings.Contains(strings.Join(ruleIDsOf(rep), ","), "PHP-SSRF") {
+		t.Errorf("无请求参数进 curl 不应报 PHP-SSRF: %v", ruleIDsOf(rep))
+	}
+}
+
+// TestPHPTaintTracesFlow PHP 行级污点：source 赋值 → sink 调用命中；
+// 常量赋值不命中。
+func TestPHPTaintTracesFlow(t *testing.T) {
+	src := `<?php
+$cmd = $_GET['cmd'];
+system($cmd);
+$safe = "ls -l";
+system($safe);
+$id = $_POST['id'];
+$q = "SELECT * FROM u WHERE id=" . $id;
+mysql_query($q);
+$path = trim($_REQUEST['p']);
+include($path);
+`
+	lines := strings.Split(src, "\n")
+	fs := phpTaintFile("f.php", lines)
+	if len(fs) < 3 {
+		t.Fatalf("应至少 3 条污点发现（system/mysql_query/include）: %+v", fs)
+	}
+	got := map[string]bool{}
+	for _, f := range fs {
+		got[f.Rule] = true
+		if f.OWASP == "" {
+			t.Errorf("污点发现缺 OWASP: %+v", f)
+		}
+		if strings.Contains(f.Match, "$safe") {
+			t.Fatalf("常量不应被当污点: %+v", f)
+		}
+	}
+	for _, want := range []string{"PHP-TAINT-system", "PHP-TAINT-sql", "PHP-TAINT-include"} {
+		if !got[want] {
+			t.Errorf("污点规则 %s 未命中，实得 %v", want, fs)
+		}
+	}
+}
+
+// TestPHPTaintNoSourceNoFinding 无污点源（只有常量）不产生污点发现。
+func TestPHPTaintNoSourceNoFinding(t *testing.T) {
+	src := `<?php
+$cmd = "/usr/bin/convert " . $file;
+system($cmd);
+$p = "SELECT 1";
+mysqli_query($conn, $p);
+`
+	fs := phpTaintFile("f.php", strings.Split(src, "\n"))
+	if len(fs) != 0 {
+		t.Fatalf("无污点源不应命中: %+v", fs)
+	}
+}
+
+// TestPHPTaintReassignedSafe 赋成常量后污点应清除（避免假阳性）。
+func TestPHPTaintReassignedSafe(t *testing.T) {
+	src := `<?php
+$v = $_GET['v'];
+$v = "constant";
+system($v);
+`
+	fs := phpTaintFile("f.php", strings.Split(src, "\n"))
+	for _, f := range fs {
+		if f.Rule == "PHP-TAINT-system" {
+			t.Fatalf("重新赋常量后不应报污点: %+v", f)
+		}
+	}
+}
+
+// TestPHPTaintIntegratedInRun 主流程（Run）里 PHP 污点生效且路径为相对路径。
+func TestPHPTaintIntegratedInRun(t *testing.T) {
+	dir := t.TempDir()
+	writeAuditFile(t, dir, "flow.php", "<?php\n$c = $_GET['c'];\nexec($c);\n")
+	rep, err := Run(dir, config.AuditConfig{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, f := range rep.Findings {
+		if f.Rule == "PHP-TAINT-system" {
+			found = true
+			if strings.Contains(f.File, "\\") || filepath.IsAbs(f.File) {
+				t.Errorf("污点发现路径应为相对斜杠路径: %q", f.File)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("主流程应产出 PHP-TAINT-system: %v", ruleIDsOf(rep))
+	}
+}
+
+// TestSCAComposerLock composer.lock → Packagist 依赖（packages / packages-dev）。
+func TestSCAComposerLock(t *testing.T) {
+	dir := t.TempDir()
+	writeAuditFile(t, dir, "composer.lock", `{
+  "content-hash": "abc",
+  "packages": [
+    {"name": "monolog/monolog", "version": "2.9.1"},
+    {"name": "guzzlehttp/guzzle", "version": "7.8.1"}
+  ],
+  "packages-dev": [
+    {"name": "phpunit/phpunit", "version": "9.6.13"},
+    {"name": "no-version/pkg", "version": ""}
+  ]
+}`)
+	rep := ScanDependencies(dir)
+	if rep.Total != 3 {
+		t.Fatalf("应解析 3 条 composer 依赖（空版本跳过），实际 %d: %+v", rep.Total, rep.Dependencies)
+	}
+	if rep.ByEcosystem["Packagist"] != 3 {
+		t.Fatalf("ByEcosystem 统计异常: %+v", rep.ByEcosystem)
+	}
+	var monolog, phpunit *SCADependency
+	for i := range rep.Dependencies {
+		switch rep.Dependencies[i].Name {
+		case "monolog/monolog":
+			monolog = &rep.Dependencies[i]
+		case "phpunit/phpunit":
+			phpunit = &rep.Dependencies[i]
+		}
+	}
+	if monolog == nil || monolog.Version != "2.9.1" || !monolog.Direct {
+		t.Fatalf("packages 条解析异常: %+v", monolog)
+	}
+	if phpunit == nil || phpunit.Version != "9.6.13" || phpunit.Direct {
+		t.Fatalf("packages-dev 应标 Direct=false: %+v", phpunit)
+	}
+	if rep.Status != "unknown" {
+		t.Fatalf("无本地 OSV 库 status 应为 unknown: %+v", rep.Status)
+	}
+}
+
+// TestSCAComposerLockMalformed 坏 JSON：记 Note 不崩、不产出依赖。
+func TestSCAComposerLockMalformed(t *testing.T) {
+	dir := t.TempDir()
+	writeAuditFile(t, dir, "composer.lock", "{not json")
+	rep := ScanDependencies(dir)
+	if rep.Total != 0 {
+		t.Fatalf("坏清单不应产出依赖: %+v", rep.Dependencies)
+	}
+	if !strings.Contains(rep.Note, "composer.lock") {
+		t.Fatalf("Note 应说明 composer.lock 解析失败: %q", rep.Note)
+	}
+}
+
+// TestComposerLockWithOSVDB 本地 OSV 库命中 Packagist 包（生态/包名/区间）。
+func TestComposerLockWithOSVDB(t *testing.T) {
+	dir := t.TempDir()
+	writeAuditFile(t, dir, "composer.lock", `{"packages":[{"name":"guzzlehttp/guzzle","version":"7.8.1"}]}`)
+	dbPath := filepath.Join(t.TempDir(), "osv_db.json")
+	db := `{"vulns":[{"id":"GHSA-php","summary":"请求走私","severity":"high",
+	  "ecosystem":"Packagist","package":"guzzlehttp/guzzle","affected":"<7.8.2"}]}`
+	if err := os.WriteFile(dbPath, []byte(db), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(scaOSVDBEnv, dbPath)
+	rep := ScanDependencies(dir)
+	if rep.Status != "queried" || rep.Vulnerable != 1 {
+		t.Fatalf("应命中 1 条 Packagist 漏洞: %+v", rep)
+	}
+	if rep.Dependencies[0].Vulns[0].ID != "GHSA-php" {
+		t.Fatalf("漏洞 ID 异常: %+v", rep.Dependencies[0].Vulns)
+	}
+}

@@ -34,6 +34,9 @@ type Goal struct {
 	Level     string    `json:"level"`
 	CreatedAt time.Time `json:"created_at"`
 	Status    string    `json:"status"` // active
+	// Tenant 归属租户（BL-5）：token 模式下目标/证明链只对本租户可见；
+	// 空 = 单机/认证关闭（legacy 全局可见）。plan 不解释该字段。
+	Tenant string `json:"tenant,omitempty"`
 }
 
 // ProofStep 证明链上的一个步骤。

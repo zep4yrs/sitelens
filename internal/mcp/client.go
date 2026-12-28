@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"cnb.cool/feng-qiao/sitelens/internal/textx"
 )
 
 // Client 是 SiteLens 本地 HTTP API 的受控客户端。
@@ -161,10 +163,10 @@ func (c *Client) postJSON(ctx context.Context, path string, q url.Values, in any
 	return out, nil
 }
 
-// clipString 按字节截断字符串（不保证 UTF-8 边界；调用方多用于错误/日志文本）。
+// clipString 按字节上限截断字符串（回退到 UTF-8 字符边界，不切半个汉字）。
 func clipString(s string, max int) string {
-	if max <= 0 || len(s) <= max {
-		return s
+	if max <= 0 {
+		return s // 旧语义：未指定上限时不截断
 	}
-	return s[:max] + "…（已截断）"
+	return textx.ClipEllipsis(s, max, "…（已截断）")
 }

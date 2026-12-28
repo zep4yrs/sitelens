@@ -40,8 +40,9 @@ func mustRule(id, sev, lang, title, pattern, advice string) rule {
 		Re: regexp.MustCompile("(?i)" + pattern), Advice: advice, OWASP: owaspOf(id)}
 }
 
-// auditRules = 基础规则（PY/JS/PHP/GEN）+ AU-02 扩展规则（Java/Go/TS/密钥前缀）。
-var auditRules = append(baseAuditRules, au02Rules...)
+// auditRules = 基础规则（PY/JS/PHP/GEN）+ AU-02 扩展规则（Java/Go/TS/密钥前缀）
+// + PHP 纵深规则（rules_php.go）。
+var auditRules = append(append(baseAuditRules, au02Rules...), phpRules...)
 
 var baseAuditRules = []rule{
 	mustRule("PY-EVAL", "high", "py", "使用 eval 动态执行", `\beval\s*\(`,
@@ -132,6 +133,7 @@ type Report struct {
 	BaselineIgnored *int                 `json:"baseline_ignored,omitempty"` // --baseline 过滤条数
 	Diff            *DiffResult          `json:"diff,omitempty"`             // --diff 与上次报告对比
 	SCA             *SCAReport           `json:"sca,omitempty"`              // --sca 依赖清单
+	Waived          *WaiverReport        `json:"waived,omitempty"`           // AU-04 豁免（配置/内联）
 	Suggestions     []autofix.Suggestion `json:"suggestions,omitempty"`
 	AutoFix         *autofix.Summary     `json:"autofix,omitempty"`
 	// Only allow generated edits to reach SARIF, never those read from old JSON.
@@ -243,6 +245,7 @@ func run(root string, cfg config.AuditConfig, opts RunOptions,
 		"high": 0, "medium": 0, "low": 0}}
 	ruleHits := map[string]int{}
 	ruleLanguages := map[string]bool{}
+	inlineWaivers := map[string]map[int][]string{} // 文件（相对路径）→ 行号 → 规则模式
 	taintHits := 0
 	for i, fp := range files {
 		st, serr := os.Stat(fp)
@@ -286,6 +289,12 @@ func run(root string, cfg config.AuditConfig, opts RunOptions,
 			ruleLanguages[language] = true
 		}
 		lines := strings.Split(string(data), "\n")
+		// AU-04 内联豁免：注释里的 `sitelens:ignore` 指令（同行/下一行）。
+		if strings.Contains(string(data), "sitelens:ignore") {
+			if w := collectInlineWaivers(lines); len(w) > 0 {
+				inlineWaivers[rel] = w
+			}
+		}
 
 		// AST 污点分析（4.0 P3，opt-in：config audit.ast_enabled 且 CGO 构建）。
 		// 与下方行级规则并存：AST 命中是附加发现（AST-<sink>），
@@ -303,9 +312,15 @@ func run(root string, cfg config.AuditConfig, opts RunOptions,
 			}
 		}
 
-		// TAINT-lite：污点数据流追踪（仅 .py，行级近似）
-		if ext == "py" && taintHits < cfg.MaxFindingsPerRule {
-			for _, f := range taintFile(fp, lines) {
+		// TAINT-lite：污点数据流追踪（.py / .php，行级近似）
+		if (ext == "py" || ext == "php") && taintHits < cfg.MaxFindingsPerRule {
+			var tf []Finding
+			if ext == "php" {
+				tf = phpTaintFile(fp, lines)
+			} else {
+				tf = taintFile(fp, lines)
+			}
+			for _, f := range tf {
 				if taintHits >= cfg.MaxFindingsPerRule {
 					break
 				}
@@ -325,14 +340,8 @@ func run(root string, cfg config.AuditConfig, opts RunOptions,
 						break
 					}
 					ruleHits[r.ID]++
-					snippet := strings.TrimSpace(line)
-					if len(snippet) > 160 {
-						snippet = snippet[:160]
-					}
-					mt := m
-					if len(mt) > 60 {
-						mt = mt[:60]
-					}
+					snippet := truncateStr(strings.TrimSpace(line), 160)
+					mt := truncateStr(m, 60)
 					rep.Findings = append(rep.Findings, Finding{
 						Rule: r.ID, Severity: r.Sev, Title: r.Title,
 						File: rel, Line: n + 1, Snippet: snippet,
@@ -371,6 +380,12 @@ func run(root string, cfg config.AuditConfig, opts RunOptions,
 		if onProgress != nil {
 			onProgress(i+1, len(files), filepath.Base(fp))
 		}
+	}
+
+	// AU-04 豁免：配置级 + 内联指令，命中即移出 findings 但留痕（Report.Waived）。
+	if kept, waived := waiveFindings(rep.Findings, cfg.Waivers, inlineWaivers); waived != nil {
+		rep.Findings = kept
+		rep.Waived = waived
 	}
 
 	sevRank := map[string]int{"high": 0, "medium": 1, "low": 2}

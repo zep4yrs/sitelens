@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -42,7 +43,29 @@ func (s *Server) batchStateDir() string {
 	return filepath.Join(cfg.Store.DataDir, "batches")
 }
 
+// validBatchID 批量任务 ID 只允许 [A-Za-z0-9_-]：ID 来自 URL 路径参数
+// （/api/batch/{id}/resume），不校验时 "..%2F.." 可越出 batches 目录读写/删除
+// 任意 .json 文件。
+func validBatchID(jobID string) bool {
+	if jobID == "" || len(jobID) > 128 {
+		return false
+	}
+	for i := 0; i < len(jobID); i++ {
+		c := jobID[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') || c == '-' || c == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// batchStatePath 状态文件路径；jobID 非法（含路径分隔符/.. 等）返回空串。
 func (s *Server) batchStatePath(jobID string) string {
+	if !validBatchID(jobID) {
+		return ""
+	}
 	return filepath.Join(s.batchStateDir(), jobID+".json")
 }
 
@@ -78,16 +101,20 @@ func (s *Server) saveBatchState(st *batchState) error {
 		return err
 	}
 	dst := s.batchStatePath(st.JobID)
+	if dst == "" {
+		return fmt.Errorf("批量任务 ID 非法")
+	}
 	_ = os.Remove(dst) // Windows rename 不覆盖已存在文件
 	return os.Rename(tmpName, dst)
 }
 
 // loadBatchState 读取状态文件；不存在/损坏返回 nil。
 func (s *Server) loadBatchState(jobID string) *batchState {
-	if jobID == "" {
+	p := s.batchStatePath(jobID)
+	if p == "" {
 		return nil
 	}
-	data, err := os.ReadFile(s.batchStatePath(jobID))
+	data, err := os.ReadFile(p)
 	if err != nil {
 		return nil
 	}
@@ -100,16 +127,23 @@ func (s *Server) loadBatchState(jobID string) *batchState {
 
 // deleteBatchState 删除状态文件（完成/放弃后）。
 func (s *Server) deleteBatchState(jobID string) {
-	_ = os.Remove(s.batchStatePath(jobID))
+	if p := s.batchStatePath(jobID); p != "" {
+		_ = os.Remove(p)
+	}
 }
 
-// listBatchStates 列出未完成（可续跑）的批量状态，最新在前；顺带清理 7 天前的陈旧文件。
-func (s *Server) listBatchStates() []*batchState {
+// listBatchStates 列出未完成（可续跑）的批量状态（legacy：不过滤租户）。
+func (s *Server) listBatchStates() []*batchState { return s.listBatchStatesForTenant("") }
+
+// listBatchStatesForTenant 同 listBatchStates，但只返回归属该租户的状态（BL-5）：
+// 批量状态含目标 URL 与失败原因，不能跨租户列出。
+func (s *Server) listBatchStatesForTenant(tenant string) []*batchState {
 	entries, err := os.ReadDir(s.batchStateDir())
 	if err != nil {
 		return nil
 	}
 	now := time.Now()
+	tenant = strings.TrimSpace(tenant)
 	var out []*batchState
 	for _, e := range entries {
 		name := e.Name()
@@ -119,6 +153,9 @@ func (s *Server) listBatchStates() []*batchState {
 		jobID := strings.TrimSuffix(name, ".json")
 		st := s.loadBatchState(jobID)
 		if st == nil {
+			continue
+		}
+		if tenant != "" && strings.TrimSpace(st.Tenant) != tenant {
 			continue
 		}
 		if st.Finished {
@@ -170,7 +207,7 @@ func newBatchState(jobID string, items []batchItem) *batchState {
 
 // hBatchJobs 列出可断点续跑的批量任务（未完成状态文件）。
 func (s *Server) hBatchJobs(w http.ResponseWriter, r *http.Request) {
-	sts := s.listBatchStates()
+	sts := s.listBatchStatesForTenant(tenantFromRequest(r))
 	writeJSON(w, 200, map[string]any{"jobs": sts})
 }
 
@@ -178,8 +215,21 @@ func (s *Server) hBatchJobs(w http.ResponseWriter, r *http.Request) {
 // 旧状态文件删除，新任务只包含待续跑目标（已完成结果已在历史里）。
 func (s *Server) hBatchResume(w http.ResponseWriter, r *http.Request) {
 	oldID := r.PathValue("id")
+	if !validBatchID(oldID) {
+		writeJSON(w, 400, map[string]any{"error": "批量任务 ID 非法"})
+		return
+	}
 	st := s.loadBatchState(oldID)
 	if st == nil {
+		writeJSON(w, 404, map[string]any{"error": "批量状态不存在或已完成"})
+		return
+	}
+	// BL-5：租户归属必须在任何写入/删除之前判定——此前该检查排在
+	// 「没有待续跑目标 → deleteBatchState」之后，跨租户调用可以删掉别人的状态文件。
+	// 与 /api/history 的 BL-5 口径一致：token 模式下 legacy（空租户）状态
+	// 同样不可见，只有归属本租户的状态才可续跑。
+	tenant := tenantFromRequest(r)
+	if tenant != "" && strings.TrimSpace(st.Tenant) != tenant {
 		writeJSON(w, 404, map[string]any{"error": "批量状态不存在或已完成"})
 		return
 	}
@@ -190,17 +240,11 @@ func (s *Server) hBatchResume(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"error": "没有待续跑目标"})
 		return
 	}
-	newJobID := newID()
-	nst := newBatchState(newJobID, items)
-	// BL-5：续跑任务继承原批量状态租户；原状态无租户时用请求租户（token 模式）。
-	tenant := tenantFromRequest(r)
 	if tenant == "" {
 		tenant = st.Tenant
 	}
-	if tenant != "" && st.Tenant != "" && st.Tenant != tenant {
-		writeJSON(w, 404, map[string]any{"error": "批量状态不存在或已完成"})
-		return
-	}
+	newJobID := newID()
+	nst := newBatchState(newJobID, items)
 	nst.Tenant = tenant
 	if err := s.saveBatchState(nst); err != nil {
 		writeJSON(w, 500, map[string]any{"error": "保存批量状态失败：" + err.Error()})

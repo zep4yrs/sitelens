@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -89,5 +90,34 @@ func TestPendingBatchItems(t *testing.T) {
 	}
 	if got := pendingBatchItems(nil, true); got != nil {
 		t.Fatalf("nil 状态应返回 nil，实得 %+v", got)
+	}
+}
+
+// 路径遍历回归：/api/batch/{id}/resume 的 id 只允许 [A-Za-z0-9_-]，
+// 含分隔符/.. 的 id 不得读写或删除 batches 目录以外的任意 .json 文件。
+func TestBatchStatePathTraversalRejected(t *testing.T) {
+	cfg := config.Default()
+	cfg.Store.DataDir = t.TempDir()
+	s := testServer(cfg)
+	for _, bad := range []string{"../evil", "..", "a/../../b", "a\\b", "", "x.json", "a b"} {
+		if validBatchID(bad) {
+			t.Fatalf("validBatchID(%q) 应为 false", bad)
+		}
+		if s.batchStatePath(bad) != "" {
+			t.Fatalf("batchStatePath(%q) 应为空串", bad)
+		}
+		s.deleteBatchState(bad)
+	}
+	outside := filepath.Join(filepath.Dir(cfg.Store.DataDir), "victim.json")
+	if err := os.WriteFile(outside, []byte(`{"job_id":"x"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s.deleteBatchState("../victim")
+	t.Cleanup(func() { _ = os.Remove(outside) })
+	if _, err := os.Stat(outside); err != nil {
+		t.Fatalf("越界文件被删除: %v", err)
+	}
+	if !validBatchID("20261228-job_1") {
+		t.Fatal("合法 job id 不应被拒")
 	}
 }

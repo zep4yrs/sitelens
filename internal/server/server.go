@@ -27,6 +27,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"cnb.cool/feng-qiao/sitelens/internal/audit"
 	"cnb.cool/feng-qiao/sitelens/internal/beacon"
@@ -258,9 +259,19 @@ func (s *Server) Handler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		// 令牌只回填给本机访问：非回环监听（0.0.0.0/域名）时任何网络客户端
+		// GET /welcome 都能拿到明文 api_token → 直接接管全部 /api/*。
+		// 判据取对端地址而非 Host 头（Host 可伪造），与「该路由不应对公网
+		// 暴露」的既有口径对齐：非本机来源不注入令牌。
+		page := string(data)
+		if isLoopbackHost(requestHostname(r.RemoteAddr)) {
+			page = strings.ReplaceAll(page, "__SITELENS_TOKEN__", s.token())
+		} else {
+			page = strings.ReplaceAll(page, "__SITELENS_TOKEN__", "")
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
-		_, _ = w.Write([]byte(strings.ReplaceAll(string(data), "__SITELENS_TOKEN__", s.token())))
+		_, _ = w.Write([]byte(page))
 	})
 	// 仅给 /welcome 内嵌用的 app 副本：放行同源 iframe，其余安全头不变。
 	mux.HandleFunc("GET /demo/app", func(w http.ResponseWriter, r *http.Request) {
@@ -1370,7 +1381,16 @@ func (s *Server) hExport(w http.ResponseWriter, r *http.Request) {
 	case "har":
 		// HAR 1.2：把证据链重建为「扫描器实际发出了什么」，可直接导入
 		// Chrome DevTools 或兼容 HAR 的工具复核；?raw=1 保留敏感头原值。
-		data, herr := buildScanHAR(rec, r.URL.Query().Get("raw") == "1")
+		//
+		// ?raw=1 会把 Cookie/Authorization/X-Token 原值写进导出文件（文档口径
+		// 「仅限本机审计」）。token 模式下 viewer 也有 report:read，若不设闸
+		// 只读角色就能把会话凭据读走——按 admin 视角（V-11 同口径）放行。
+		raw := r.URL.Query().Get("raw") == "1"
+		if raw && !isAdminRequest(r) {
+			writeJSON(w, 403, map[string]any{"error": "raw=1 保留敏感头原值，仅管理员可用"})
+			return
+		}
+		data, herr := buildScanHAR(rec, raw)
 		if herr != nil {
 			writeJSON(w, 404, map[string]any{"error": herr.Error()})
 			return
@@ -1592,6 +1612,9 @@ func (s *Server) hLoginBrute(w http.ResponseWriter, r *http.Request) {
 	multiStep, _ := body["multistep"].(bool)
 	jobID := newID()
 	s.jobs.Create(jobID, "loginbrute", map[string]any{"url": urlStr, "login_mode": loginMode}, 100)
+	// BL-5：作业归属租户（token 模式下 /api/job/{id} 按租户过滤，不写入
+	// 则创建者自己也读不到自己的爆破任务）。
+	s.jobs.Update(jobID, func(j *store.Job) { j.Tenant = tenantFromRequest(r) })
 	if _, _, _, verr := target.Validate(urlStr, cfg.Scan.Resolve); verr != nil {
 		s.jobs.Update(jobID, func(j *store.Job) { j.Status = "error"; j.Message = verr.Error() })
 		writeJSON(w, 400, map[string]any{"job_id": jobID, "error": verr.Error()})
@@ -1883,11 +1906,21 @@ func boolOf(v any, def bool) bool {
 	return def
 }
 
+// truncateStr 按字节上限截断，但回退到 UTF-8 字符边界——直接切字节会把
+// 中文用户名/密码/成功标记切出半个字符（非法 UTF-8，后续 JSON/表单编码成
+// U+FFFD，登录凭据就变了）。
 func truncateStr(s string, n int) string {
+	if n <= 0 {
+		return ""
+	}
 	if len(s) <= n {
 		return s
 	}
-	return s[:n]
+	cut := n
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
 }
 
 func newID() string {

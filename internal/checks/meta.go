@@ -106,6 +106,11 @@ var metaOverride = map[string]Meta{
 	"mysql-history":          {ATTACK: []string{"T1552.001"}, Noise: NoiseLow, Safety: SafetyReadOnly, Reason: "MySQL 历史命令（可能含口令）"},
 	"bash-history":           {ATTACK: []string{"T1552.001"}, Noise: NoiseLow, Safety: SafetyReadOnly, Reason: "Shell 历史（命令/凭据痕迹）"},
 	"php-fpm-status":         {ATTACK: []string{"T1592", "T1082"}, Noise: NoiseLow, Safety: SafetyReadOnly, Reason: "PHP-FPM 状态页"},
+	"laravel-telescope":      {ATTACK: []string{"T1592"}, Noise: NoiseMedium, Safety: SafetyReadOnly, Reason: "Laravel Telescope 调试面板（请求/异常记录）"},
+	"laravel-debugbar":       {ATTACK: []string{"T1592"}, Noise: NoiseMedium, Safety: SafetyReadOnly, Reason: "Laravel Debugbar 数据接口（查询/会话）"},
+	"composer-installed":     {ATTACK: []string{"T1592"}, Noise: NoiseLow, Safety: SafetyReadOnly, Reason: "composer installed.json 依赖清单"},
+	"user-ini":               {ATTACK: []string{"T1592"}, Noise: NoiseLow, Safety: SafetyReadOnly, Reason: ".user.ini PHP 每目录配置"},
+	"wp-debug-log":           {ATTACK: []string{"T1005"}, Noise: NoiseHigh, Safety: SafetyReadOnly, Reason: "WordPress 调试日志（路径与堆栈）"},
 	"rabbitmq-api":           {ATTACK: []string{"T1133"}, Noise: NoiseLow, Safety: SafetyReadOnly, Reason: "RabbitMQ 管理 API 未授权"},
 	"tpl-docker-compose-yml": {ATTACK: []string{"T1552.001"}, Noise: NoiseMedium, Safety: SafetyReadOnly, Reason: "docker-compose 文件（数据库/服务凭据）"},
 }

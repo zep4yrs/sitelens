@@ -3,7 +3,11 @@
 // 移植自 python 分支 scanner/security.py。
 package security
 
-import "strings"
+import (
+	"strings"
+
+	"cnb.cool/feng-qiao/sitelens/internal/textx"
+)
 
 type item struct {
 	Header string
@@ -87,10 +91,7 @@ func Assess(headers map[string]string) *Report {
 		if present {
 			earned += ci.Weight
 		}
-		v := value
-		if len(v) > 120 {
-			v = v[:120]
-		}
+		v := textx.Clip(value, 120)
 		rep.Items = append(rep.Items, Item{
 			Header: ci.Header, Present: present, Value: v,
 			Weight: ci.Weight, Note: ci.Note, Advice: ci.Advice,

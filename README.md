@@ -183,7 +183,8 @@ go build -o sitelens.exe ./cmd/sitelens
 - **漏洞情报关联**：11024 条情报 + CVSS v3.1 评分 + OSV 在线同步 + KEV 在野利用，三级判定（确认 / 可能 / 不受影响）
 - **目录 / 子域 / 接管**：软 404 基线 + 回显剔除；**端点扩展**（爬取到的同域链接并入候选集，词表猜不到的自定义端点也能核到，命中带来源回链）+ **目录列表识别**（IIS/Apache/Nginx 索引页标记，可直读目录/备份/配置的独立发现）；子域 DNS 枚举 + 接管指纹
 - **登录爆破审计**：字典爆破 + 验证码识别 sidecar
-- **白盒源码审计**：TAINT 污点分析引擎 + 规则库，`sitelens audit <dir>`
+- **白盒源码审计**：TAINT 污点分析引擎（Python / **PHP** 行级 + AST 通道）+ 规则库（PHP 13 条，全语言规则合计 63 条），`sitelens audit <dir>`；SCA 解析 go.mod / package-lock.json / requirements*.txt / **composer.lock**
+- **审计豁免（AU-04）**：`.sitelens.yml` 的 `audit.waivers`（规则精确/前缀通配 + 文件 glob + 理由 + 可选条数上限）或源码注释 `sitelens:ignore` / `sitelens:ignore-next-line`；命中即移出 findings，但报告里有 `waived` 段留痕（条数 + 规则/文件/行号/理由），不静默吞告警
 - **批量与历史**：批量扫描、历史记录、双扫描 diff、漏洞检索、JSON/CSV/宽表/HTML/MD/SARIF/**HAR** 多格式导出（HAR 可导入浏览器 DevTools 复核扫描器实际发出的请求）
 
 </details>

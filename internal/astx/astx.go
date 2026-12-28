@@ -18,6 +18,8 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+
+	"cnb.cool/feng-qiao/sitelens/internal/textx"
 )
 
 // ErrUnavailable 表示本二进制未编译 AST 解析器（非 CGO 构建）。
@@ -195,11 +197,7 @@ func wordIn(text, v string) bool {
 
 // truncate 截断过长文本（证据可读性）。
 func truncate(s string, n int) string {
-	s = strings.TrimSpace(s)
-	if len(s) <= n {
-		return s
-	}
-	return s[:n]
+	return textx.Clip(strings.TrimSpace(s), n)
 }
 
 // itoa 小整数转字符串（避免 fmt 开销）。

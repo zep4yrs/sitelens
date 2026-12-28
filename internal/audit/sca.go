@@ -4,6 +4,7 @@
 //   - go.mod                （Go 模块，require 单行/块语法）
 //   - package-lock.json     （npm v1 dependencies / v2+ packages）
 //   - requirements*.txt     （PyPI，只认 name==version 精确版本）
+//   - composer.lock         （Packagist，packages / packages-dev 的 name+version）
 //
 // 漏洞查询：**只有存在本地 OSV 库时才查**。库路径优先取环境变量
 // SITLENS_OSV_DB，其次仓库内约定路径 data/osv_db.json / data/state/osv_db.json。
@@ -53,7 +54,7 @@ type SCAVuln struct {
 
 // SCADependency 一条依赖（跨清单去重后）。
 type SCADependency struct {
-	Ecosystem string    `json:"ecosystem"` // Go | npm | PyPI
+	Ecosystem string    `json:"ecosystem"` // Go | npm | PyPI | Packagist
 	Name      string    `json:"name"`
 	Version   string    `json:"version,omitempty"` // 精确版本；空 = 无法比对
 	Spec      string    `json:"spec,omitempty"`    // 原始约束（requirements 非 == 时）
@@ -106,7 +107,7 @@ func ScanDependencies(root string) *SCAReport {
 	manifests := findManifests(root)
 	if len(manifests) == 0 {
 		rep.Status = "unknown"
-		rep.Note = "未发现 go.mod / package-lock.json / requirements*.txt；无依赖可分析"
+		rep.Note = "未发现 go.mod / package-lock.json / requirements*.txt / composer.lock；无依赖可分析"
 		return rep
 	}
 	var deps []SCADependency
@@ -129,6 +130,13 @@ func ScanDependencies(root string) *SCAReport {
 			deps = append(deps, got...)
 		case "requirements":
 			deps = append(deps, parseRequirements(data, mf.rel)...)
+		case "composerlock":
+			got, perr := parseComposerLock(data, mf.rel)
+			if perr != nil {
+				parseErrs = append(parseErrs, mf.rel+": "+perr.Error())
+				continue
+			}
+			deps = append(deps, got...)
 		}
 		rep.Files = append(rep.Files, mf.rel)
 	}
@@ -209,7 +217,7 @@ func scaSamePackage(rec osvRecord, d SCADependency) bool {
 type scaManifest struct {
 	abs  string
 	rel  string
-	kind string // gomod | npmlock | requirements
+	kind string // gomod | npmlock | requirements | composerlock
 }
 
 // findManifests 遍历 root 收集依赖清单（跳过 vendor/node_modules 等目录）。
@@ -235,6 +243,8 @@ func findManifests(root string) []scaManifest {
 		case base == "requirements.txt" ||
 			(strings.HasPrefix(base, "requirements") && strings.HasSuffix(base, ".txt")):
 			kind = "requirements"
+		case base == "composer.lock":
+			kind = "composerlock"
 		}
 		if kind == "" {
 			return nil
@@ -328,6 +338,42 @@ func parsePackageLock(data []byte, source string) ([]SCADependency, error) {
 			Ecosystem: "npm", Name: name, Version: dep.Version,
 			Sources: []string{source},
 		})
+	}
+	return out, nil
+}
+
+// parseComposerLock 解析 composer.lock：packages（运行依赖）与 packages-dev。
+// 只取 name + version（精确版本）；version 为空/非法（如 dev-master 之外的
+// 分支别名仍算版本串，原样保留）的条目跳过，避免制造「有依赖无版本」的噪声。
+func parseComposerLock(data []byte, source string) ([]SCADependency, error) {
+	var lock struct {
+		Packages []struct {
+			Name    string `json:"name"`
+			Version string `json:"version"`
+		} `json:"packages"`
+		PackagesDev []struct {
+			Name    string `json:"name"`
+			Version string `json:"version"`
+		} `json:"packages-dev"`
+	}
+	if err := json.Unmarshal(data, &lock); err != nil {
+		return nil, fmt.Errorf("composer.lock 解析失败")
+	}
+	out := make([]SCADependency, 0, len(lock.Packages)+len(lock.PackagesDev))
+	add := func(name, version string, direct bool) {
+		if name == "" || version == "" {
+			return
+		}
+		out = append(out, SCADependency{
+			Ecosystem: "Packagist", Name: name, Version: version,
+			Direct: direct, Sources: []string{source},
+		})
+	}
+	for _, p := range lock.Packages {
+		add(p.Name, p.Version, true)
+	}
+	for _, p := range lock.PackagesDev {
+		add(p.Name, p.Version, false)
 	}
 	return out, nil
 }

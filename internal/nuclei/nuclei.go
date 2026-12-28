@@ -29,6 +29,7 @@ import (
 
 	"cnb.cool/feng-qiao/sitelens/internal/checks"
 	"cnb.cool/feng-qiao/sitelens/internal/dsl"
+	"cnb.cool/feng-qiao/sitelens/internal/textx"
 )
 
 // Entry 索引条目（建索引时一次全量 Convert 验证）。
@@ -1010,9 +1011,7 @@ func buildChecks(checkID, advicePrefix, name, sevStr string, nr normReq) []check
 	default:
 		sev = "info"
 	}
-	if len(name) > 120 {
-		name = name[:120]
-	}
+	name = textx.Clip(name, 120)
 	var out []checks.Check
 	for i, g := range groups {
 		// 纯状态码组不转换：只看状态码不看内容的 check 在 CDN/WAF

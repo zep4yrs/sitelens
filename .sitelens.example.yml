@@ -123,6 +123,16 @@ audit:
   max_files: 800
   max_file_kb: 512
   max_findings_per_rule: 50
+  # 审计豁免（AU-04）：已确认的误报/已接受风险，命中即移出 findings 但留痕
+  # （报告里多一个 waived 段：条数 + 规则/文件/行号/理由），不静默吞告警。
+  # rule 支持前缀通配（GO-*）与全通配（*）；file 为相对路径 glob，省略=任意文件；
+  # count 可选，同规则同文件最多豁免条数（0/省略=不限，防止一条配置清空整类规则）。
+  # 也可在源码行注释里写 `sitelens:ignore` / `sitelens:ignore GO-TLS`（同行生效），
+  # `sitelens:ignore-next-line` 作用于下一行。
+  waivers: []
+  #   - rule: GO-TLS
+  #     file: internal/netsec/netsec.go
+  #     reason: 扫描器语义：需观测自签/过期证书站点，编译期显式开关
 
 autofix:
   enabled: false             # 仅建议，绝不自动写回源文件

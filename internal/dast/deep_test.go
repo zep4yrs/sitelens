@@ -718,3 +718,36 @@ func TestSleepFamiliesCoverage(t *testing.T) {
 		t.Fatalf("sleepPayload 兼容入口应返回 MySQL 形态，实际 %q", got)
 	}
 }
+
+// TestExtractHiddenValueEscapesKey 隐藏字段提取：key 拼进正则前必须转义。
+//
+// 旧实现直接拼接：①key 里的正则元字符会改判据语义（`.*` 可匹配任意
+// name 属性）；②形态 3 的 name=`key` 正则带一个裸退格控制符（\x08），
+// 该形态实际永不命中。两处均已修正。
+func TestExtractHiddenValueEscapesKey(t *testing.T) {
+	body := `<input type="hidden" name="csrf_token" value="abc-123">`
+	if got := extractHiddenValue(body, "csrf_token"); got != "abc-123" {
+		t.Fatalf("正常字段应被提取，实得 %q", got)
+	}
+	// 无引号形态（name=key value=...）：此前带退格控制符的表达式命中不了。
+	if got := extractHiddenValue(`<input name=token value="v1">`, "token"); got != "v1" {
+		t.Fatalf("无引号 name 形态应被提取，实得 %q", got)
+	}
+	// key 含正则元字符：转义后不应匹配别的字段。
+	if got := extractHiddenValue(body, ".*"); got != "" {
+		t.Fatalf("通配 key 不应匹配任意字段，实得 %q", got)
+	}
+	if got := extractHiddenValue(body, "("); got != "" {
+		t.Fatalf("非法正则 key 不应命中，实得 %q", got)
+	}
+	// 前后缀形态同样必须转义。
+	if got := extractHiddenValue(`<input value="v2" name="sid">`, "sid"); got != "v2" {
+		t.Fatalf("value 在前形态应被提取，实得 %q", got)
+	}
+	if got := extractHiddenValue(`{"csrf":"deadbeef"}`, "csrf"); got != "deadbeef" {
+		t.Fatalf("JS 属性形态应被提取，实得 %q", got)
+	}
+	if got := extractHiddenValue(`{"csrf":"deadbeef"}`, "c.*"); got != "" {
+		t.Fatalf("JS 属性形态也应转义 key，实得 %q", got)
+	}
+}

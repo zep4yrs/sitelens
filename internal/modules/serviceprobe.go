@@ -16,6 +16,7 @@ import (
 
 	"cnb.cool/feng-qiao/sitelens/internal/intel"
 	"cnb.cool/feng-qiao/sitelens/internal/rex"
+	"cnb.cool/feng-qiao/sitelens/internal/textx"
 )
 
 // DefaultProbePorts 默认探测端口（常见服务，总量可控）。
@@ -271,8 +272,5 @@ func sanitizeBanner(b []byte) string {
 }
 
 func truncateBanner(s string) string {
-	if len(s) > 120 {
-		return s[:120]
-	}
-	return s
+	return textx.Clip(s, 120)
 }

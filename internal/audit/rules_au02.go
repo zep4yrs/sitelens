@@ -74,6 +74,28 @@ var ruleOWASP = map[string]string{
 	"GEN-GITHUBTOKEN": owaspAuth,
 	"GEN-SLACKTOKEN":  owaspAuth,
 	"GEN-ENTROPY":     owaspAuth,
+	// AU-02 扩展第二批（Go 拼接 / C# / C++ / PHP / 前端扩展）
+	"GO-SQLI-CONCAT": owaspInjection,
+	"CS-SQLI":        owaspInjection,
+	"CS-CMD":         owaspInjection,
+	"CS-DESER":       owaspIntegrity,
+	"CS-TLS":         owaspCrypto,
+	"CS-XSS":         owaspInjection,
+	"CS-REDIRECT":    owaspAccess,
+	"PHP-SQLI":       owaspInjection,
+	"PHP-DESER":      owaspIntegrity,
+	// PHP 纵深规则（rules_php.go）
+	"PHP-EVAL":       owaspInjection,
+	"PHP-XSS":        owaspInjection,
+	"PHP-PATH":       owaspAccess,
+	"PHP-UPLOAD":     owaspInjection,
+	"PHP-HASH":       owaspCrypto,
+	"PHP-PREG-E":     owaspInjection,
+	"PHP-EXTRACT":    owaspInjection,
+	"PHP-SSRF":       owaspAccess,
+	"PHP-REDIRECT":   owaspAccess,
+	"CXX-UNSAFE-API": owaspInjection,
+	"CXX-SHELL":      owaspInjection,
 }
 
 // owaspOf 查规则 OWASP 映射（未登记返回空 → Finding/SARIF 省略该字段）。
@@ -127,7 +149,7 @@ var au02Rules = []rule{
 		`\btemplate\.(?:HTML|JS|URL|CSS|HTMLAttr)\s*\(`,
 		"避免 template.HTML 包裹不可信输入；插入前先消毒"),
 	mustRule("GO-SQLI-CONCAT", "high", "go", "SQL 调用包含字符串拼接",
-		`(?:db|tx|conn)\.(?:Query|QueryRow|Exec|QueryContext|ExecContext)\s*\([^\n]*(?:"\s*\+|\+\s*[^,)]*\)`,
+		`(?:db|tx|conn)\.(?:Query|QueryRow|Exec|QueryContext|ExecContext)\s*\([^\n]*(?:"\s*\+|\+\s*[^,)]*\))`,
 		"将用户输入作为占位符参数传入，避免拼接 SQL 语句"),
 
 	// ---- C# / .NET ----

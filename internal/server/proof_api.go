@@ -67,8 +67,15 @@ func errForbidden(msg string) error  { return &apiError{status: 403, msg: msg} }
 // hProofGoals POST 创建 / GET 列表。
 func (s *Server) hProofGoals(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
+		tenant := tenantFromRequest(r)
 		s.proofMu.Lock()
-		goals := append([]proof.Goal(nil), s.proofGoals...)
+		goals := make([]proof.Goal, 0, len(s.proofGoals))
+		for _, g := range s.proofGoals {
+			if tenant != "" && g.Tenant != tenant {
+				continue // BL-5：跨租户目标（含扫描目标主机名）不可见
+			}
+			goals = append(goals, g)
+		}
 		s.proofMu.Unlock()
 		writeJSON(w, 200, map[string]any{"goals": goals, "count": len(goals)})
 		return
@@ -103,6 +110,7 @@ func (s *Server) hProofGoals(w http.ResponseWriter, r *http.Request) {
 		Level:     level,
 		CreatedAt: now,
 		Status:    "active",
+		Tenant:    tenantFromRequest(r),
 	}
 	s.proofMu.Lock()
 	s.proofGoals = append(s.proofGoals, goal)
@@ -120,10 +128,11 @@ func (s *Server) hProofPlan(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"error": "请求体不是合法 JSON: " + err.Error()})
 		return
 	}
+	tenant := tenantFromRequest(r)
 	s.proofMu.Lock()
 	var goal *proof.Goal
 	for i := range s.proofGoals {
-		if s.proofGoals[i].ID == req.GoalID {
+		if s.proofGoals[i].ID == req.GoalID && (tenant == "" || s.proofGoals[i].Tenant == tenant) {
 			g := s.proofGoals[i]
 			goal = &g
 			break
@@ -142,13 +151,13 @@ func (s *Server) hProofPlan(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 404, map[string]any{"error": "该目标还没有扫描记录（先完成一次扫描）", "goal_id": goal.ID})
 		return
 	}
-	g, status := s.st.GraphWithStatus(scanID)
-	switch status {
-	case "absent":
-		writeJSON(w, 404, map[string]any{"error": "该扫描未收集结构化事实图（扫描时需开启 graph）", "scan_id": scanID})
+	// BL-5：显式传入的 scan_id 也必须归属当前租户（否则可借别租户的图做规划）。
+	if s.st.GetForTenant(scanID, tenantFromRequest(r)) == nil {
+		writeJSON(w, 404, map[string]any{"error": "记录不存在", "scan_id": scanID})
 		return
-	case "corrupt":
-		writeJSON(w, 500, map[string]any{"error": "图数据损坏（无法解析）", "scan_id": scanID})
+	}
+	g, ok := s.graphByID(w, scanID)
+	if !ok {
 		return
 	}
 	chains := proof.Plan(*goal, g, time.Now())
@@ -170,9 +179,21 @@ func (s *Server) hProofPlan(w http.ResponseWriter, r *http.Request) {
 // hProofChains GET 列出证明链。
 func (s *Server) hProofChains(w http.ResponseWriter, r *http.Request) {
 	goalID := strings.TrimSpace(r.URL.Query().Get("goal_id"))
+	tenant := tenantFromRequest(r)
 	s.proofMu.Lock()
+	owned := make(map[string]bool, len(s.proofGoals))
+	if tenant != "" {
+		for _, g := range s.proofGoals {
+			if g.Tenant == tenant {
+				owned[g.ID] = true
+			}
+		}
+	}
 	out := make([]proof.Chain, 0, len(s.proofChains))
 	for _, c := range s.proofChains {
+		if tenant != "" && !owned[c.GoalID] {
+			continue // BL-5：跨租户证明链（含目标与步骤）不可见
+		}
 		if goalID == "" || c.GoalID == goalID {
 			out = append(out, c)
 		}
@@ -193,17 +214,8 @@ func (s *Server) hGraphPaths(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"error": "scan_id 必须是正整数"})
 		return
 	}
-	if s.st.GetForTenant(id, tenantFromRequest(r)) == nil {
-		writeJSON(w, 404, map[string]any{"error": "记录不存在"})
-		return
-	}
-	g, status := s.st.GraphWithStatus(id)
-	switch status {
-	case "absent":
-		writeJSON(w, 404, map[string]any{"error": "该扫描未收集结构化事实图", "scan_id": id})
-		return
-	case "corrupt":
-		writeJSON(w, 500, map[string]any{"error": "图数据损坏", "scan_id": id})
+	g, ok := s.graphForRequest(w, r, id)
+	if !ok {
 		return
 	}
 	limit := 16

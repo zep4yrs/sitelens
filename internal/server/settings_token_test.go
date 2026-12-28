@@ -165,7 +165,7 @@ func TestSettingsAPITokenContract(t *testing.T) {
 	}
 
 	// 清除后 api_token_set=false
-	if code, body = putSettingsRaw(t, settingsURL, settingsBodyAPIToken(t, ""), "new-token"); code != 200 {
+	if code, _ = putSettingsRaw(t, settingsURL, settingsBodyAPIToken(t, ""), "new-token"); code != 200 {
 		t.Fatalf("再次清空应 200，实际 %d", code)
 	}
 	code, body = getSettingsRaw(t, settingsURL, "")

@@ -180,7 +180,8 @@ test("所有 API 请求都走 slHeaders（api.* / slDownload / 裸 fetch 的 api
   assert.match(audit, /fetch\("\/api\/audit", \{ method: "POST", headers: apiTok\(\)/, "审计上传必须用 apiTok()");
   for (const line of chain.split(/\r?\n/)) {
     if (!/\bfetch\(/.test(line)) continue;
-    assert.match(line, /headers: apiTok\(\)/, `chain.html 的裸 fetch 必须用 apiTok()：${line.trim()}`);
+    // apiTok 即 slHeaders 别名，允许传额外头（如 {"Content-Type":"application/json"}）
+    assert.match(line, /headers: apiTok\(/, `chain.html 的裸 fetch 必须用 apiTok()：${line.trim()}`);
   }
 });
 

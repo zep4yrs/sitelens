@@ -103,6 +103,11 @@ func (s *Server) authorizeRBAC(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	action := actionOfMethod(r.Method)
+	if action == "delete" && apiDeleteAsWrite(r.URL.Path) {
+		// 定时任务等「配置项」的删除不是数据销毁，仍按 write 判定
+		// （operator 能建能改就该能删；归档记录删除才受 scan:delete 约束）。
+		action = "write"
+	}
 	resource := apiResourceOf(r.URL.Path)
 	if !authz.Authorize(claims.Role, action, resource) {
 		writeJSON(w, http.StatusForbidden, map[string]any{
@@ -115,10 +120,17 @@ func (s *Server) authorizeRBAC(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // actionOfMethod HTTP 方法 → 权限动作。
+//
+// DELETE 单独映射为 "delete"：默认矩阵里 operator 的 Deny 正是
+// "scan:delete"（删除归档记录属管理动作），此前 DELETE 与 POST 同为
+// "write" 落进 operator 的 "scan:*" Allow → 该 Deny 永远不生效，
+// operator 能删任何历史记录。
 func actionOfMethod(method string) string {
 	switch method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 		return "read"
+	case http.MethodDelete:
+		return "delete"
 	default:
 		return "write"
 	}
@@ -178,6 +190,18 @@ func apiResourceOf(path string) string {
 		return mapped
 	}
 	return p
+}
+
+// apiDeleteAsWrite DELETE 但按 write 判定的路径前缀（配置维护类，非数据销毁）。
+var apiDeleteAsWritePrefixes = []string{"/api/batch/schedules"}
+
+func apiDeleteAsWrite(path string) bool {
+	for _, p := range apiDeleteAsWritePrefixes {
+		if strings.HasPrefix(path, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // bearerTokenFromHeader 解析 "Bearer <token>"（大小写不敏感）。

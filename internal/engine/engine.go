@@ -294,11 +294,11 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 	// A-09 配置快照：本次扫描（含其内部 goroutine）全程只用这里取到的一份，
 	// 设置页热更新只影响下一次扫描，避免扫描中途换枪导致前后段配置不一致。
 	cfg := e.Config()
-	// OPSEC 档位：stealth 收窄检测面（只核心 check、关模板池/利用级验证）。
-	opts = applyOpsecChecks(opts, cfg.Scan.Opsec)
 	if cfg == nil { // 防御：调用方未通过 New/SetConfig 注入配置
 		cfg = config.Default()
 	}
+	// OPSEC 档位：stealth 收窄检测面（只核心 check、关模板池/利用级验证）。
+	opts = applyOpsecChecks(opts, cfg.Scan.Opsec)
 	maxMemMB := float64(cfg.Scan.MaxMemoryMB)
 	var budgetDegrades []string
 	overBudget := func() bool {

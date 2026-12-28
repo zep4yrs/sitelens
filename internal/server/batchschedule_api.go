@@ -7,17 +7,22 @@ import (
 	"time"
 )
 
-// hBatchSchedulesList 列出全部定时批量任务。
+// hBatchSchedulesList 列出本租户的定时批量任务（token 模式按租户过滤）。
 func (s *Server) hBatchSchedulesList(w http.ResponseWriter, r *http.Request) {
 	list, err := s.LoadSchedules()
 	if err != nil {
 		writeJSON(w, 500, map[string]any{"error": "读取定时任务失败：" + err.Error()})
 		return
 	}
-	if list == nil {
-		list = []Schedule{}
+	tenant := tenantFromRequest(r)
+	out := make([]Schedule, 0, len(list))
+	for _, sc := range list {
+		if tenant != "" && sc.Tenant != tenant {
+			continue
+		}
+		out = append(out, sc)
 	}
-	writeJSON(w, 200, map[string]any{"schedules": list})
+	writeJSON(w, 200, map[string]any{"schedules": out})
 }
 
 // hBatchScheduleCreate 新建定时批量（body 即 Schedule）。
@@ -31,6 +36,8 @@ func (s *Server) hBatchScheduleCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"error": "entries 不能为空"})
 		return
 	}
+	// BL-5：任务归属当前请求租户；不采信请求体里的 tenant 字段（防伪造归属）。
+	sc.Tenant = tenantFromRequest(r)
 	out, err := s.UpsertSchedule(sc)
 	if err != nil {
 		writeJSON(w, 500, map[string]any{"error": "保存失败：" + err.Error()})
@@ -47,9 +54,10 @@ func (s *Server) hBatchScheduleUpdate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]any{"error": err.Error()})
 		return
 	}
+	tenant := tenantFromRequest(r)
 	var cur *Schedule
 	for i := range list {
-		if list[i].ID == id {
+		if list[i].ID == id && (tenant == "" || list[i].Tenant == tenant) {
 			cur = &list[i]
 			break
 		}
@@ -76,6 +84,7 @@ func (s *Server) hBatchScheduleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next.ID = id
+	next.Tenant = cur.Tenant // 归属不可通过 PATCH 改写
 	out, err := s.UpsertSchedule(next)
 	if err != nil {
 		writeJSON(w, 500, map[string]any{"error": "保存失败：" + err.Error()})
@@ -84,9 +93,28 @@ func (s *Server) hBatchScheduleUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"schedule": out})
 }
 
-// hBatchScheduleDelete 删除定时批量。
+// hBatchScheduleDelete 删除定时批量（仅本租户）。
 func (s *Server) hBatchScheduleDelete(w http.ResponseWriter, r *http.Request) {
-	ok, err := s.DeleteSchedule(r.PathValue("id"))
+	id := r.PathValue("id")
+	if tenant := tenantFromRequest(r); tenant != "" {
+		list, lerr := s.LoadSchedules()
+		if lerr != nil {
+			writeJSON(w, 500, map[string]any{"error": lerr.Error()})
+			return
+		}
+		owned := false
+		for _, sc := range list {
+			if sc.ID == id && sc.Tenant == tenant {
+				owned = true
+				break
+			}
+		}
+		if !owned {
+			writeJSON(w, 404, map[string]any{"error": "定时任务不存在"})
+			return
+		}
+	}
+	ok, err := s.DeleteSchedule(id)
 	if err != nil {
 		writeJSON(w, 500, map[string]any{"error": err.Error()})
 		return
@@ -106,9 +134,10 @@ func (s *Server) hBatchScheduleRun(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]any{"error": err.Error()})
 		return
 	}
+	tenant := tenantFromRequest(r)
 	var sc *Schedule
 	for i := range list {
-		if list[i].ID == id {
+		if list[i].ID == id && (tenant == "" || list[i].Tenant == tenant) {
 			sc = &list[i]
 			break
 		}
@@ -117,7 +146,7 @@ func (s *Server) hBatchScheduleRun(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 404, map[string]any{"error": "定时任务不存在"})
 		return
 	}
-	jobID, total := s.startBatchJob(scheduleEntries(*sc))
+	jobID, total := s.startBatchJobForTenant(scheduleEntries(*sc), sc.Tenant)
 	if total == 0 {
 		writeJSON(w, 400, map[string]any{"error": "定时任务没有可执行目标"})
 		return

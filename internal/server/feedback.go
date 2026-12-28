@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"cnb.cool/feng-qiao/sitelens/internal/diag"
+	"cnb.cool/feng-qiao/sitelens/internal/textx"
 )
 
 // 反馈与诊断（5.2）。
@@ -112,10 +113,7 @@ func (s *Server) recentScanErrorsForTenant(tenant string) []string {
 		if rec == nil || rec.Result == nil || rec.Result.Error == "" {
 			continue
 		}
-		msg := rec.Result.Error
-		if len(msg) > 200 {
-			msg = msg[:200] + "…"
-		}
+		msg := textx.ClipEllipsis(rec.Result.Error, 200, "…")
 		out = append(out, rec.ScannedAt+"  "+maskUserinfo(rec.URL)+"  →  "+msg)
 		if len(out) >= 10 {
 			break

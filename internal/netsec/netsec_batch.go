@@ -13,6 +13,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"cnb.cool/feng-qiao/sitelens/internal/textx"
 )
 
 // DefaultPorts 常见端口默认集（CheckPorts 的 ports 为空时使用）。
@@ -165,10 +167,7 @@ func sanitizeBanner(raw []byte) string {
 		}
 	}
 	out := strings.Join(strings.Fields(b.String()), " ")
-	if len(out) > 160 {
-		out = out[:160] + "…"
-	}
-	return out
+	return textx.ClipEllipsis(out, 160, "…")
 }
 
 // CheckHost 单主机组合网络层检测：TLS（证书/协议评级）+ 可选 DNS 邮件

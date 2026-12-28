@@ -172,4 +172,13 @@ var extraChecks = []Check{
 	{"tmp-dir", 1, "/tmp/", c(200, "Index of"), "临时目录可列", "medium", "确认暴露面是否必要；不需要则下线或加访问控制"},
 	{"backup-dir", 1, "/backup/", c(200, "Index of"), "备份目录可列", "high", "确认暴露面是否必要；不需要则下线或加访问控制"},
 	{"db-backup-dir", 1, "/db_backup/", c(200, "Index of"), "数据库备份目录可列", "critical", "确认暴露面是否必要；不需要则下线或加访问控制"},
+
+	// ---- PHP 纵深（5.4）：框架调试面 / 依赖清单 / FPM 状态 ----
+	// 判据一律带框架专属特征（面板标识、JSON 键、FPM 状态字段），不做裸 200。
+	{"php-fpm-status", 1, "/status", Match{Status: 200, Contains: []string{"process manager"}, RegexBody: []string{`(?m)^pool:\s+\S+`}}, "PHP-FPM 状态页暴露", "medium", "限制 status 路径来源（nginx allow/deny）"},
+	{"laravel-telescope", 1, "/telescope", c(200, "Laravel Telescope"), "Laravel Telescope 调试面板暴露", "high", "生产禁用 Telescope 或加访问控制"},
+	{"laravel-debugbar", 1, "/_debugbar/open", Match{Status: 200, RegexBody: []string{`"__meta"\s*:`}}, "Laravel Debugbar 接口暴露（请求/查询可读）", "high", "生产关闭 debugbar（APP_DEBUG=false）"},
+	{"composer-installed", 1, "/vendor/composer/installed.json", c(200, "\"install-path\""), "composer installed.json 泄露（依赖与版本）", "low", "禁止访问 vendor 目录下的清单文件"},
+	{"user-ini", 1, "/.user.ini", c(200, "auto_prepend_file"), ".user.ini 泄露（PHP 每目录配置）", "medium", "禁止下载 .user.ini"},
+	{"wp-debug-log", 1, "/wp-content/debug.log", Match{Status: 200, RegexBody: []string{`PHP (?:Fatal error|Warning|Notice)`}}, "WordPress debug.log 泄露（路径与堆栈）", "high", "关闭 WP_DEBUG_LOG 或禁止访问日志"},
 }

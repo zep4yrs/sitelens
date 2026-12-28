@@ -26,6 +26,12 @@ func TestGraphOverheadAcceptance(t *testing.T) {
 	if testing.Short() {
 		t.Skip("验收测试：-short 下跳过")
 	}
+	if raceBuild {
+		// -race 插桩把单次扫描从 ~2ms 抬到 ~6ms，计时口径整体失真（CI 实测
+		// 关图 8ms / 开图 22ms，纯属插桩开销，非 graph 回退）。
+		// P10 验收由「4.0 graph 断言」步骤以非 race 构建独立执行，不丢门禁。
+		t.Skip("验收测试：-race 构建下跳过（计时口径失真，由非 race 的 graph 断言步骤覆盖）")
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
