@@ -8,9 +8,7 @@
   const all = (selector, parent = document) => Array.from(parent.querySelectorAll(selector));
   const system = window.matchMedia("(prefers-reduced-motion: reduce)");
   const quiet = () => system.matches || document.documentElement.hasAttribute("data-reduce-motion");
-  const symbol = '<svg class="sl-symbol" viewBox="0 0 300 220" aria-hidden="true">' +
-    '<path d="M30 79 218 16v109L30 188Z"/><path d="M77 109 265 46v109L77 218Z"/>' +
-    '<path d="M265 46v109"/></svg>';
+  const symbol = '<span class="sl-symbol" aria-hidden="true"></span>';
   const glyph = path => '<svg class="sl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="' + path + '"/></svg>';
   const sectionIcons = {
     look:"M5 4h14a2 2 0 0 1 2 2v10H3V6a2 2 0 0 1 2-2ZM12 16v4m-5 0h10",

@@ -54,27 +54,59 @@ test("视觉层不加载独立演示、不触发网络操作", () => {
   assert.doesNotMatch(shared, /<img\b|<iframe\b|\.innerHTML\s*=\s*["']<canvas/);
 });
 
-test("启动页断网也可独立渲染，状态、错误与退场沿用外壳接口", () => {
+test("启动、离线页和工作台使用同一份原版 Logo，兼容本地直接打开", () => {
+  const appIcon = readFileSync(new URL("../../desktop-wails/assets/icon.png", import.meta.url));
+  assert.deepEqual(readFileSync(new URL("../brand/sitelens.png", import.meta.url)), appIcon);
+  assert.match(read("../embed.go"), /brand\/sitelens\.png/);
+  assert.match(read("./common.js"), /iconLink\.href = "\/brand\/sitelens\.png"/);
+  assert.match(sheet, /url\("\/brand\/sitelens\.png"\)/);
   for (const html of [splash, offline]) {
-    assert.doesNotMatch(html, /<(?:script|img|link)\b[^>]*(?:src|href)=/i);
+    assert.deepEqual(Array.from(html.matchAll(/<(?:script|img|link)\b[^>]*(?:src|href)="([^"]*)"/gi), m => m[1]), ["icon.png"]);
+    assert.doesNotMatch(html, /<noscript\b|https?:\/\/[^"'\s]+\/[^"'\s]*\.(?:jpg|png|js|css)/i);
     assert.match(html, /prefers-reduced-motion:\s*reduce/);
   }
-  for (const part of ["{{VER}}", "{{LOGO}}"]) assert.equal(splash.split(part).length, 2);
-  const states = new Set();
-  const line = { textContent: "" };
-  const ctx = { document: {
-    body: { classList: { add: key => states.add(key), remove: key => states.delete(key) } },
-    getElementById(id) { assert.equal(id, "st"); return line; }
-  } };
-  runInNewContext(inlineScripts(splash).join("\n"), ctx);
-  ctx.setError("服务未连接");
-  assert.ok(states.has("err"));
-  assert.equal(line.textContent, "服务未连接");
-  ctx.setStatus("<b>正在加载</b>");
-  assert.equal(states.has("err"), false);
-  assert.equal(line.textContent, "<b>正在加载</b>");
-  ctx.fadeOut();
-  assert.ok(states.has("out"));
+  assert.equal(splash.split("{{VER}}").length, 2);
+});
+
+test("启动进度跟随外壳，超时提示、失败和完成状态不受迟到消息覆盖", () => {
+  function start() {
+    let hint;
+    const state = new Set();
+    const line = { textContent: "" };
+    const ctx = {
+      setTimeout(fn, delay) { assert.ok(delay > 0); hint = fn; return 1; },
+      clearTimeout(id) { assert.equal(id, 1); hint = null; },
+      document: {
+        body: {
+          classList: { add: key => state.add(key) },
+          set className(name) { state.clear(); state.add(name); }
+        },
+        getElementById(id) { assert.equal(id, "st"); return line; }
+      }
+    };
+    runInNewContext(inlineScripts(splash).join("\n"), ctx);
+    return { ctx, state, line, tick: () => hint?.() };
+  }
+  const warm = start();
+  warm.ctx.setStatus("<b>正在加载</b>");
+  assert.equal(warm.line.textContent, "<b>正在加载</b>");
+  warm.ctx.setReady();
+  warm.tick();
+  warm.ctx.setStatus("迟到的提示");
+  assert.ok(warm.state.has("ready"));
+  assert.equal(warm.line.textContent, "工作台已就绪");
+  warm.ctx.fadeOut();
+  assert.ok(warm.state.has("out"));
+  const slow = start();
+  slow.tick();
+  assert.ok(slow.state.has("slow"));
+  assert.doesNotMatch(slow.line.textContent, /已就绪|%/);
+  slow.ctx.setError("服务未连接");
+  slow.ctx.setStatus("迟到的提示");
+  slow.ctx.setReady();
+  slow.ctx.fadeOut();
+  assert.deepEqual([...slow.state], ["err"]);
+  assert.equal(slow.line.textContent, "服务未连接");
 });
 
 test("系统与应用可分别请求减少动态效果", () => {

@@ -1,88 +1,184 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SiteLens</title>
+<title>SiteLens · 站点透视</title>
+<!--SHELL_RUNTIME-->
 <style>
-  /* The Wails host is transparent. This document also runs before the web server
-     is available, so it cannot depend on anything in /css, /js or a web font. */
-  :root{--ease:cubic-bezier(.2,.78,.24,1);--edge:#476fff;--ink:#f8faff}
+  /* The desktop remains visible around the original, embedded app icon. */
+  :root{--ease:cubic-bezier(.18,.76,.22,1);--white:#fbfdff;--glow:#80dbff;--line:#4879ff}
   *{box-sizing:border-box}
-  html,body{height:100%;margin:0;background:transparent}
-  body{display:grid;place-items:center;overflow:hidden;user-select:none;text-align:center;color:var(--ink);
-    font-family:"Segoe UI","Microsoft YaHei UI",sans-serif}
-  .plate{display:flex;flex-direction:column;align-items:center;justify-content:center;
-    width:min(92vw,404px);animation:arrive .32s var(--ease) both}
-  @keyframes arrive{from{opacity:0;transform:translateY(7px)}}
-  .mark{position:relative;isolation:isolate;width:146px;height:111px;margin:0 0 10px}
-  .mark::before{content:"";position:absolute;inset:77% 11% 1%;border-radius:50%;background:#142a494a;filter:blur(8px);transform:rotate(-13deg)}
-  .sheet{position:absolute;left:28px;top:20px;width:88px;height:65px;
-    background:linear-gradient(145deg,#e8f0ff 0%,#fbfdff 42%,#dce6f7);
-    transform:translate(var(--x),var(--y)) skewY(-14deg) rotate(-3deg);
-    border-radius:9px;border:1px solid #fff;
-    box-shadow:0 0 0 1px #7a99c562,inset 1px 1px 2px #fff,-2px 1px 2px #c9d8f4,0 4px 9px #1c366338;
-    animation:unfold .68s var(--ease) var(--delay) both}
-  .rear{--x:-17px;--y:-10px;--delay:0s;background:linear-gradient(135deg,#dae6f8,#93a8ca)}
-  .middle{--x:0px;--y:0px;--delay:.07s;background:linear-gradient(135deg,#fafcff,#b6cffc)}
-  .front{--x:17px;--y:10px;--delay:.14s}
-  @keyframes unfold{from{opacity:0;transform:translate(0,12px) skewY(-4deg) scale(.91)}}
-  .sheet::before{content:"";position:absolute;left:6px;top:6px;width:3px;height:3px;border-radius:50%;
-    background:#8b9fbd;box-shadow:6px 0 #8b9fbd,12px 0 #8b9fbd}
-  .sheet::after{content:"";position:absolute;inset:14px 0 0;border-top:1px solid #92abd95e;background:
-    linear-gradient(90deg,#a5b7d5,#dae2ef) 9px 10px/63% 3px no-repeat,
-    linear-gradient(90deg,#a5b7d5,#dae2ef) 9px 19px/49% 3px no-repeat,
-    linear-gradient(90deg,#a5b7d5,#dae2ef) 9px 28px/31% 3px no-repeat}
-  .front i{position:absolute;z-index:1;right:-1px;top:13px;height:21px;width:2px;background:var(--edge);
-    border-radius:3px;box-shadow:0 0 5px #496fff72;animation:read 2.6s ease-in-out .75s infinite}
-  @keyframes read{50%{transform:translateY(19px)}}
-  .word,.status,.ver{text-shadow:0 1px 3px #111c30bf,0 2px 9px #101b35aa,0 0 18px #111c3080}
-  .word{font-size:34px;font-weight:700;line-height:1.15;letter-spacing:-1.25px}
-  .ver{font:500 11px/1.35 "Cascadia Mono",Consolas,monospace;margin-top:6px;letter-spacing:.25px}
-  .ver:empty{display:none}
-  .bar{width:154px;height:2px;margin:18px 0 12px;overflow:hidden;box-shadow:0 0 3px #061e5366;
-    border-radius:4px;background:#93a4c380}
-  .bar i{display:block;width:57%;height:100%;border-radius:inherit;background:linear-gradient(90deg,transparent,#91b3ff 28%,#e0edff 56%,#508aff 76%,transparent);
-    animation:progress 1.4s ease-in-out infinite}
-  @keyframes progress{from{transform:translateX(-100%)}to{transform:translateX(180%)}}
-  .status{font-size:13px;font-weight:500;line-height:1.52;min-height:20px;max-width:100%;
-    overflow-wrap:anywhere;white-space:pre-line;text-wrap:balance;max-height:4.6em;overflow-y:auto}
-  .err{--edge:#ff755f}
-  .err .bar i{animation:none;width:100%;background:var(--edge)}
-  .err .front i{animation:none}
-  .err .status{font-weight:600;color:#fff2ee;user-select:text}
-  .out .plate{animation:depart .28s var(--ease) both}
-  @keyframes depart{to{opacity:0;transform:scale(.975) translateY(-3px)}}
-  @media(prefers-reduced-motion:reduce){
-    .plate,.sheet,.front i,.bar i,.out .plate{animation:none}
-    .bar i{margin:auto}
-    .out .plate{opacity:0}
+  html,body{width:100%;height:100%;margin:0;background:transparent;overflow:hidden}
+  body{display:grid;place-items:center;user-select:none;color:var(--white);
+    font-family:"Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif}
+  main{position:relative;isolation:isolate;display:flex;flex-direction:column;align-items:center;
+    width:min(420px,100%);text-align:center;--wails-draggable:drag}
+  .optic{position:relative;width:172px;height:172px;flex:none;margin-bottom:-5px;
+    animation:arrive .44s var(--ease) both}
+  .optic svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+  .lens{filter:drop-shadow(0 6px 9px #0613304d) drop-shadow(0 1px 2px #08275842)}
+  .logo{position:absolute;width:53.6%;height:53.6%;left:50%;top:50%;object-fit:contain;
+    /* Visible bounds in the supplied PNG are off-centre. Keep the asset intact. */
+    transform:translate(-55.1%,-55.6%);animation:focus .61s var(--ease) both}
+  .calibration,.rim,.echo,.spark,.ticks,.lock,.done{transform-box:view-box;transform-origin:50% 50%}
+  .rim{stroke-dasharray:1;animation:develop .77s var(--ease) .05s both}
+  .echo{animation:echo .77s cubic-bezier(.22,.7,.17,1) .04s both}
+  .ticks{animation:align .6s var(--ease) .18s both}
+  .calibration{filter:drop-shadow(0 0 1.65px #143583ab)}
+  .spark{animation:orbit 2.45s linear infinite}
+  .glass{animation:shimmer 3.1s ease-in-out .33s infinite both}
+  .done{opacity:0}
+  h1,.edition,.status{margin:0;text-shadow:0 1px 2px #03112dde,0 2px 7px #03122bd6,0 3px 16px #05143496}
+  h1{font:700 38px/1.35 "Segoe UI",Arial,sans-serif;letter-spacing:-1.6px;animation:rise .45s var(--ease) .12s both}
+  .edition{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:550;line-height:20px;
+    letter-spacing:1.8px;animation:rise .45s var(--ease) .18s both}
+  .version{font:500 12px/20px "Cascadia Mono",Consolas,monospace;letter-spacing:.4px}
+  .version:before{content:"";display:inline-block;vertical-align:middle;width:1px;height:10px;background:currentColor;
+    margin:-2px 10px 0 0;box-shadow:0 0 3px #102145aa;opacity:.72}
+  .rail{height:2px;overflow:hidden;border-radius:8px;width:154px;margin:18px 0 11px;background:#d1e0ff63;
+    box-shadow:0 0 2px #09215875,0 1px 5px #0b1d4e78;animation:span .54s var(--ease) .24s both}
+  .rail i{display:block;height:100%;width:62%;border-radius:inherit;
+    background:linear-gradient(90deg,transparent,var(--line),var(--glow) 52%,#fff 62%,var(--glow) 72%,transparent);
+    animation:sweep 1.75s cubic-bezier(.5,0,.45,1) infinite}
+  .status{min-height:23px;max-width:94%;font-size:13px;font-weight:500;line-height:1.7;
+    white-space:pre-line;overflow-wrap:anywhere;animation:rise .4s var(--ease) .22s both}
+  .ready .done{opacity:1;animation:check-in .21s var(--ease) both}
+  .ready .spark,.ready .glass,.err .spark,.err .glass{display:none}
+  .ready .lock{animation:lock .28s var(--ease)}
+  .ready .rail i,.err .rail i{animation:none;width:100%;background:linear-gradient(90deg,var(--line),var(--glow),var(--line))}
+  .err{--glow:#ffcab8;--line:#ff7454}
+  .err .optic{width:146px;height:146px}
+  .err .status{font-weight:600;user-select:text;--wails-draggable:no-drag;max-height:5.1em;overflow:auto}
+  .err .rail{margin:13px 0 10px}
+  .err *{animation:none}
+  .out{pointer-events:none}
+  .out main{animation:leave .24s cubic-bezier(.42,0,.68,.3) both}
+  .out .optic{animation:release .23s cubic-bezier(.4,0,.66,.46) both}
+  @keyframes arrive{from{transform:scale(.84)}}
+  @keyframes focus{
+    0%{transform:translate(-55.1%,-55.6%) scale(1.12)}
+    62%{transform:translate(-55.1%,-55.6%) scale(.97)}
+    to{transform:translate(-55.1%,-55.6%) scale(1)}
   }
-  @media(forced-colors:active){.sheet{border:1px solid CanvasText}.word,.status,.ver{text-shadow:none}}
+  @keyframes develop{from{stroke-dashoffset:1;transform:rotate(-105deg)}to{stroke-dashoffset:0;transform:rotate(0)}}
+  @keyframes echo{from{transform:rotate(62deg) scale(.72);opacity:0}70%{transform:rotate(-3deg) scale(1.018)}}
+  @keyframes align{from{opacity:0;transform:scale(1.29)}70%{opacity:1;transform:scale(.96)}}
+  @keyframes orbit{to{transform:rotate(360deg)}}
+  @keyframes shimmer{0%{opacity:0;transform:translateX(-75px)}16%{opacity:.88}43%,100%{opacity:0;transform:translateX(120px)}}
+  @keyframes rise{from{opacity:.01;transform:translateY(7px)}}
+  @keyframes span{from{opacity:0;transform:scaleX(.12)}}
+  @keyframes sweep{from{transform:translateX(-102%)}to{transform:translateX(165%)}}
+  @keyframes check-in{from{opacity:0;transform:translate(5px,5px) scale(.9)}}
+  @keyframes lock{45%{transform:scale(.93)}}
+  @keyframes release{to{transform:scale(.84);opacity:0}}
+  @keyframes leave{to{opacity:0;transform:translateY(-4px) scale(.97)}}
+  @media(max-height:299px){
+    .optic,.err .optic{width:122px;height:122px}h1{font-size:30px}
+    .rail,.err .rail{margin:10px 0 7px}.status{font-size:12px}.err .edition{display:none}
+  }
+  @media(max-height:239px){
+    .optic,.err .optic{width:100px;height:100px}h1{font-size:26px}.status{max-width:96%}
+  }
+  @media(prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation:none!important;transition:none!important}
+    .spark,.glass{display:none}.rail i{margin:auto}.out main{opacity:0}
+  }
+  @media(forced-colors:active){
+    h1,.edition,.status{color:CanvasText;background:Canvas;text-shadow:none;padding:0 6px}
+    .optic{forced-color-adjust:none}.rail{background:CanvasText}.rail i{background:Highlight}
+  }
 </style>
-<noscript><style>.mark .sheet{display:none}.mark .logo{width:92px;margin-top:12px}</style></noscript>
 </head>
 <body>
-  <main class="plate">
-    <div class="mark" aria-hidden="true">
-      <span class="sheet rear"></span><span class="sheet middle"></span><span class="sheet front"><i></i></span>
-      <noscript>{{LOGO}}</noscript>
-    </div>
-    <div class="word">SiteLens</div>
-    <div class="ver" id="ver">{{VER}}</div>
-    <div class="bar" aria-hidden="true"><i></i></div>
-    <div class="status" id="st" role="status" aria-live="polite">正在启动…</div>
-  </main>
-  <script>
-    function setStatus(t) {
-      document.body.classList.remove("err");
-      document.getElementById("st").textContent = String(t || "");
-    }
-    function setError(t) {
-      document.body.classList.add("err");
-      document.getElementById("st").textContent = String(t || "启动失败，请重新打开 SiteLens。");
-    }
-    function fadeOut() { document.body.classList.add("out"); }
-  </script>
+<main aria-labelledby="product">
+  <div class="optic" aria-hidden="true">
+    <svg class="lens" viewBox="0 0 180 180" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="crystal" x1=".15" y1=".05" x2=".83" y2="1">
+          <stop stop-color="#fff"/><stop offset=".24" stop-color="#a7c9ff"/>
+          <stop offset=".49" stop-color="#548bff"/><stop offset=".68" stop-color="#274cd5"/>
+          <stop offset=".86" stop-color="#b0d9ff"/><stop offset="1" stop-color="#fff"/>
+        </linearGradient>
+        <radialGradient id="milk" cx=".38" cy=".27" r=".81">
+          <stop stop-color="#fff"/><stop offset=".64" stop-color="#f5f9ff"/>
+          <stop offset=".89" stop-color="#e3efff"/><stop offset="1" stop-color="#bbd6ff"/>
+        </radialGradient>
+        <linearGradient id="shine" x2="1" y2=".15"><stop stop-color="#fff" stop-opacity="0"/><stop offset=".6" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+        <clipPath id="glass-mask"><circle cx="90" cy="90" r="55"/></clipPath>
+      </defs>
+      <circle cx="90" cy="90" r="61.5" fill="url(#crystal)" stroke="#d7edff" stroke-width="1.5"/>
+      <circle cx="90" cy="90" r="58.2" fill="url(#milk)" stroke="#f6fcff" stroke-width="2"/>
+      <circle cx="90" cy="90" r="54" fill="none" stroke="#7fabe5" stroke-opacity=".42" stroke-width=".8"/>
+      <g clip-path="url(#glass-mask)"><path class="glass" d="M39 26H70L33 157H2Z" fill="url(#shine)"/></g>
+    </svg>
+    <img class="logo" width="96" height="96" alt="" src="icon.png">
+    <svg class="calibration" viewBox="0 0 180 180" fill="none" stroke-linecap="round" aria-hidden="true">
+      <defs>
+        <linearGradient id="arc" x2=".94" y2=".86"><stop stop-color="#ebf9ff"/><stop offset=".45" stop-color="var(--glow)"/><stop offset="1" stop-color="var(--line)"/></linearGradient>
+        <linearGradient id="crest"><stop stop-color="#fff" stop-opacity="0"/><stop offset=".95" stop-color="#fff"/></linearGradient>
+      </defs>
+      <g class="lock">
+        <circle class="rim" cx="90" cy="90" r="68" pathLength="1" stroke="url(#arc)" stroke-width="1.6"/>
+        <g class="echo" stroke-width="1.8">
+          <path d="M19 71A74 74 0 0 1 71 19M109 161A74 74 0 0 0 161 109" stroke="var(--glow)"/>
+          <path d="M109 19A74 74 0 0 1 161 71M19 109A74 74 0 0 0 71 161" stroke="var(--line)"/>
+        </g>
+        <g class="ticks" stroke="#f5fbff" stroke-width="1.6">
+          <path d="M90 9V21M90 159V171M9 90H21M159 90H171"/>
+          <path d="M81 14V18M99 14V18M81 162V166M99 162V166M14 81H18M14 99H18M162 81H166M162 99H166" opacity=".66"/>
+        </g>
+        <g class="spark">
+          <path d="M47 37A68 68 0 0 1 95 22.2" stroke="url(#crest)" stroke-width="2.4"/>
+          <circle cx="95" cy="22.2" r="5" fill="var(--glow)" opacity=".4"/>
+          <circle cx="95" cy="22.2" r="2.35" fill="white"/>
+        </g>
+      </g>
+      <g class="done">
+        <circle cx="134" cy="133" r="14" fill="#225adc" stroke="white" stroke-width="2"/>
+        <path d="m127.5 133 4.5 4.5 8.5-9" stroke="white" stroke-linejoin="round" stroke-width="2.5"/>
+      </g>
+    </svg>
+  </div>
+  <h1 id="product">SiteLens</h1>
+  <div class="edition">站点透视<span id="ver" class="version">{{VER}}</span></div>
+  <div class="rail" aria-hidden="true"><i></i></div>
+  <p class="status" id="st" role="status" aria-live="polite" aria-atomic="true">正在启动工作台</p>
+</main>
+<script>
+  // The host owns readiness. The local clock can explain a longer wait,
+  // but must never invent progress, readiness or a successful connection.
+  let phase = "starting";
+  const label = document.getElementById("st");
+  const slowHint = setTimeout(() => {
+    if (phase !== "starting") return;
+    document.body.classList.add("slow");
+    label.textContent = "启动时间较长，请稍候";
+  }, 5200);
+  function setStatus(value) {
+    if (phase !== "starting") return;
+    label.textContent = String(value || "正在启动工作台");
+  }
+  function setReady() {
+    if (phase !== "starting") return;
+    clearTimeout(slowHint);
+    phase = "ready";
+    document.body.className = "ready";
+    label.textContent = "工作台已就绪";
+  }
+  function setError(value) {
+    if (phase === "out") return;
+    clearTimeout(slowHint);
+    phase = "error";
+    document.body.className = "err";
+    label.textContent = String(value || "启动失败，请重新打开 SiteLens。");
+  }
+  function fadeOut() {
+    if (phase === "error" || phase === "out") return;
+    clearTimeout(slowHint);
+    phase = "out";
+    document.body.classList.add("out");
+  }
+</script>
 </body>
 </html>

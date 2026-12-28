@@ -27,7 +27,6 @@ package main
 import (
 	"crypto/rand"
 	"embed"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -53,33 +52,13 @@ import (
 	"sitelens-wails/internal/usercfg"
 )
 
-//go:embed assets/index.html
+//go:embed assets/index.html assets/icon.png
 var fallbackAssets embed.FS
 
 //go:embed assets/icon.ico
 var iconICO []byte // SiteLens 品牌 logo（与 Electron 壳 desktop/build/icon.ico 同源）：
 // Windows 窗口/任务栏/资源管理器/任务管理器图标统一由 exe 内嵌资源提供
 //（rsrc_windows_amd64.syso），托盘图标用这份字节运行时注入
-
-//go:embed assets/splash.html
-var splashTmpl string
-
-//go:embed assets/icon.png
-var splashPNG []byte
-
-// buildSplashHTML 组装启动页：logo 以 data URI 注入（资产原样），无图则降级隐藏品牌标。
-func buildSplashHTML() string {
-	logoTag := `<img class="logo" alt="" style="display:none">`
-	if len(splashPNG) > 0 {
-		logoTag = `<img class="logo" alt="SiteLens" src="data:image/png;base64,` +
-			base64.StdEncoding.EncodeToString(splashPNG) + `">`
-	}
-	// 全量替换（-1）：注释与正文槽位都吃，避免「第一处在注释里」把正文槽漏掉
-	h := strings.ReplaceAll(splashTmpl, "{{LOGO}}", logoTag)
-	// VER 槽注入版本号（Version 单一来源，见 version.go）——此前恒传空串，
-	// 启动页版本号位一直是空白，用户无从核对装的是哪一版。
-	return strings.ReplaceAll(h, "{{VER}}", "v"+Version)
-}
 
 func main() {
 	log.SetFlags(log.Ltime | log.Lmicroseconds)
@@ -186,8 +165,8 @@ func main() {
 		}
 	}))
 
-	// 启动页「对焦」先行：引擎冷启动期间的唯一可见面（与 Electron 壳 splash 同源设计）
-	splashBorn := time.Now() // 最低展示时长的起点（暖启动引擎 ~300ms 就绪，动画需 ~1.9s 播完）
+	// 从 Wails 内置资源加载，页面与运行时均不依赖本地服务。
+	// 直接使用 HTML 字符串时没有静态资源来源，ExecJS 会等不到运行时就绪。
 	splashWin := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "SiteLens 启动中",
 		Width:            460,
@@ -198,11 +177,11 @@ func main() {
 		Windows:          application.WindowsWindow{HiddenOnTaskbar: true},
 		BackgroundType:   application.BackgroundTypeTransparent,
 		BackgroundColour: application.NewRGB(0, 0, 0),
-		HTML:             buildSplashHTML(),
+		URL:              splashPath,
 	})
 
 	// 主窗在引擎就绪后由 goroutine 创建（URL 指向引擎，避免加载死引擎出错页）；
-	// 创建即隐藏——憋到启动页最低展示期满才现身，与启动页退场同时呈现
+	// 创建后先在后台排版，在主窗完成首次导航或达到等待上限时交接。
 	hiddenForMeasure := len(os.Args) > 1 && os.Args[1] == "-hidden"
 	// FE-08 窗口材质：默认 Mica（Win11 22H2+）+ 深色标题栏跟随系统主题
 	//（Theme=SystemDefault，Wails 订阅系统主题变更自动切换）；更老 Windows 由
@@ -278,7 +257,8 @@ func main() {
 	bridge = newShellBridge(app, shell, userData, engineDataDir)
 	app.RegisterService(application.NewService(bridge))
 	holdSplash := os.Getenv("SITLENS_SPLASH_HOLD") == "1" // 验证/预览：启动页常驻不自动退场
-	app.Event.OnApplicationEvent(events.Windows.ApplicationStarted, func(*application.ApplicationEvent) {
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		started := time.Now()
 		// 全局快捷键在应用启动后注册：被其它程序占用时 Register 同步返回错误，
 		// 结论落 shell.log；托盘菜单是等价入口，功能降级但不影响壳运行。
 		shell.registerGlobalShortcuts()
@@ -288,13 +268,20 @@ func main() {
 			engineVersion, err := waitReady(baseURL+"/api/version", 30*time.Second, shellNonce, apiToken)
 			if err != nil {
 				killEngineTree(eng) // log.Fatalf=os.Exit 跳过 defer，先树杀再退出
-				splashWin.ExecJS("setError(" + strconv.Quote("引擎健康检查失败") + ")")
-				time.Sleep(3500 * time.Millisecond)
+				splashWin.ExecJS(`setError("本地服务未能启动。\n请重新打开 SiteLens，或查看 shell.log。")`)
+				time.Sleep(5 * time.Second)
 				splashWin.Close()
 				log.Fatalf("引擎健康检查失败: %v", err)
 			}
 			shell.setEngineVersion(engineVersion)
+			splashWin.ExecJS(`setStatus("正在打开工作台")`)
 			win := makeMain()
+			loaded := make(chan struct{})
+			var firstNavigation sync.Once
+			stopObserving := win.OnWindowEvent(firstPageEvent(runtime.GOOS), func(*application.WindowEvent) {
+				firstNavigation.Do(func() { close(loaded) })
+			})
+			defer stopObserving()
 			setMainWin(win)
 			// D-06：记录主窗（回包前向兼容用；当前 Wails 版本 ExecJS 不落地，
 			// 前端改用 URL fragment 注入的静态信息，见 bridge.go InfoFragment）。
@@ -308,17 +295,7 @@ func main() {
 			})
 			log.Println("窗口已创建（隐藏，待交接）")
 			if !holdSplash {
-				// 交接时序：补齐最低展示 1.9s（入场动画完整可感）→
-				// 主窗现身与启动页两段退场同时开始——工作台不抢动画的镜
-				if d := 1900*time.Millisecond - time.Since(splashBorn); d > 0 {
-					time.Sleep(d)
-				}
-				if !hiddenForMeasure {
-					win.Show()
-				}
-				splashWin.ExecJS("fadeOut()")
-				time.Sleep(450 * time.Millisecond)
-				splashWin.Close()
+				showWorkspace(splashWin, win, loaded, started, hiddenForMeasure, os.Getenv("SITLENS_RM") == "1")
 			}
 		}()
 	})
@@ -474,7 +451,7 @@ func newAppOptions(browserArgs []string, onRawMessage rawMessageHandler) applica
 			AdditionalBrowserArgs: browserArgs,
 		},
 		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(fallbackAssets),
+			Handler: withSplash(application.AssetFileServerFS(fallbackAssets)),
 		},
 	}
 }

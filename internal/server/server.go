@@ -49,7 +49,7 @@ import (
 )
 
 // Version 服务版本。
-const Version = "5.3.3"
+const Version = "5.3.4"
 
 // categoryNames 常见技术类别中文名（对齐 Wappalyzer 类别 id）。
 var categoryNames = map[string]string{
@@ -276,6 +276,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/verified", redirect("/history#verified"))
 	mux.HandleFunc("/js/", s.serveAssetPrefix)
 	mux.HandleFunc("/css/", s.serveAssetPrefix)
+	mux.HandleFunc("/brand/", s.serveAssetPrefix)
 	mux.HandleFunc("/monaco/", s.hMonaco)
 	mux.HandleFunc("/b/", s.hBeacon)
 
@@ -552,6 +553,8 @@ func (s *Server) serveAssetPrefix(w http.ResponseWriter, r *http.Request) {
 		ct = "text/css; charset=utf-8"
 	} else if strings.HasSuffix(name, ".json") {
 		ct = "application/json; charset=utf-8"
+	} else if strings.HasSuffix(name, ".png") {
+		ct = "image/png"
 	}
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Content-Type", ct)

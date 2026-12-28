@@ -3,7 +3,7 @@ package web
 
 import "embed"
 
-//go:embed *.html js/*.js css/*.css
+//go:embed *.html js/*.js css/*.css brand/sitelens.png
 var FS embed.FS
 
 // MonacoFS 内嵌 Monaco Editor（25A 源码审计：web/monaco/vs，官方 min 发行版）。

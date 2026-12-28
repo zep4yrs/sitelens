@@ -22,14 +22,11 @@
     fontLink.href = "https://cdn.jsdelivr.net/npm/lxgw-wenkai-webfont@1.7.0/style.css";
     document.head.appendChild(fontLink);
 
-    /* ---------------- 页签图标（内联 SVG，免去 favicon 404 噪音） ---------------- */
+    /* 和桌面启动页共用原版站点透视标识。 */
     var iconLink = document.createElement("link");
     iconLink.rel = "icon";
-    iconLink.href = "data:image/svg+xml," + encodeURIComponent(
-      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">' +
-      '<rect width="32" height="32" rx="7" fill="#f6f8fb"/>' +
-      '<path d="M4 10 22 4v12L4 22ZM10 15l18-6v12l-18 6Z" fill="#ebf1fc" stroke="#252e40" stroke-width="2"/>' +
-      '<path d="M28 9v12" stroke="#386cf2" stroke-width="3"/></svg>');
+    iconLink.type = "image/png";
+    iconLink.href = "/brand/sitelens.png";
     document.head.appendChild(iconLink);
 
     /* ---------------- 设计令牌与公共组件样式（text-well 实测值） ---------------- */
