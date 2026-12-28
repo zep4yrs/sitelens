@@ -28,11 +28,15 @@
         # -tags onnx：sev_onnx.go 等文件挂在 onnx 构建标签下，不带标签时
         # 不会被分析，扫描覆盖与发布构建不一致。
         # govulncheck 钉版本（E-07）：不用 @latest——门禁判据不能随上游发布自行变化
-        - go install golang.org/x/vuln/cmd/govulncheck@v1.1.4 && govulncheck -tags onnx ./...
+        # 下载环节重试 3 次：sum.golang.org 校验偶发 HTTP/2 流中断
+        # （stream error: stream ID xx; INTERNAL_ERROR），重跑即过。只对安装重试，
+        # 扫描门禁本身与退出码不放宽（装不上照样红）。
+        # 写成单个 list item（不用多行块）：CNB 用 && 串列表项，多行块会在拼接处留换行。
+        - for i in 1 2 3; do go install golang.org/x/vuln/cmd/govulncheck@v1.1.4 && break; echo "× govulncheck 安装失败（第 $i/3 次），10s 后重试"; sleep 10; done; command -v govulncheck >/dev/null 2>&1 || { echo "× govulncheck 安装 3 次均失败：检查 sum.golang.org / proxy 可达性"; exit 1; }; govulncheck -tags onnx ./...
     - name: 前端转义回归
       script:
         - apt-get update -qq && apt-get install -y -qq nodejs >/dev/null
-        - node --test web/js/esc.test.mjs web/js/scan-options.test.mjs web/js/tokens.test.mjs web/js/scan-live.test.mjs web/js/bridge.test.mjs web/js/desktop-mode.test.mjs # 转义回归 + 三维选择器映射单测 + 设计令牌门禁 + 扫描前/中反馈纯函数
+        - node --test web/js/esc.test.mjs web/js/scan-options.test.mjs web/js/tokens.test.mjs web/js/scan-live.test.mjs web/js/bridge.test.mjs web/js/desktop-mode.test.mjs web/js/extras.test.mjs # 转义回归 + 三维选择器映射单测 + 设计令牌门禁 + 扫描前/中反馈纯函数 + extras 渲染归一（对象型 extras 不得直接 forEach）
         - node --check web/js/common.js web/js/i18n.js && node scripts/frontend-check.mjs # 前端语法 + a11y/标签门禁（FE-06）
         - node --test scripts/i18n.test.mjs scripts/frontend-check.test.mjs scripts/common-smoke.test.mjs # 外壳 SL/公共入口与脚本顺序冒烟（防导航整块消失） # i18n 与门禁自身回归
         # 独立 list item：曾因换行丢失（写成字面量反引号 n）被 YAML 当注释吞掉，整步从未执行（E-01）
