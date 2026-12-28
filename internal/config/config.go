@@ -273,6 +273,19 @@ type AuditConfig struct {
 	MaxFileKB          int  `yaml:"max_file_kb"`           // 单文件大小上限（KB）
 	MaxFindingsPerRule int  `yaml:"max_findings_per_rule"` // 单规则命中上限
 	ASTEnabled         bool `yaml:"ast_enabled"`           // AST 污点分析（4.0 P3，需 CGO 构建；关=仅行级正则）
+	// Waivers 审计豁免（AU-04）：已确认的误报/已接受风险，命中即不进
+	// findings，但计数与清单写进 Report.Waived（豁免留痕，不静默吞告警）。
+	Waivers []WaiverConfig `yaml:"waivers"`
+}
+
+// WaiverConfig 一条审计豁免：规则（精确或 `GO-*` 通配，`*` 全规则）
+// + 文件 glob（空/`*` = 任意文件）+ 理由（建议写清为什么接受）。
+type WaiverConfig struct {
+	Rule   string `yaml:"rule"`             // 规则 ID，支持前缀通配（GO-*）
+	File   string `yaml:"file,omitempty"`   // 文件 glob，空 = 任意文件
+	Reason string `yaml:"reason,omitempty"` // 豁免理由（写进报告留痕）
+	// Count 可选上限（同规则同文件最多豁免多少条；0 = 不限）。
+	Count int `yaml:"count,omitempty"`
 }
 
 // AutoFixConfig controls optional, offline remediation guidance. A proposal
