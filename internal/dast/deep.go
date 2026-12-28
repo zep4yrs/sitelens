@@ -984,6 +984,10 @@ func judgeDeep(kind string, resp *Resp, baseline string, tgt Target, payload ...
 				"（算式 " + cmdEchoExpr + " 本身不含该结果，排除原样回显）",
 			Advice: "禁止将用户输入拼接进系统命令；使用参数化 API 与白名单",
 		}
+	case "php-lfi":
+		// PHP 包装器文件包含（php://filter）：与 traversal 互补，判定在
+		// php.go（base64 解码后比对特征，宁少报不误报）。
+		return judgePHPFilter(resp, baseline, pl)
 	case "log4j":
 		if m := matchMarkerNotIn(resp.Body, baseline, pl, log4jMarkers); m != "" {
 			return &Finding{
@@ -1140,6 +1144,7 @@ func deepProbeClasses() []struct {
 		{"ldap", ldapProbes},
 		{"log4j", log4jProbes},
 		{"cmd-echo", cmdEchoAll()},
+		{"php-lfi", phpFilterProbes},
 	}
 }
 
