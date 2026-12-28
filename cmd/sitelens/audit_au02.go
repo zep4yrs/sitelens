@@ -27,6 +27,9 @@ type auditCLIArgs struct {
 	UpdateBaselinePath string // --update-baseline：写入当前指纹
 	DiffPath           string // --diff：与上次审计 JSON 对比
 	SCA                bool   // --sca：依赖清单（SCA）
+	FixJSON            bool
+	FixOut             string
+	FixReport          string
 }
 
 // parseAuditArgsFull 解析 audit 子命令参数（AU-02/03 扩展版）。
@@ -53,6 +56,28 @@ func parseAuditArgsFull(argv []string) (auditCLIArgs, error) {
 		tok := argv[i]
 		name, inlineVal, hasInline := splitGlobalToken(tok)
 		switch name {
+		case "fix-json":
+			a.FixJSON = true
+			if hasInline {
+				value, err := strconv.ParseBool(inlineVal)
+				if err != nil {
+					return a, fmt.Errorf("--fix-json 需要 true 或 false")
+				}
+				a.FixJSON = value
+			}
+		case "fix-out", "fix-report":
+			if !hasInline && i+1 < len(argv) && strings.HasPrefix(argv[i+1], "-") {
+				return a, fmt.Errorf("--%s 缺少路径", name)
+			}
+			value, err := takePath(&i, inlineVal, hasInline, name)
+			if err != nil {
+				return a, err
+			}
+			if name == "fix-out" {
+				a.FixOut = value
+			} else {
+				a.FixReport = value
+			}
 		case "sarif":
 			v, err := takePath(&i, inlineVal, hasInline, "sarif")
 			if err != nil {
@@ -102,6 +127,10 @@ func parseAuditArgsFull(argv []string) (auditCLIArgs, error) {
 // runAuditWithOptions 执行审计并输出 JSON + 可选 SARIF/白盒图/基线/diff/SCA。
 // stdout 只放 JSON 报告；其它信息一律 stderr（既有流分离约定不变）。
 func runAuditWithOptions(cfg *config.Config, a auditCLIArgs) {
+	if err := checkFixOutputs(cfg, a); err != nil {
+		fmt.Fprintln(os.Stderr, "AutoFix:", err)
+		os.Exit(2)
+	}
 	var wb *model.ScanGraph
 	if cfg.Scan.Graph {
 		wb = model.NewGraph("")
@@ -116,6 +145,12 @@ func runAuditWithOptions(cfg *config.Config, a auditCLIArgs) {
 		fmt.Fprintln(os.Stderr, "审计失败:", err)
 		os.Exit(1)
 	}
+	if a.withFixes() {
+		if err := exportFixes(cfg, a, rep); err != nil {
+			fmt.Fprintln(os.Stderr, "AutoFix 导出失败:", err)
+			os.Exit(1)
+		}
+	}
 	out, _ := json.MarshalIndent(rep, "", "  ")
 	fmt.Println(string(out))
 	// AU-01：SARIF 导出（独立文件；stdout 的 JSON 报告不受影响）
@@ -125,7 +160,13 @@ func runAuditWithOptions(cfg *config.Config, a auditCLIArgs) {
 			fmt.Fprintln(os.Stderr, "SARIF 序列化失败:", serr)
 			os.Exit(1)
 		}
-		if werr := os.WriteFile(a.SarifPath, data, 0o644); werr != nil {
+		var werr error
+		if a.FixOut != "" {
+			werr = writeReviewFile(a.SarifPath, string(data))
+		} else {
+			werr = os.WriteFile(a.SarifPath, data, 0o644)
+		}
+		if werr != nil {
 			fmt.Fprintln(os.Stderr, "SARIF 写出失败:", werr)
 			os.Exit(1)
 		}
@@ -144,7 +185,11 @@ func runAuditWithOptions(cfg *config.Config, a auditCLIArgs) {
 		fmt.Fprintf(os.Stderr, "基线过滤：忽略 %d 条已接受发现（只报新增）\n", *rep.BaselineIgnored)
 	}
 	if rep.Diff != nil {
-		fmt.Fprintf(os.Stderr, "diff：新增 %d 条 / 已修复 %d 条\n", rep.Diff.New, rep.Diff.Fixed)
+		if a.withFixes() {
+			fmt.Fprintf(os.Stderr, "对比结果 · 新增 %d 条，本次未出现 %d 条\n", rep.Diff.New, rep.Diff.Fixed)
+		} else {
+			fmt.Fprintf(os.Stderr, "diff：新增 %d 条 / 已修复 %d 条\n", rep.Diff.New, rep.Diff.Fixed)
+		}
 	}
 	// AU-03：SCA 摘要（漏洞状态 unknown 时明确提示，不暗示已扫漏洞）
 	if rep.SCA != nil {

@@ -76,6 +76,19 @@ test("扁平形态：listen 与各段字段全部回填", () => {
   assert.equal(st.tokenSet, true, "api_token_set 必须从响应顶层读");
 });
 
+test("AutoFix 旧设置默认不启用，显式关闭 SARIF 修复不会被默认值覆盖", () => {
+  const legacy = recorder();
+  applySettings(LEGACY, legacy.ui);
+  assert.equal(legacy.checked.autofix_enabled, false);
+  assert.equal(legacy.values.autofix_limit, 200);
+  assert.equal(legacy.checked.autofix_sarif, true);
+  const saved = recorder();
+  applySettings({ ...FLAT, autofix: { enabled: true, max_suggestions: 27, sarif_fixes: false } }, saved.ui);
+  assert.equal(saved.checked.autofix_enabled, true);
+  assert.equal(saved.values.autofix_limit, 27);
+  assert.equal(saved.checked.autofix_sarif, false);
+});
+
 test("旧形态（web.listen 包裹）仍然兼容", () => {
   const r = recorder();
   const st = applySettings(LEGACY, r.ui);

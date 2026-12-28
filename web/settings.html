@@ -310,6 +310,26 @@
     </div>
 
     <div class="sec">
+      <div class="sec-title" id="autofix-settings">源码审计 · AutoFix</div>
+      <div class="row">
+        <label for="autofix_enabled">生成修复建议</label>
+        <input type="checkbox" id="autofix_enabled">
+        <span class="badge hot">下次审计生效</span>
+      </div>
+      <p class="note">在当前 SiteLens 服务上核对源文件，预览建议改动。不会写入原文件。导出的差异可能包含相邻源码，分享前请复核。</p>
+      <div class="row">
+        <label for="autofix_limit">建议数量上限</label>
+        <input type="number" id="autofix_limit" min="1" max="500" value="200">
+        <span class="hint inline">1–500 条，优先展示有补丁的建议</span>
+      </div>
+      <div class="row">
+        <label for="autofix_sarif">SARIF 包含修复建议</label>
+        <input type="checkbox" id="autofix_sarif">
+        <span class="hint inline">同时导出补丁时，附加尚未验证的高置信度建议</span>
+      </div>
+    </div>
+
+    <div class="sec">
       <div class="sec-title">OSV 情报同步</div>
       <div class="row">
         <button class="btn ghost" id="osvBtn">从 OSV.dev 同步</button>
@@ -816,6 +836,15 @@
     var h = (location.hash || "").replace("#", "");
     var hit = TABS.some(function (t) { return t[0] === h; });
     activateTab(hit ? h : TABS[0][0], false);
+    if (h === "engine" && new URLSearchParams(location.search).get("section") === "autofix") {
+      requestAnimationFrame(function () {
+        var target = $("autofix-settings");
+        if (target && target.isConnected) {
+          target.scrollIntoView({block:"center"});
+          $("autofix_enabled").focus({preventScroll:true});
+        }
+      });
+    }
     if (oldQuery) { search.value = oldQuery; filterSettings(); }
     document.dispatchEvent(new CustomEvent("sl:sections"));
   }
@@ -1088,6 +1117,10 @@
     ui.setv("rate_interval_ms", scan.rate_interval_ms);
     ui.setv("scan_timeout", scan.timeout_sec);
     ui.setv("nuclei_cap", checks.nuclei_cap);
+    var fixes = sec("autofix");
+    ui.setChecked("autofix_enabled", !!fixes.enabled);
+    ui.setv("autofix_limit", fixes.max_suggestions || 200);
+    ui.setChecked("autofix_sarif", fixes.sarif_fixes !== false);
     ui.setChecked("exploit_enabled", exploit.enabled);
     ui.setChecked("ml_predict", ml.predict);
     ui.setChecked("ml_sev_linear", ml.sev_linear);
@@ -1127,6 +1160,12 @@
 
   $("save").addEventListener("click", function () {
     var b = $("save"), m = $("saveMsg");
+    if (!$("autofix_limit").value || !$("autofix_limit").checkValidity()) {
+      m.textContent = "建议数量上限应为 1 到 500 的整数";
+      m.className = "err";
+      $("autofix_limit").focus();
+      return;
+    }
     b.disabled = true; m.textContent = "保存中…"; m.className = "";
     var typed = getv("api_token");
     var clearTok = !!($("api_token_clear") && $("api_token_clear").checked);
@@ -1151,6 +1190,7 @@
       },
       scan: { rate_interval_ms: num("rate_interval_ms"), timeout_sec: num("scan_timeout") },
       checks: { nuclei_cap: num("nuclei_cap") },
+      autofix: { enabled: $("autofix_enabled").checked, max_suggestions: num("autofix_limit"), sarif_fixes: $("autofix_sarif").checked },
       exploit: { enabled: $("exploit_enabled").checked },
       ml: {
         predict: $("ml_predict").checked,

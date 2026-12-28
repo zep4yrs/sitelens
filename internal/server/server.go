@@ -1691,9 +1691,7 @@ func (s *Server) hAudit(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, 400, map[string]any{"error": name + "：" + err.Error()})
 				return
 			}
-		case strings.HasSuffix(lower, ".py") ||
-			strings.HasSuffix(lower, ".js") ||
-			strings.HasSuffix(lower, ".php"):
+		case acceptsAuditFile(lower):
 			dst, cerr := os.Create(filepath.Join(dir, filepath.Base(name)))
 			if cerr != nil {
 				fh.Close()
@@ -1709,7 +1707,7 @@ func (s *Server) hAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(skipped) > 0 {
 		writeJSON(w, 400, map[string]any{
-			"error": "以下文件不是受支持格式（仅 .zip 压缩包或 .py/.js/.php 源码）：" +
+			"error": "以下文件不是受支持格式（请使用 .zip、.py、.js、.jsx、.ts、.tsx、.java、.go 或 .php）：" +
 				strings.Join(skipped, ", ")})
 		return
 	}
@@ -1731,7 +1729,7 @@ func (s *Server) hAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	// 25A 源码预览：文本路径 + ≤512KB 内容随响应回传（服务端即删，不落盘）
 	rep.Sources, rep.Contents = audit.CollectSources(dir)
-	writeJSON(w, 200, rep)
+	writeAuditResult(w, r, rep, cfg.AutoFix)
 }
 
 func (s *Server) hAuditDemo(w http.ResponseWriter, r *http.Request) {
@@ -1783,7 +1781,7 @@ func (s *Server) hAuditDemo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rep.Sources, rep.Contents = audit.CollectSources(dir)
-	writeJSON(w, 200, rep)
+	writeAuditResult(w, r, rep, cfg.AutoFix)
 }
 
 // ---- 工具 ----

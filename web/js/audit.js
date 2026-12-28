@@ -20,8 +20,24 @@
   var summaryEl = document.getElementById("audit-summary");
   var outEl = document.getElementById("audit-out");
   var goBtn = document.getElementById("audit-go");
+  var reviewBar = document.getElementById("audit-review-bar");
+  var auditState = document.getElementById("audit-state");
+  var settingsLink = document.getElementById("audit-fix-settings");
+  // A one-use, in-page baseline. No source, patch, file name or annotations.
+  var nextReviewIndex = null;
+  var settingsLoading = false;
+  function refreshReviewPreference() {
+    if (!settingsLink || !window.api || !window.api.get || settingsLoading) return;
+    settingsLoading = true;
+    window.api.get("/api/settings").then(function (c) {
+      if (!settingsLink.isConnected) return;
+      settingsLink.textContent = c && c.autofix && c.autofix.enabled ? "已开启 · 设置" : "前往开启";
+    }).catch(function () {
+      settingsLink.textContent = "查看设置";
+    }).finally(function () { settingsLoading = false; });
+  }
 
-  var LANGS = { py: "python", js: "javascript", php: "php", go: "go", sql: "sql",
+  var LANGS = { py: "python", js: "javascript", jsx:"javascript", ts:"typescript", tsx:"typescript", php: "php", go: "go", sql: "sql",
     html: "html", css: "css", json: "json", java: "java", rb: "ruby",
     c: "c", cpp: "cpp", cc: "cpp", h: "cpp", sh: "shell", yml: "yaml", yaml: "yaml" };
   var SEV_MARK = { critical: 8, high: 8, medium: 4, low: 2, info: 2 };
@@ -75,7 +91,7 @@
     });
   }
 
-  // 可审计文本扩展（后端 zip 链路最终只认 .py/.js/.php，其余入树但不产出规则命中）
+  // 文件夹同时保留源码和只读预览用的文本文件。
   var DIR_OK_EXT = ["py", "js", "php", "go", "java", "ts", "tsx", "jsx", "html", "htm",
     "css", "scss", "sql", "yml", "yaml", "json", "rb", "c", "h", "cpp", "cc", "sh", "md", "txt", "env", "ini", "xml"];
   var DIR_SKIP_DIR = /(^|\/)(node_modules|\.git|vendor|dist|build|__pycache__|\.venv|venv|target|\.idea|\.vscode)(\/|$)/;
@@ -191,6 +207,7 @@
   }
 
   function showNames() {
+    if (auditState) auditState.textContent = input.files.length ? "源码审计 · 已选择 " + input.files.length + " 个文件" : "源码审计 · 等待文件";
     var el = document.getElementById("audit-names");
     if (el) el.innerHTML = input.files.length
       ? [...input.files].map(function (f) {
@@ -286,7 +303,9 @@
       };
       var boot = function () {
         try {
-          window.require.config({ paths: { vs: "/monaco/vs" } });
+          // Worker modules are loaded from a blob URL. A root-relative loader
+          // path has no base there, so use this webview's own absolute URL.
+          window.require.config({ paths: { vs: new URL("/monaco/vs", location.href).href } });
           window.require(["vs/editor/editor.main"],
             function () { finish(true); },
             function (e) { finish(false, e || new Error("editor.main 加载失败")); });
@@ -322,9 +341,12 @@
     return (m && LANGS[m[1].toLowerCase()]) || "plaintext";
   }
   function getOrCreateModel(path, content) {
-    var uri = monaco.Uri.parse("inmemory://audit/" + path);
+    var uri = monaco.Uri.from({scheme:"inmemory", authority:"audit", path:"/" + path});
     var m = monaco.editor.getModel(uri);
-    if (m) return m;
+    if (m) {
+      if (m.getValue() !== content) m.setValue(content || "");
+      return m;
+    }
     return monaco.editor.createModel(content || "", langOf(path), uri);
   }
   function ensureEditor() {
@@ -346,12 +368,12 @@
 
   /* ---------------- 文件树（sources → 目录树） ---------------- */
   function buildTree(paths) {
-    var root = {};
+    var root = Object.create(null);
     paths.forEach(function (p) {
       var parts = p.split("/");
       var cur = root;
       for (var i = 0; i < parts.length - 1; i++) {
-        cur = cur[parts[i]] = cur[parts[i]] || {};
+        cur = cur[parts[i]] = cur[parts[i]] || Object.create(null);
       }
       cur[parts[parts.length - 1]] = null; // 文件叶子
     });
@@ -396,23 +418,24 @@
 
   function openFile(path) {
     var contents = window.__slAuditContents || {};
-    var content = contents[path];
+    var content = Object.prototype.hasOwnProperty.call(contents,path) ? contents[path] : undefined;
     if (content === undefined) {
       // 兜底：叶子名精确匹配失败时按路径后缀找（历史响应路径差异容错）
       var cand = Object.keys(contents).filter(function (k) {
         return k === path || k.indexOf("/" + path, k.length - path.length - 1) >= 0;
       });
-      if (cand.length) { path = cand[0]; content = contents[path]; }
+      if (cand.length===1) { path = cand[0]; content = contents[path]; }
     }
     if (content === undefined) { toast("该文件无预览内容", "err"); return; }
     ensureMonaco(function () {
+      if (contents !== window.__slAuditContents || !editorEl.isConnected) return;
       if (!monacoReady()) { openFileFallback(path, content); return; }
       var ed = ensureEditor();
       var model = getOrCreateModel(path, content);
       ed.setModel(model);
       if (edEmpty) edEmpty.style.display = "none";
       // 高亮该文件的命中行（按 path 记账，避免重复叠加）
-      var decosByPath = window.__slAuditDecos || (window.__slAuditDecos = {});
+      var decosByPath = window.__slAuditDecos || (window.__slAuditDecos = Object.create(null));
       var finds = (window.__slAuditFindings || []).filter(function (f) { return f.file === path; });
       var decos = finds.map(function (f) {
         return { range: new monaco.Range(f.line, 1, f.line, 1),
@@ -472,12 +495,48 @@
   }
   window.__slAuditWarm = warmModels;
 
+  // Use the same source model as the file tree, including the offline text
+  // fallback when an embedded editor cannot be loaded.
+  function locateReview(path, line) {
+    var contents = window.__slAuditContents;
+    if (!contents || !Object.prototype.hasOwnProperty.call(contents, path)) {
+      toast("无法定位原文件，请重新载入这份源码。","err"); return;
+    }
+    openFile(path);
+    ensureMonaco(function () {
+      if (!editorEl.isConnected || window.__slAuditContents !== contents) return;
+      if (monacoReady()) {
+        var ed = ensureEditor();
+        ed.revealLineInCenter(line);
+        ed.setPosition({lineNumber:line,column:1});
+        ed.focus();
+      } else {
+        var text = document.getElementById("audit-fallback");
+        if (text) {
+          var lines = text.value.split("\n");
+          var start = lines.slice(0,line-1).reduce(function (p,s) { return p+s.length+1; },0);
+          text.focus({preventScroll:true});
+          text.setSelectionRange(start, start+(lines[line-1]||"").length);
+          text.scrollTop = Math.max(0,(line-1)*(parseFloat(getComputedStyle(text).lineHeight)||21)-text.clientHeight/2);
+        }
+      }
+      editorEl.parentElement.scrollIntoView({block:"center",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});
+    });
+  }
+
   /* ---------------- 审计执行与渲染 ---------------- */
   window.runAudit = function () {
+    if (goBtn && goBtn.disabled) return;
     var picked = input.files;
     if (!picked.length) { dz.classList.add("drag"); return; }
     var fd = new FormData();
+    fd.append("review_html", "true");
     [...picked].forEach(function (f) { fd.append("files", f); });
+    var panelToggle = document.querySelector('.tw-app.side-open .sl-side-toggle[aria-expanded="true"]');
+    if (panelToggle && panelToggle.getClientRects().length) {
+      panelToggle.click();
+      panelToggle.focus({preventScroll:true});
+    }
     busy(true);
     fetch("/api/audit", { method: "POST", headers: apiTok(), body: fd })
       .then(function (r) {
@@ -489,14 +548,39 @@
       .then(function (r) { busy(false); render(r); })
       .catch(function (e) {
         busy(false);
+        if (auditState) auditState.textContent = "源码审计 · 未完成";
         outEl.innerHTML =
           '<p style="color:var(--danger);font-size:13.5px">' + esc(e.message) + "</p>";
       });
   };
 
+  // A failed or empty subsequent request must not leave previous source in
+  // the viewer. Dispose only the models owned by this page.
+  function clearPreview() {
+    window.__slAuditContents = Object.create(null);
+    window.__slAuditSources = [];
+    window.__slAuditFindings = [];
+    window.__slAuditDecos = Object.create(null);
+    if (treeEl) treeEl.replaceChildren();
+    if (edEmpty) edEmpty.style.display = "";
+    var fallback = document.getElementById("audit-fallback");
+    if (fallback) { fallback.value = ""; fallback.hidden = true; }
+    var hint = document.getElementById("audit-ed-fallback-hint");
+    if (hint) hint.hidden = true;
+    if (!monacoReady()) return;
+    var editor = window.__slAuditEditor;
+    if (editor && editor._slHost === editorEl) editor.setModel(null);
+    monaco.editor.getModels().forEach(function (m) {
+      if (m.uri.scheme === "inmemory" && m.uri.authority === "audit") m.dispose();
+    });
+  }
+
   function busy(on) {
     if (goBtn) goBtn.disabled = on;
     if (on) {
+      clearPreview();
+      if (auditState) auditState.textContent = "源码审计 · 正在核对";
+      if (reviewBar) {reviewBar.hidden=true;reviewBar.replaceChildren();}
       summaryEl.style.display = "none";
       outEl.innerHTML =
         '<div class="skeleton" style="height:60px;margin-bottom:10px"></div>' +
@@ -505,13 +589,24 @@
   }
 
   function render(r) {
+    if (!outEl.isConnected) return;
+    if (window.__slAuditSources && window.__slAuditSources.length) clearPreview();
+    if (auditState) auditState.textContent = "源码审计 · " + (r.files || 0) + " 个文件";
+    if (reviewBar) {reviewBar.hidden=true;reviewBar.replaceChildren();}
     window.__slAuditContents = r.contents || {};
     // 路径归一化：审计引擎可能给绝对路径+反斜杠；统一为与 sources 一致的相对斜杠路径
+    var knownSources = new Set(r.sources || Object.keys(window.__slAuditContents));
     (r.findings || []).forEach(function (f) {
       var norm = String(f.file || "").replace(/\\/g, "/");
-      (r.sources || []).forEach(function (s) {
-        if (norm === s || norm.indexOf("/" + s, norm.length - s.length - 1) >= 0) norm = s;
-      });
+      // Do not strip the directory from src/index.ts if there is also a
+      // top-level index.ts. Legacy absolute paths use the longest suffix.
+      if (!knownSources.has(norm)) {
+        var suffix = norm;
+        while (suffix.indexOf("/") !== -1) {
+          suffix = suffix.slice(suffix.indexOf("/") + 1);
+          if (knownSources.has(suffix)) { norm = suffix; break; }
+        }
+      }
       f.file = norm;
     });
     window.__slAuditFindings = r.findings || [];
@@ -521,9 +616,9 @@
     summaryEl.innerHTML =
       cell("扫描文件", r.files) + cell("代码行", (r.lines || 0).toLocaleString()) +
       cell("发现总数", (r.findings || []).length) +
-      '<div class="cell"><span>高危</span><b><span class="badge danger">' + (sev.high || 0) + "</span></b></div>" +
-      '<div class="cell"><span>中危</span><b><span class="badge warn">' + (sev.medium || 0) + "</span></b></div>" +
-      '<div class="cell"><span>低危</span><b><span class="badge ok">' + (sev.low || 0) + "</span></b></div>";
+      '<div class="cell"><span>高危</span><b><span class="badge danger">' + esc(sev.high || 0) + "</span></b></div>" +
+      '<div class="cell"><span>中危</span><b><span class="badge warn">' + esc(sev.medium || 0) + "</span></b></div>" +
+      '<div class="cell"><span>低危</span><b><span class="badge ok">' + esc(sev.low || 0) + "</span></b></div>";
 
     // 文件树
     var sources = r.sources || Object.keys(window.__slAuditContents);
@@ -532,7 +627,12 @@
 
     // 发现列表（可点击跳行）
     var findings = r.findings || [];
-    if (!findings.length) {
+    var previous = nextReviewIndex;
+    nextReviewIndex = null;
+    if (r.autofix && window.slFixReview && reviewBar) {
+      window.slFixReview.mount({bar:reviewBar, list:outEl, report:r, locate:locateReview,
+        previous:previous, keepIndex:function (snapshot) { nextReviewIndex = snapshot; }});
+    } else if (!findings.length) {
       outEl.innerHTML = '<p class="muted" style="font-size:13.5px">未命中任何规则线索。</p>';
     } else {
       var html = '<div class="sec-title">审计发现 <span class="count">最多展示 120 条 · 点击跳转源码</span></div>';
@@ -605,6 +705,7 @@
     return !!(pane && pane.classList.contains("active"));
   }
   function activateMonaco() {
+    refreshReviewPreference();
     if (isFallback()) return; // 已降级：不反复重试
     ensureMonaco(function () {
       // 就绪后：若已有审计结果，预热模型与标注并恢复首文件

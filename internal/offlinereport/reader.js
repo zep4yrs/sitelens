@@ -88,6 +88,11 @@
     const detailNodes = all("#paper details");
     const levels = all(".level");
     const chartTotal = byId("chart-n")?.textContent || "0";
+    const chartCaption = byId("chart-caption")?.textContent || "";
+    const decisions = new Map([["pending","待复核"],["need","需补充"],["action","待整改"],["checked","已复核"],["excluded","已排除"]]);
+    const filters = all("#dispositions button");
+    const entries = new Map();
+    let reviewFilter = "all";
     const pageSize = 40;
     let selected = "";
     let printing = false;
@@ -104,7 +109,8 @@
         const filter = !revealAll && list.rows === findings ? selected : "";
         let total = 0;
         for (const row of list.rows) {
-          const match = !filter || row.dataset.severity === filter;
+          const match = (!filter || row.dataset.severity === filter) &&
+            (list.rows !== findings || revealAll || reviewFilter === "all" || row.dataset.review === reviewFilter);
           if (match) total++;
           row.hidden = !match || (!revealAll && total > list.limit);
         }
@@ -119,6 +125,11 @@
         group.querySelector("h3 span").textContent = String(shown);
       }
       const active = levels.find(btn => btn.dataset.level === selected);
+      if (byId("review-queue")) {
+        byId("review-queue").hidden = revealAll;
+        byId("no-review-match").hidden = revealAll || findings.some(row=>!row.hidden);
+        for (const b of filters) b.setAttribute("aria-pressed",String(b.dataset.review===reviewFilter));
+      }
       if (byId("filter-bar")) {
         byId("filter-bar").hidden = !active || revealAll;
         if (active) byId("filter-label").textContent = active.querySelector("span").textContent + " · " + active.dataset.count + " 项";
@@ -145,7 +156,7 @@
       if (!byId("chart-n")) return;
       const level = levels.find(item => item.dataset.level === key);
       byId("chart-n").textContent = level ? level.dataset.count : chartTotal;
-      byId("chart-caption").textContent = level ? level.querySelector("span").textContent : "已验证";
+      byId("chart-caption").textContent = level ? level.querySelector("span").textContent : chartCaption;
       for (const arc of all("[data-part]")) {
         arc.classList.toggle("focused", arc.dataset.part === key);
         arc.classList.toggle("dimmed", !!key && arc.dataset.part !== key);
@@ -168,9 +179,20 @@
       control.addEventListener("click", () => filter(key));
     }
     if (byId("reset-level")) byId("reset-level").onclick = () => filter("");
+    for (const btn of filters) btn.onclick = () => {
+      closeSearch();
+      reviewFilter = btn.dataset.review;
+      lists[0].limit = pageSize;
+      updateLists();
+    };
+    if (byId("clear-queue")) byId("clear-queue").onclick = () => {
+      selected = ""; reviewFilter = "all"; lists[0].limit = pageSize; updateLists();
+      filters[0].focus({preventScroll:true});
+    };
     function updateUnfold() {
       if (!byId("unfold")) return;
       const expanded = findings.every(row => row.hidden || row.querySelector("details").open);
+      byId("unfold").disabled = !findings.some(row=>!row.hidden);
       byId("unfold").textContent = expanded ? "收起全部" : "展开全部";
       byId("unfold").setAttribute("aria-expanded", String(expanded));
     }
@@ -246,7 +268,7 @@
         const walker = document.createTreeWalker(byId("paper"), NodeFilter.SHOW_TEXT);
         let node;
         while ((node = walker.nextNode())) {
-          if (!node.data.trim() || node.parentElement.closest("button,[hidden],svg,.brief-note,.row-notes,.section-head .count,.review-tools,.notes-indicator")) continue;
+          if (!node.data.trim() || node.parentElement.closest("button,[hidden],svg,.brief-note,.row-notes,.review-reference,.section-head .count,.review-tools,.notes-indicator,#review-queue")) continue;
           const raw = node.data;
           re.lastIndex = 0;
           let match;
@@ -323,6 +345,17 @@
           return entry[key].trim();
         };
         const item = {id:entry.id,anchor:entry.anchor,time:entry.time,text:value("text",3000),before:value("before",1200),after:value("after",1200)};
+        if (entry.decision !== undefined && entry.decision !== "") {
+          if (!decisions.has(entry.decision) || item.anchor==="overview") throw new Error("复核状态无效。");
+          item.decision = entry.decision;
+        }
+        for (const [key,max] of [["owner",48],["basis",160]]) {
+          if (entry[key] !== undefined) {
+            const text = value(key,max);
+            if (text && item.anchor !== "overview") item[key]=text;
+          }
+        }
+        if (item.decision && !item.text) throw new Error("更改复核状态时，请写明判断依据。");
         if ((!item.text && !item.before) || !!item.before !== !!item.after) throw new Error("请提供批注正文或完整的整改前后记录。");
         seen.add(item.id);
         return item;
@@ -343,8 +376,12 @@
       closeSearch();
       activeAnchor = anchor;
       editingID = old ? old.id : "";
-      byId("editor-title").textContent = old ? "编辑批注" : "写批注";
+      byId("editor-title").textContent = old ? "编辑批注" : anchor==="overview" ? "写批注" : "记录复核意见";
       byId("note-anchor").textContent = anchors.get(anchor);
+      byId("review-options").hidden = anchor==="overview";
+      for (const input of all('input[name="decision"]')) input.checked = input.value===(old?.decision || "");
+      byId("review-owner").value = old?.owner || "";
+      byId("review-basis").value = old?.basis || "";
       noteText.value = old?.text || "";
       before.value = old?.before || "";
       after.value = old?.after || "";
@@ -388,7 +425,7 @@
           closeSearch();
           const row = byId(note.anchor);
           if (note.anchor !== "overview") {
-            selected = "";
+            selected = ""; reviewFilter = "all";
             lists[0].limit = Math.max(lists[0].limit,findings.indexOf(row)+1);
             updateLists();
             row.querySelector("details").open = true;
@@ -403,6 +440,13 @@
         remove.onclick = () => { removeID=note.id;confirmRemove.showModal(); };
         head.append(anchor,date,edit,remove);
         article.append(head);
+        if (note.owner || note.basis || note.decision) {
+          const meta = el("p","review-facts");
+          if (note.decision) meta.append(el("span","review-status",decisions.get(note.decision)));
+          if (note.owner) meta.append(el("span","","复核人 "+note.owner));
+          if (note.basis) meta.append(el("span","","依据 "+note.basis));
+          article.append(meta);
+        }
         if (note.text) article.append(el("p","note-content",note.text));
         if (note.before) {
           const pair = el("div","compare");
@@ -411,14 +455,42 @@
         }
         reviewList.append(article);
       }
+      const counts = {all:findings.length,pending:0,need:0,action:0,checked:0,excluded:0};
       for (const row of findings) {
         const items = groups.get(row.id) || [];
+        const decisionNote = items.reduce((last,item)=>item.decision ? item : last,null);
+        const decision = decisionNote?.decision || "pending";
+        entries.set(row.id,decisionNote);
+        row.dataset.review = decision;
+        counts[decision]++;
+        const status=row.querySelector(".decision-text");
+        status.textContent = decisionNote ? [decisions.get(decision),decisionNote.owner].filter(Boolean).join(" · ") : "待复核";
+        let ref = row.querySelector(".review-reference");
+        if (!ref) {
+          ref=el("a","review-reference");
+          row.querySelector(".review-chain").after(ref);
+        }
+        ref.hidden=!decisionNote;
+        if (decisionNote) {
+          ref.href="#note-"+decisionNote.id;
+          ref.onclick=()=>selectReview(decisionNote.id,false);
+          ref.textContent=[new Date(decisionNote.time).toLocaleDateString("zh-CN"),
+            decisionNote.basis ? "依据 "+decisionNote.basis : "",decisionNote.text].filter(Boolean).join(" · ");
+        } else {
+          ref.removeAttribute("href");
+          ref.onclick=null;
+          ref.textContent="";
+        }
+        const label = row.querySelector(".review-status");
+        label.hidden = decision==="pending";
+        label.textContent = decisions.get(decision);
         const indicator = row.querySelector(".notes-indicator");
         indicator.hidden = !items.length;
         indicator.textContent = items.length ? items.length + " 条批注" : "";
         const box = row.querySelector(".row-notes");
         box.replaceChildren();
         for (const item of items) {
+          if (item===decisionNote) continue;
           const note = el("a","",item.text || "查看整改前后");
           note.href = "#note-" + item.id;
           note.onclick = () => selectReview(item.id,false);
@@ -426,6 +498,13 @@
         }
       }
       byId("note-count").textContent = notes.length + " 条";
+      if (byId("review-progress")) {
+        const done=counts.checked+counts.excluded;
+        byId("review-progress").value=done;
+        byId("review-rate").textContent=done+" / "+findings.length;
+        for (const b of filters) b.querySelector("span").textContent=String(counts[b.dataset.review]);
+      }
+      updateLists();
       byId("nav-count").textContent = String(notes.length);
       byId("save-notes").disabled = !notes.length;
       byId("review-scrub").hidden = notes.length < 2;
@@ -452,6 +531,11 @@
         return;
       }
       const item = {id:editingID || newID(),anchor:activeAnchor,time:new Date().toISOString(),text:noteText.value,before:before.value,after:after.value};
+      if (activeAnchor!=="overview") {
+        item.decision=document.querySelector('input[name="decision"]:checked')?.value || "";
+        item.owner=byId("review-owner").value;
+        item.basis=byId("review-basis").value;
+      }
       try { notes = checkNotes(notes.filter(x => x.id !== editingID).concat(item)); }
       catch (e) {byId("editor-error").textContent = e.message; return;}
       selectedID = item.id;
@@ -479,6 +563,29 @@
     function safeJSON(value) {
       return JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, c => "\\u"+c.charCodeAt(0).toString(16).padStart(4,"0"));
     }
+    // A ledger is a human-readable handoff, not a replacement for the JSON
+    // roundtrip. Treat all imported comments and file names as untrusted.
+    function csvCell(value) {
+      let text=String(value ?? "");
+      if (/^[\s\u0000-\u001f\ufeff]*[=+\-@＝＋－＠]/u.test(text) || /^[\t\r\n]/.test(text)) text="'"+text;
+      return '"'+text.replace(/"/g,'""')+'"';
+    }
+    if (byId("review-ledger")) byId("review-ledger").onclick = () => {
+      closeSearch();
+      const header=["记录编号","标题","级别","来源或规则","依据摘要","人工结论","复核人","复核依据","复核时间（UTC）","复核意见","整改前","整改后"];
+      const rows=[header];
+      for (const row of findings) {
+        const last=entries.get(row.id);
+        const text=selector=>row.querySelector(selector)?.textContent || "";
+        rows.push([text(".record-key"),anchors.get(row.id),text(".badge"),text(".origin"),text(".review-location") || text(".basis-label"),
+          decisions.get(last?.decision || "pending"),last?.owner,last?.basis,last?.time,last?.text,last?.before,last?.after]);
+      }
+      const csv="\ufeff"+rows.map(row=>row.map(csvCell).join(",")).join("\r\n")+"\r\n";
+      try {
+        download(csv,"text/csv",name+"-复核台账.csv");
+        notify("已请求导出全部 "+findings.length+" 项最近结论。保留完整批注请另存报告。");
+      } catch (_) {notify("台账下载失败，请检查浏览器的下载权限。");}
+    };
     byId("save").onclick = () => {
       if (slotStart < 0) {notify("无法生成副本，请先导出批注。");return;}
       try {

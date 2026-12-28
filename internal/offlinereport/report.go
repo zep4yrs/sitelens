@@ -30,6 +30,14 @@ type Document struct {
 	Technologies                    []Technology
 	References                      []Reference
 	Schedule                        string
+	Audit                           *AuditSummary `json:",omitempty"`
+}
+
+type AuditSummary struct {
+	Files, Lines, Suggested, Manual, Omitted int
+	Comparison                               string
+	// Hash of the ordered finding IDs. No source snippets are copied.
+	Identity string
 }
 
 type Section struct {
@@ -40,6 +48,12 @@ type Section struct {
 type Item struct {
 	Title, Severity, Source, Advice string
 	Locations, Evidence             int
+	Review                          *ReviewGuidance `json:",omitempty"`
+}
+
+type ReviewGuidance struct {
+	Location, Kind, Check string
+	Steps                 []string `json:",omitempty"`
 }
 
 type Technology struct {
@@ -60,12 +74,13 @@ type bucket struct {
 
 type view struct {
 	Document
-	ID, Date, When  string
-	Total, Priority int
-	Levels          []bucket
-	Script          template.JS
-	Style           template.CSS
-	ScriptHash      string
+	ID, Date, When   string
+	Total, Priority  int
+	Heading, Caption string
+	Levels           []bucket
+	Script           template.JS
+	Style            template.CSS
+	ScriptHash       string
 }
 
 //go:embed reader.css
@@ -83,6 +98,7 @@ var script = strings.ReplaceAll(controller, "\r\n", "\n")
 var digest = sha256.Sum256([]byte(script))
 var scriptHash = base64.StdEncoding.EncodeToString(digest[:])
 var reportTemplate = template.Must(template.New("report").Funcs(template.FuncMap{
+	"inc":   func(n int) int { return n + 1 },
 	"label": severityLabel, "level": severityKey, "plain": plain,
 	"rowID": func(group, row int) string { return fmt.Sprintf("f-%d-%d", group+1, row+1) },
 }).Parse(layout))
@@ -126,6 +142,10 @@ func severityLabel(value string) string {
 func prepare(doc Document) view {
 	// The only trusted JS and CSS are the two immutable embedded assets.
 	v := view{Document: doc, Script: template.JS(script), Style: template.CSS(stylesheet), ScriptHash: scriptHash}
+	v.Heading, v.Caption = "已验证发现", "已验证"
+	if doc.Audit != nil {
+		v.Heading, v.Caption = "审计线索", "线索总数"
+	}
 	v.Site = strings.TrimSpace(v.Site)
 	if v.Site == "" {
 		v.Site = "未命名站点"
