@@ -2,6 +2,21 @@
 
 ## v5.3.4 发布后主分支维护（2026-12-28，尚未进入已发布安装包）
 
+### 审计豁免（AU-04）
+
+- `.sitelens.yml` 新增 `audit.waivers`：规则 ID（精确 / `GO-*` 前缀 / `*` 全通配）+ 文件 glob + 理由 + 可选条数上限（`count`，防止一条配置清空整类规则）。被豁免的发现不进 `findings`，但报告新增 `waived` 段（条数 + 规则/文件/行号/来源/理由），豁免必须可审计。
+- 源码注释支持内联豁免：`sitelens:ignore`（同行）/ `sitelens:ignore-next-line`（下一行），可限定规则（`sitelens:ignore GO-TLS`），未写规则时按不限规则处理。
+- `GO-TLS` / `InsecureSkipVerify` 对本仓既有代码的持续误报，可用 `<repo>/.sitelens.yml` 的 waivers 收口（不再需要 `//nolint:gosec`）。
+
+### PHP 纵深
+
+- 白盒规则从 4 条扩到 13 条：新增 `PHP-EVAL` / `PHP-XSS` / `PHP-PATH` / `PHP-UPLOAD` / `PHP-HASH` / `PHP-PREG-E` / `PHP-EXTRACT` / `PHP-SSRF` / `PHP-REDIRECT`，全部带 OWASP 与 CWE 映射。
+- 新增 PHP 行级污点追踪（`PHP-TAINT-<sink>`）：`$_GET/$_POST/$_REQUEST/$_COOKIE` 等 source → `system/eval/include/query/unserialize/file/header` sink，含污点传播与「重新赋常量即清污点」。
+- SCA 新增 `composer.lock` 解析（Packagist 生态，packages / packages-dev）。
+- 黑盒新增 `php://filter` 包装器文件包含探针（深度面，base64 解码后比对 `<?php`/passwd 特征，基线求差），6 条 PHP 专项验证 check（Laravel Telescope / Debugbar、composer installed.json、.user.ini、PHP-FPM 状态页、wp-content/debug.log）。
+
+### 其他
+
 - `update-nvd feed` 完整刷新 2002–2026 年度数据：435,138 条 CVE，25/25 年度 Feed 成功，19,586 条 NVD Rejected 记录按规则跳过；最新记录为 `CVE-2026-160603`（2026-12-28）。快照 SHA-256：`7c1fd55353585effc1d80efec9ba65a0382537b8a9e2cde3e7b379f308457957`。
 - `/api/stats` 的 NVD 数量此前只统计已解码索引；索引按需加载时会把已存在的快照误报为 0。现在只读取 gzip JSON 头部的 `count` 字段显示准确规模，不解码整库；设置页说明同步修正。
 - 桌面端本机快照已更新到用户数据目录，配置明确指向新文件；原快照与配置均留有备份。此维护提交先同步到源码主分支，当前已发布的 v5.3.4 安装包尚未重打包。

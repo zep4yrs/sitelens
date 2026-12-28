@@ -212,4 +212,7 @@ func runAuditWithOptions(cfg *config.Config, a auditCLIArgs) {
 	fmt.Fprintf(os.Stderr, "\n审计完成：%d 文件，%d 行，%d 发现（高 %d / 中 %d / 低 %d）\n",
 		rep.Files, rep.Lines, len(rep.Findings),
 		rep.BySeverity["high"], rep.BySeverity["medium"], rep.BySeverity["low"])
+	if rep.Waived != nil && rep.Waived.Count > 0 {
+		fmt.Fprintf(os.Stderr, "已豁免 %d 条（配置/内联指令，详见 JSON 的 waived 段）\n", rep.Waived.Count)
+	}
 }
