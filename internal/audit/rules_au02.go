@@ -84,6 +84,16 @@ var ruleOWASP = map[string]string{
 	"CS-REDIRECT":    owaspAccess,
 	"PHP-SQLI":       owaspInjection,
 	"PHP-DESER":      owaspIntegrity,
+	// PHP 纵深规则（rules_php.go）
+	"PHP-EVAL":       owaspInjection,
+	"PHP-XSS":        owaspInjection,
+	"PHP-PATH":       owaspAccess,
+	"PHP-UPLOAD":     owaspInjection,
+	"PHP-HASH":       owaspCrypto,
+	"PHP-PREG-E":     owaspInjection,
+	"PHP-EXTRACT":    owaspInjection,
+	"PHP-SSRF":       owaspAccess,
+	"PHP-REDIRECT":   owaspAccess,
 	"CXX-UNSAFE-API": owaspInjection,
 	"CXX-SHELL":      owaspInjection,
 }
