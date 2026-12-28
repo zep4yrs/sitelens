@@ -13,16 +13,18 @@ import (
 )
 
 // FetchURL 官方模板库打包下载地址（codeload 直连，无需凭据）。
-const FetchURL = "https://codeload.github.com/projectdiscovery/nuclei-templates/tar.gz/refs/heads/master"
+// 上游默认分支是 main：master 停在 2023-03（旧扁平布局），拉它拿不到新模板。
+const FetchURL = "https://codeload.github.com/projectdiscovery/nuclei-templates/tar.gz/refs/heads/main"
 
 // SyncFromTar 把官方模板库 tar.gz 流镜像到 outDir/（按类别子目录）。
 //
-// 上游 2025 改版后不再有 http/ 顶层：HTTP 相关模板分布在 cves/
-// vulnerabilities/exposures 等类别目录，落盘为 outDir/http/<类别>/…。
-// 3.0 起 network/dns/ssl 协议类别同样可执行，落盘为 outDir/<顶层>/…。
-// file/headless/token-spray/workflows 等引擎不支持或与无害验证定位
-// 不符的类别不镜像。同时删除镜像中已不存在的文件（上游会下架），
-// 多次执行收敛为镜像语义。
+// 上游两种目录布局都要认：
+//   - main（当前）：http/<类别>/… 与 network/dns/ssl/…（osint、token-spray 等类别不收录）；
+//   - master（2023 旧布局）：<类别>/… 直接挂在根下，无 http/ 这一层。
+//
+// 落盘统一为 outDir/http/<类别>/… 与 outDir/<协议顶层>/…。
+// file/headless/workflows 等引擎不支持或与无害验证定位不符的类别不镜像。
+// 同时删除镜像中已不存在的文件（上游会下架），多次执行收敛为镜像语义。
 // 返回（保留数，删除数）。tar 根目录名任意（codeload 为 repo-branch）。
 func SyncFromTar(r io.Reader, outDir string) (int, int, error) {
 	gz, err := gzip.NewReader(r)
@@ -58,11 +60,23 @@ func SyncFromTar(r io.Reader, outDir string) (int, int, error) {
 		if hdr.Typeflag != tar.TypeReg || !strings.HasSuffix(name, ".yaml") {
 			continue
 		}
-		parts := strings.SplitN(name, "/", 3)
-		if len(parts) < 3 {
-			continue // tar 根文件
+		rel := name
+		if i := strings.IndexByte(rel, '/'); i >= 0 {
+			rel = rel[i+1:] // 去 tar 根目录（repo-branch）
+		} else {
+			continue
 		}
-		top := parts[1]
+		top, rest, ok := strings.Cut(rel, "/")
+		if !ok {
+			continue
+		}
+		if top == "http" { // main 布局：http/<类别>/…
+			cat, sub, ok := strings.Cut(rest, "/")
+			if !ok {
+				continue
+			}
+			top, rest = cat, sub
+		}
 		base, isHTTP := "http", includeTop[top]
 		if !isHTTP && !netTop[top] {
 			continue // 未收录类别
@@ -70,9 +84,9 @@ func SyncFromTar(r io.Reader, outDir string) (int, int, error) {
 		if !isHTTP {
 			base = top
 		}
-		rel := top + "/" + parts[2]
+		rel = top + "/" + rest
 		if !isHTTP {
-			rel = parts[2] // 协议根即顶层目录，rel 不再带前缀
+			rel = rest // 协议根即顶层目录，rel 不再带前缀
 		}
 		dst := filepath.Join(bases[base], filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
