@@ -129,32 +129,52 @@ func newFastServer(t *testing.T) (*httptest.Server, *arrivalRecorder) {
 // TestPoliteIntervalNotClamped 回归：Adaptive=false 时 interval 原样生效，不得
 // 被 200ms 硬下限夹住——New(0)/1ms 的 50 个请求必须远快于 200ms（否则现有
 // 测试与所有基线会被拖慢几十倍）。
+//
+// 判据走注入的假时钟（逐次令牌等待时长 + 虚拟总耗时），不看墙钟：-race 下
+// 单次 httptest 往返被插桩放大到 5ms 级，50 个请求的墙钟会飘到 250ms，
+// 与「interval 是否被夹」无关，属计时噪声误红（CI 实测）。
 func TestPoliteIntervalNotClamped(t *testing.T) {
 	srv, _ := newFastServer(t)
 	cases := []struct {
 		name      string
-		c         *Client
+		interval  time.Duration
 		wantInter time.Duration
 	}{
-		{"interval-0-unlimited", New(0), 0},
-		{"interval-1ms", NewWithOptions(ClientOptions{Interval: time.Millisecond}), time.Millisecond},
+		{"interval-0-unlimited", 0, 0},
+		{"interval-1ms", time.Millisecond, time.Millisecond},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			resetHostLimiters()
+			clock := newFakeClock()
+			c := NewWithOptions(ClientOptions{Interval: tc.interval})
+			useFakeClock(c, clock)
+
 			const n = 50
-			start := time.Now()
 			for i := 0; i < n; i++ {
-				if _, err := tc.c.GetDirect(srv.URL); err != nil {
+				if _, err := c.GetDirect(srv.URL); err != nil {
 					t.Fatalf("第 %d 个请求失败: %v", i, err)
 				}
 			}
-			elapsed := time.Since(start)
-			t.Logf("%d 个请求耗时 %v（interval=%v，未被夹到 200ms 下限）", n, elapsed, tc.wantInter)
-			if elapsed > 200*time.Millisecond {
-				t.Fatalf("polite 档 interval 被夹住：%d 个请求耗时 %v > 200ms", n, elapsed)
+			sleeps := clock.drainSleeps()
+			var total time.Duration
+			for i, d := range sleeps {
+				if d != tc.wantInter {
+					t.Fatalf("polite 档第 %d 次令牌等待应为 %v（原样使用，不夹 200ms 下限），实际 %v", i, tc.wantInter, d)
+				}
+				total += d
 			}
-			if got := tc.c.Stats().Interval; got != tc.wantInter {
+			if tc.wantInter == 0 && len(sleeps) != 0 {
+				t.Fatalf("interval=0 语义为不限速，不应产生令牌等待，实际 %v", sleeps)
+			}
+			if want := (n - 1) * tc.wantInter; total != want {
+				t.Fatalf("%d 个请求的令牌等待合计应为 %v（首令牌立即放行），实际 %v", n, want, total)
+			}
+			if total > 200*time.Millisecond {
+				t.Fatalf("polite 档 interval 被夹到 200ms 下限：%d 个请求合计等待 %v > 200ms", n, total)
+			}
+			t.Logf("%d 个请求的令牌等待合计 %v（interval=%v，未被夹到 200ms 下限）", n, total, tc.wantInter)
+			if got := c.Stats().Interval; got != tc.wantInter {
 				t.Fatalf("Stats().Interval 应为 %v（原样使用），实际 %v", tc.wantInter, got)
 			}
 		})
