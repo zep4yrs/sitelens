@@ -1205,7 +1205,7 @@ function exportButtons() {
   return '<button class="btn ghost small" onclick="exportAs(\'json\')">JSON</button>' +
     '<button class="btn ghost small" onclick="exportAs(\'csv\')">明细 CSV</button>' +
     '<button class="btn ghost small" onclick="exportAs(\'wide\')">宽表 CSV</button>' +
-    '<button class="btn ghost small" onclick="exportAs(\'html\')">HTML 报告</button>' +
+    '<button class="btn ghost small" onclick="exportAs(\'html\')" title="打开可离线阅读和批注的单文件 HTML">交互报告</button>' +
     '<button class="btn ghost small" onclick="exportAs(\'md\')">MD 报告</button>' +
     '<button class="btn ghost small" onclick="exportAs(\'sarif\')">SARIF</button>';
 }

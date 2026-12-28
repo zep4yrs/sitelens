@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-{{.ScriptHash}}'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>{{.Site}} · SiteLens 交互报告</title>
+<style>{{.Style}}</style>
+</head>
+<body data-report-id="{{.ID}}" data-mode="full">
+<svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-mark" viewBox="0 0 36 32"><path d="M3 10 25 3v14L3 24Z" fill="var(--tint)" stroke="currentColor" stroke-width="1.5"/><path d="M10 15 32 8v14l-22 7Z" fill="var(--sheet)" stroke="currentColor" stroke-width="1.5"/><path d="M32 8v14" stroke="var(--blue)" stroke-width="2.7"/></symbol>
+  <symbol id="i-find" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+  <symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-print" viewBox="0 0 24 24"><path d="M6 8V3h12v5M6 17H3V8h18v9h-3M6 13h12v8H6zM17 11h.5"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M12 21V4m-6 6 6-6 6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M11 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-6M10 14l1-4 8-8 3 3-8 8-4 1Z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12m0-12L6 18"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-ok" viewBox="0 0 24 24"><path d="m4 12 5 5 11-11"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></symbol>
+</svg>
+<a href="#overview" class="skip">跳到报告正文</a>
+<header class="toolbar">
+  <div class="bar">
+    <button class="only-js icon-button mobile-only" id="menu" aria-label="显示目录" aria-controls="chapters" aria-expanded="false"><svg class="icon"><use href="#i-menu"/></svg></button>
+    <a class="brand" href="#overview" aria-label="SiteLens 报告首页"><svg aria-hidden="true"><use href="#i-mark"/></svg>SiteLens</a>
+    <span class="bar-title">交互报告</span>
+    <div class="only-js modes" role="group" aria-label="阅读模式">
+      <button data-mode-btn="brief" aria-pressed="false">管理摘要</button>
+      <button data-mode-btn="full" aria-pressed="true">技术详版</button>
+    </div>
+    <div class="only-js tools">
+      <button class="icon-button" id="search-toggle" aria-label="搜索报告" title="搜索报告  Ctrl + K" aria-expanded="false" aria-controls="search-panel"><svg class="icon"><use href="#i-find"/></svg></button>
+      <button class="icon-button" id="theme" aria-label="切换深浅色" aria-pressed="false" title="切换深浅色"><svg class="icon"><use href="#i-theme"/></svg></button>
+      <button class="icon-button" id="print" aria-label="打印或另存为 PDF" title="打印或另存为 PDF"><svg class="icon"><use href="#i-print"/></svg></button>
+      <button class="button primary" id="save" aria-label="保存带批注的 HTML 报告" title="保存带批注的 HTML 报告"><svg class="icon"><use href="#i-save"/></svg><span>保存报告</span></button>
+    </div>
+  </div>
+  <div class="scroll-rail" aria-hidden="true"><i id="read-progress"></i></div>
+</header>
+<div id="search-panel" class="search-panel only-js" role="search" hidden>
+  <svg class="icon"><use href="#i-find"/></svg>
+  <input type="search" id="query" placeholder="搜索正文和批注" autocomplete="off" maxlength="120" aria-label="搜索正文和批注">
+  <output id="search-result" aria-live="polite"></output>
+  <button id="prev-match" class="icon-button" aria-label="上一个匹配" disabled><svg class="icon reverse"><use href="#i-down"/></svg></button>
+  <button id="next-match" class="icon-button" aria-label="下一个匹配" disabled><svg class="icon"><use href="#i-down"/></svg></button>
+  <button id="search-close" class="icon-button" aria-label="关闭搜索"><svg class="icon"><use href="#i-close"/></svg></button>
+</div>
+<div class="layout">
+  <aside id="chapters">
+    <div class="toc-head">报告目录</div>
+    <nav aria-label="章节">
+      <a href="#overview" aria-current="location"><span>01</span>报告摘要</a>
+      {{if .HasDetails}}
+      <a href="#findings"><span>02</span>已验证发现<em>{{.Total}}</em></a>
+      <a href="#technology" class="technical"><span>03</span>技术清单<em>{{len .Technologies}}</em></a>
+      <a href="#references" class="technical"><span>04</span>关联情报<em>{{len .References}}</em></a>
+      {{end}}
+      <a href="#reviews" class="only-js"><span>{{if .HasDetails}}05{{else}}02{{end}}</span>复核批注<em id="nav-count">0</em></a>
+    </nav>
+    <div class="side-note">
+      <p><svg class="icon"><use href="#i-lock"/></svg>单文件离线阅读</p>
+      <small>批注仅保存在当前页面。关闭前请保存报告或导出批注。</small>
+    </div>
+  </aside>
+  <main id="paper">
+    <section id="overview" class="cover chapter">
+      <div class="cover-art" aria-hidden="true">
+        <div class="guides"></div><div class="art-shadow"></div>
+        <div class="stack">
+          <div class="sheet back"><b></b></div>
+          <div class="sheet middle"><b></b></div>
+          <div class="sheet front">
+            <b></b><i></i><i></i><i></i>
+            <svg class="seal" viewBox="0 0 52 52">
+              <circle cx="26" cy="26" r="19" fill="none" stroke="currentColor" stroke-opacity=".21" stroke-width="7"/>
+              <circle class="arc" cx="26" cy="26" r="19" pathLength="100" stroke-dasharray="63 37" stroke-linecap="round" fill="none" stroke="currentColor" stroke-width="7"/>
+            </svg>
+          </div>
+        </div>
+      </div>
+      <div class="cover-copy">
+        <p class="eyebrow"><span class="mini-rule"></span>站点安全报告 <span class="stamp">{{.Date}}</span></p>
+        <h1>{{.Site}}</h1>
+        {{if .Title}}<p class="site-title">{{.Title}}</p>{{end}}
+        <div class="meta"><time>{{.When}}</time>{{if .Duration}}<span>耗时 {{.Duration}}</span>{{end}}{{if .Status}}<span>HTTP {{.Status}}</span>{{end}}</div>
+      </div>
+    </section>
+    <noscript><p class="notice">当前浏览器未启用 JavaScript。可以阅读并打印报告正文，交互图表、搜索和批注需要启用脚本。</p></noscript>
+    {{if .Partial}}<p class="notice">原始记录包含未完成的检查。以下内容只反映已记录的结果，空项不能作为安全结论。</p>{{end}}
+    {{if .HasDetails}}
+    <div class="summary-strip">
+      <a href="#findings"><span>已验证发现</span><strong>{{.Total}}</strong><small>项</small></a>
+      <a href="#findings"><span>严重及高危</span><strong {{if .Priority}}class="warm"{{end}}>{{.Priority}}</strong><small>项</small></a>
+      <a href="#technology" class="technical"><span>识别技术</span><strong>{{len .Technologies}}</strong><small>项</small></a>
+      <div><span>安全响应头</span><strong>{{plain .Grade}}</strong>{{with .Score}}<small>{{.}} 分</small>{{end}}</div>
+    </div>
+    <div class="overview-panel">
+      <div class="donut" id="chart" role="img" aria-label="共 {{.Total}} 项已验证发现，其中严重及高危 {{.Priority}} 项">
+        <svg viewBox="0 0 168 168" aria-hidden="true">
+          <circle class="track" cx="84" cy="84" r="69"/>
+          {{range .Levels}}{{if .Count}}<circle class="piece {{.Key}}" cx="84" cy="84" r="69" pathLength="100" stroke-dasharray="{{.Length}} 100" transform="rotate({{.Angle}} 84 84)" data-part="{{.Key}}"/>{{end}}{{end}}
+        </svg>
+        <div class="chart-label"><strong id="chart-n">{{.Total}}</strong><span id="chart-caption">已验证</span></div>
+      </div>
+      <div class="dist">
+        <h2>风险分布</h2>
+        <div class="legend">
+        {{range .Levels}}
+        <button class="level {{.Key}}" data-level="{{.Key}}" data-count="{{.Count}}" aria-pressed="false" {{if not .Count}}disabled{{end}}><i></i><span>{{.Label}}</span><b>{{.Count}}</b></button>
+        {{end}}
+        </div>
+      </div>
+      <div class="reading">
+        <h2>如何解读</h2>
+        {{if .Total}}<p>{{.RawCount}} 条原始记录合并为 <b>{{.Total}} 项发现</b>。{{if .Priority}}其中 <b>{{.Priority}} 项</b>标记为严重或高危。{{else}}没有标记为严重或高危的发现。{{end}}</p>
+        {{else}}<p>本次没有已验证发现。未检查的内容无法据此判断。</p>{{end}}
+        <p>{{if .References}}{{len .References}} 条关联情报单独列出，未计入风险分布。{{end}}响应头评级仅反映该项配置。</p>
+      </div>
+    </div>
+    <section id="findings" class="chapter section-block">
+      <p class="brief-note">管理摘要已收起技术清单和关联情报。保存的 HTML 仍包含完整正文，打印可单独保留当前视图。</p>
+      <div class="section-head">
+        <h2><span>02</span>已验证发现</h2>
+        <span class="count">{{.Total}} 项 / 原始 {{.RawCount}} 条</span>
+        {{if .Total}}<button class="link only-js push" id="unfold">展开全部</button>{{end}}
+      </div>
+      <div class="filter-bar only-js" id="filter-bar" hidden>
+        <span id="filter-label"></span><button class="link" id="reset-level">显示全部</button>
+      </div>
+      {{range $g, $group := .Sections}}
+      <div class="finding-group">
+        <h3>{{$group.Name}} <span>{{len $group.Items}}</span></h3>
+        {{range $r, $item := $group.Items}}
+        <article id="{{rowID $g $r}}" class="finding" data-severity="{{level .Severity}}">
+          <details>
+            <summary>
+              <span class="badge {{level .Severity}}">{{label .Severity}}</span>
+              <span class="item-title">{{if .Title}}{{.Title}}{{else}}未命名发现{{end}}</span>
+              <span class="notes-indicator" hidden></span>
+              <svg aria-hidden="true" class="icon"><use href="#i-down"/></svg>
+            </summary>
+            <div class="finding-body">
+              <p class="item-meta">{{if .Source}}<span>来源 {{.Source}}</span>{{end}}<span>涉及位置 {{.Locations}}</span><span>证据记录 {{.Evidence}}</span></p>
+              <h4>修复建议</h4>
+              <p class="advice">{{if .Advice}}{{.Advice}}{{else}}此条记录未提供修复建议。{{end}}</p>
+              <div class="row-notes"></div>
+              <button class="link add-note only-js" data-for="{{rowID $g $r}}"><svg class="icon"><use href="#i-note"/></svg>添加批注</button>
+            </div>
+          </details>
+        </article>
+        {{end}}
+      </div>
+      {{else}}<p class="empty">当前记录没有已验证发现。</p>{{end}}
+      {{if .Total}}<button id="more-findings" class="button more only-js" hidden>显示更多</button>{{end}}
+    </section>
+
+    <section class="chapter section-block technical" id="technology">
+      <div class="section-head"><h2><span>03</span>技术清单</h2><span class="count">{{len .Technologies}} 项</span></div>
+      {{if .Technologies}}
+      <div class="table-frame" tabindex="0" role="region" aria-label="技术清单">
+        <table><thead><tr><th>技术</th><th>版本</th><th>类别</th><th>置信度</th></tr></thead><tbody>
+        {{range .Technologies}}<tr><th scope="row">{{plain .Name}}</th><td class="mono">{{plain .Version}}</td><td>{{plain .Category}}</td><td class="mono">{{.Confidence}}%</td></tr>{{end}}
+        </tbody></table>
+      </div>
+      <button class="button more only-js" hidden>显示更多</button>
+      {{else}}<p class="empty">未记录技术清单。</p>{{end}}
+      {{if .Schedule}}<details class="supplement"><summary>模板调度</summary><p>{{.Schedule}}</p></details>{{end}}
+    </section>
+
+    <section class="chapter section-block technical" id="references">
+      <div class="section-head"><h2><span>04</span>关联情报</h2><span class="count">{{len .References}} 条</span></div>
+      <p class="intro">以下条目来自技术与公开记录的关联，仅供复核，不代表问题已被证实。</p>
+      {{if .References}}
+      <div class="table-frame" tabindex="0" role="region" aria-label="关联情报">
+        <table><thead><tr><th>级别</th><th>技术</th><th>标识与名称</th><th>判定</th><th>KEV</th></tr></thead><tbody>
+        {{range .References}}<tr>
+          <td><span class="badge {{level .Severity}}">{{if .Label}}{{.Label}}{{else}}{{label .Severity}}{{end}}</span></td>
+          <td>{{plain .Technology}}</td><td>{{if .Identifier}}<span class="ref-id mono">{{.Identifier}}</span>{{end}}{{.Title}}</td>
+          <td>{{plain .Verdict}}</td><td>{{if .KEV}}已收录{{else}}—{{end}}</td>
+        </tr>{{end}}
+        </tbody></table>
+      </div>
+      <button class="button more only-js" hidden>显示更多</button>
+      {{else}}<p class="empty">未记录关联情报。</p>{{end}}
+    </section>
+    {{else}}
+      <section class="summary-only">
+        <h2>无详细结果数据</h2>
+        <p>归档中仅有摘要，无法统计发现数量和风险分布。{{if .Grade}}安全响应头评级为 {{.Grade}}。{{end}}</p>
+      </section>
+    {{end}}
+
+    <section id="reviews" class="chapter section-block only-js">
+      <div class="section-head">
+        <h2><span>{{if .HasDetails}}05{{else}}02{{end}}</span>复核批注</h2>
+        <span id="note-count" class="count">0 条</span>
+        <button class="link add-note push" data-for="overview"><svg class="icon"><use href="#i-note"/></svg>写批注</button>
+      </div>
+      <p class="intro">记录复核意见或整改前后的变化。批注由阅读者填写，不会修改原始结果。</p>
+      <div id="review-scrub" hidden>
+        <label for="scrub">按时间浏览</label>
+        <input type="range" min="1" max="1" value="1" id="scrub" aria-describedby="scrub-position">
+        <output id="scrub-position" for="scrub"></output>
+      </div>
+      <div id="review-list"></div>
+      <div class="review-tools">
+        <button class="button" id="load-notes">导入批注</button>
+        <button class="button" id="save-notes" disabled>导出批注</button>
+        <input type="file" id="note-file" hidden accept="application/json,.json">
+        <span class="saved-state" id="saved-state" role="status">在本机编辑，保存报告可带走批注。</span>
+      </div>
+    </section>
+    <footer>
+      <div><strong>SiteLens{{if .Version}} {{.Version}}{{end}}</strong><span class="doc-id">SL · {{printf "%.12s" .ID}}</span></div>
+      <p>本报告仅反映记录当时的情况，结论需结合实际环境复核。分享前请检查站点名称、标题、修复建议及批注中是否含有敏感信息。</p>
+      <a class="top-link" href="#overview" aria-label="回到报告开头"><svg class="icon"><use href="#i-back"/></svg></a>
+    </footer>
+  </main>
+</div>
+
+<dialog id="editor" aria-labelledby="editor-title">
+  <div class="editor-head"><h2 id="editor-title">写批注</h2><button class="icon-button" id="close-note" aria-label="关闭批注"><svg class="icon"><use href="#i-close"/></svg></button></div>
+  <p id="note-anchor"></p>
+  <label for="note-text">复核意见</label>
+  <textarea id="note-text" rows="5" maxlength="3000" placeholder="记录需确认的事项、复核结论或交付说明"></textarea>
+  <details id="comparison">
+    <summary>记录整改前后（可选）</summary>
+    <div class="compare">
+      <label>整改前<textarea id="note-before" rows="3" maxlength="1200" placeholder="原有情况"></textarea></label>
+      <label>整改后<textarea id="note-after" rows="3" maxlength="1200" placeholder="实际变化"></textarea></label>
+    </div>
+  </details>
+  <p id="editor-error" role="alert"></p>
+  <div class="editor-actions">
+    <button id="cancel-note" class="button">取消</button>
+    <button id="commit-note" class="button primary">保存批注</button>
+  </div>
+</dialog>
+<dialog id="confirm-remove" aria-labelledby="delete-title">
+  <h2 id="delete-title">删除这条批注？</h2>
+  <p>只影响当前打开的报告。已保存的副本不会改变。</p>
+  <div class="editor-actions"><button class="button" id="keep-note">保留</button><button id="delete-note" class="button danger">删除</button></div>
+</dialog>
+<div id="notice" role="status" aria-live="polite" hidden></div>
+<script type="application/json" id="review-data">[]</script>
+<script>{{.Script}}</script>
+</body>
+</html>

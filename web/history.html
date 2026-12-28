@@ -254,7 +254,7 @@ function renderDetail(r, scanId, url) {
     '<span class="right">' +
     '<button class="btn ghost small" onclick="exportAs(' + scanId + ',\'json\')">JSON</button>' +
     '<button class="btn ghost small" onclick="exportAs(' + scanId + ',\'wide\')">宽表 CSV</button>' +
-    '<button class="btn ghost small" onclick="exportAs(' + scanId + ',\'html\')">HTML 报告</button>' +
+    '<button class="btn ghost small" onclick="exportAs(' + scanId + ',\'html\')" title="打开可离线阅读和批注的单文件 HTML">交互报告</button>' +
     '<button class="btn ghost small" onclick="exportAs(' + scanId + ',\'md\')">MD 报告</button>' +
     '<button class="btn ghost small" onclick="exportAs(' + scanId + ',\'har\')" title="命中请求的 HAR 证据包（响应仅含状态/大小/摘要）">HAR</button>' +
     "</span></div>";

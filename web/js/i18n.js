@@ -90,7 +90,7 @@
       btn_export_json: "JSON",
       btn_export_csv: "明细 CSV",
       btn_export_wide: "宽表 CSV",
-      btn_export_html: "HTML 报告",
+      btn_export_html: "交互报告",
       btn_export_md: "MD 报告",
 
       /* 表单标签（骨架示例，实际以 aria-label 直接写死为主） */
@@ -229,7 +229,7 @@
       btn_export_json: "JSON",
       btn_export_csv: "Detail CSV",
       btn_export_wide: "Wide CSV",
-      btn_export_html: "HTML report",
+      btn_export_html: "Interactive report",
       btn_export_md: "MD report",
 
       url_label: "Target URL",

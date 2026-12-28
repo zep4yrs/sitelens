@@ -2,11 +2,12 @@ package server
 
 import (
 	"fmt"
-	"html"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
 
+	"cnb.cool/feng-qiao/sitelens/internal/offlinereport"
 	"cnb.cool/feng-qiao/sitelens/internal/store"
 )
 
@@ -76,93 +77,70 @@ func nucleiSchedSummary(extras map[string]any) string {
 	return strings.Join(parts, " · ")
 }
 
-// htmlReport 渲染单次扫描的 HTML 报告（fmt=html 导出）。
+// htmlReport is the only HTML export. Its reader gets display fields, never
+// the original record, request data, credentials or replay commands.
 func htmlReport(rec *store.ScanRecord) string {
-	var b strings.Builder
-	esc := html.EscapeString
-	b.WriteString("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">")
-	b.WriteString("<title>SiteLens 报告 - " + esc(rec.URL) + "</title><style>")
-	b.WriteString("body{font-family:system-ui,max-width:900px;margin:24px auto;padding:0 16px;color:#1a1a1a}")
-	b.WriteString("table{border-collapse:collapse;width:100%;margin:8px 0 24px}th,td{border:1px solid #e2e8f0;padding:6px 10px;text-align:left;font-size:14px}")
-	b.WriteString("th{background:#f1f5f9}.sev-high{color:#dc2626;font-weight:600}.sev-medium{color:#d97706}.sev-low{color:#2563eb}")
-	b.WriteString(".grade{display:inline-block;padding:2px 10px;border:1px solid #e2e8f0;border-radius:6px;font-weight:700}</style></head><body>")
-	b.WriteString("<h1>SiteLens 扫描报告</h1>")
-	b.WriteString("<p>目标 <strong>" + esc(rec.URL) + "</strong>（" + esc(rec.Host) + "）｜扫描时间 " + esc(rec.ScannedAt) + "｜耗时 " + strconv.FormatFloat(rec.Duration, 'f', 2, 64) + "s</p>")
-	title := rec.Title
-	b.WriteString("<p>标题：" + esc(title) + " ｜ HTTP " + strconv.Itoa(rec.Status) + "</p>")
-
-	sec := rec.SecurityGrade
-	if rec.Result != nil && rec.Result.Security != nil {
-		sec = fmt.Sprintf("%s（%d 分）", rec.Result.Security.Grade, rec.Result.Security.Score)
+	d := offlinereport.Document{Version: Version}
+	if rec == nil {
+		return offlinereport.Render(d)
 	}
-	b.WriteString("<p>安全评分：<span class=\"grade\">" + esc(sec) + "</span></p>")
-
-	if rec.Result == nil {
-		b.WriteString("<p>无详细结果数据。</p></body></html>")
-		return b.String()
+	// Keep the report identifiable without sharing URL userinfo or parameters.
+	if u, err := url.Parse(rec.URL); err == nil && u.Hostname() != "" {
+		d.Site = u.Host
+	} else if u, err := url.Parse("//" + strings.TrimSpace(rec.Host)); err == nil {
+		d.Site = u.Host
 	}
-
-	// 技术清单
-	techs := rec.Result.Technologies
-	b.WriteString("<h2>识别技术（" + strconv.Itoa(len(techs)) + "）</h2><table><tr><th>技术</th><th>版本</th><th>置信度</th><th>类别</th></tr>")
-	for _, t := range techs {
+	d.Title = rec.Title
+	d.ScannedAt = rec.ScannedAt
+	d.Status = rec.Status
+	d.Grade = rec.SecurityGrade
+	if rec.Duration > 0 {
+		d.Duration = strconv.FormatFloat(rec.Duration, 'f', 2, 64) + " s"
+	}
+	r := rec.Result
+	if r == nil {
+		return offlinereport.Render(d)
+	}
+	d.HasDetails = true
+	d.Partial = r.Error != ""
+	if d.ScannedAt == "" {
+		d.ScannedAt = r.ScannedAt
+	}
+	if d.Title == "" {
+		d.Title = r.Title
+	}
+	if r.Security != nil {
+		d.Grade, d.Score = r.Security.Grade, &r.Security.Score
+	}
+	for _, t := range r.Technologies {
 		cats := make([]string, 0, len(t.Categories))
 		for _, c := range t.Categories {
 			cats = append(cats, categoryName(c))
 		}
-		b.WriteString("<tr><td>" + esc(t.Name) + "</td><td>" + esc(t.Version) + "</td><td>" + strconv.Itoa(t.Confidence) + "%</td><td>" + esc(strings.Join(cats, " / ")) + "</td></tr>")
+		d.Technologies = append(d.Technologies, offlinereport.Technology{
+			Name: t.Name, Version: t.Version, Category: strings.Join(cats, " / "), Confidence: t.Confidence,
+		})
 	}
-	b.WriteString("</table>")
-
-	// 已验证发现（按 (check, host, path) 归并 + 按来源分列）
-	groups := mergeVerified(rec.Result.Verified)
-	b.WriteString("<h2>已验证发现（" + strconv.Itoa(len(groups)) + " 项 / 原始 " + strconv.Itoa(len(rec.Result.Verified)) + " 条）</h2>")
-	if len(groups) == 0 {
-		b.WriteString("<p>无</p>")
-	} else {
-		order, bySrc := splitBySrc(groups)
-		for _, src := range order {
-			rows := bySrc[src]
-			b.WriteString("<h3>" + esc(srcLabel(src)) + "（" + strconv.Itoa(len(rows)) + "）</h3>")
-			b.WriteString("<table><tr><th>严重度</th><th>来源</th><th>标题</th><th>URL</th><th>证据</th><th>建议</th></tr>")
-			for _, g := range rows {
-				cell := esc(strings.Join(g.Evidence, "；"))
-				if g.Replay != "" {
-					// 证据链：curl 一键复现命令随报告交付（2.0 验证器语义）
-					cell += `<details style="margin-top:6px"><summary style="cursor:pointer">复现命令</summary>` +
-						`<pre style="white-space:pre-wrap;background:#0f172a;color:#e2e8f0;padding:8px;border-radius:6px;overflow:auto">` +
-						esc(g.Replay) + "</pre></details>"
-				}
-				us := strings.Join(g.URLs, "<br>")
-				b.WriteString("<tr><td class=\"sev-" + sevClass(g.Severity) + "\">" + sevClass(g.Severity) + "</td><td>" + esc(g.srcSummary()) + "</td><td>" + esc(g.Title) + "</td><td>" + esc(us) + "</td><td>" + cell + "</td><td>" + esc(g.Advice) + "</td></tr>")
-			}
-			b.WriteString("</table>")
+	d.RawCount = len(r.Verified)
+	order, bySource := splitBySrc(mergeVerified(r.Verified))
+	for _, source := range order {
+		section := offlinereport.Section{Name: srcLabel(source)}
+		for _, g := range bySource[source] {
+			section.Items = append(section.Items, offlinereport.Item{
+				Title: g.Title, Severity: g.Severity, Source: g.srcSummary(), Advice: g.Advice,
+				Locations: len(g.URLs), Evidence: len(g.Evidence),
+			})
 		}
+		d.Sections = append(d.Sections, section)
 	}
-
-	// 模板调度可见性（extras.nuclei）：预算去哪了
-	if sched := nucleiSchedSummary(rec.Result.Extras); sched != "" {
-		b.WriteString("<h2>模板调度</h2><p>" + esc(sched) + "</p>")
+	d.Schedule = nucleiSchedSummary(r.Extras)
+	for _, v := range r.Vulnerabilities {
+		d.References = append(d.References, offlinereport.Reference{
+			Title: v.Name, Technology: v.Tech, Identifier: v.CVE, Severity: v.Severity,
+			Label: v.SeverityZh, Verdict: v.Verdict, KEV: v.KEV,
+		})
 	}
-
-	// 漏洞情报
-	b.WriteString("<h2>漏洞情报关联（" + strconv.Itoa(len(rec.Result.Vulnerabilities)) + "）</h2>")
-	if len(rec.Result.Vulnerabilities) == 0 {
-		b.WriteString("<p>无</p>")
-	} else {
-		b.WriteString("<table><tr><th>严重度</th><th>技术</th><th>CVE</th><th>名称</th><th>判定</th><th>KEV</th></tr>")
-		for _, v := range rec.Result.Vulnerabilities {
-			kev := ""
-			if v.KEV {
-				kev = "KEV!"
-			}
-			b.WriteString("<tr><td class=\"sev-" + sevClass(v.Severity) + "\">" + esc(v.SeverityZh) + "</td><td>" + esc(v.Tech) + "</td><td>" + esc(v.CVE) + "</td><td>" + esc(v.Name) + "</td><td>" + esc(v.Verdict) + "</td><td>" + kev + "</td></tr>")
-		}
-		b.WriteString("</table>")
-	}
-	b.WriteString("<p style=\"color:#64748b;font-size:12px\">由 SiteLens " + Version + " 生成；发现为辅助人工复查线索，非最终判决。</p>")
-	b.WriteString("</body></html>")
-	return b.String()
+	return offlinereport.Render(d)
 }
 
 // mdCell Markdown 表格单元格转义：竖线会断列。
