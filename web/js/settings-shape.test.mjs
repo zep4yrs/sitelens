@@ -41,6 +41,7 @@ const FLAT = {
   exploit: { enabled: true },
   ml: { predict: true, sev_linear: false, sev_onnx: true },
   intel: { overrides_path: "/tmp/ov.json" },
+  target: { allow_private: true },
   batch: { max_urls: 50 },
   note: "保存后：扫描/爬取/Token 立即生效；监听地址需重启服务",
   config_path: "/home/u/.config/SiteLens-Wails/config.yml", // 仅 admin 可见
@@ -73,6 +74,7 @@ test("扁平形态：listen 与各段字段全部回填", () => {
   assert.equal(r.checked.ml_sev_linear, false);
   assert.equal(r.checked.ml_sev_onnx, true);
   assert.equal(r.values.overrides_path, "/tmp/ov.json");
+  assert.equal(r.checked.allow_private, true);
   assert.equal(st.tokenSet, true, "api_token_set 必须从响应顶层读");
 });
 
@@ -96,6 +98,7 @@ test("旧形态（web.listen 包裹）仍然兼容", () => {
   assert.equal(r.values.max_pages, 1);
   assert.equal(r.checked.respect_robots, false);
   assert.equal(r.checked.ml_sev_linear, true);
+  assert.equal(r.checked.allow_private, false, "缺省安全闸应为关闭");
   assert.equal(st.tokenSet, false, "旧形态无 api_token_set 且无明文 → 未启用");
 });
 

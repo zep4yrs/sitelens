@@ -21,6 +21,7 @@ import (
 
 	"cnb.cool/feng-qiao/sitelens/internal/config"
 	"cnb.cool/feng-qiao/sitelens/internal/intel"
+	"cnb.cool/feng-qiao/sitelens/internal/target"
 )
 
 // defaultOverridesName overrides_path 缺省文件名（相对数据目录）。
@@ -92,6 +93,9 @@ type settingsConfig struct {
 		RateIntervalMS int `json:"rate_interval_ms"`
 		TimeoutSec     int `json:"timeout_sec"`
 	} `json:"scan"`
+	Target struct {
+		AllowPrivate *bool `json:"allow_private,omitempty"`
+	} `json:"target"`
 	Checks struct {
 		NucleiCap int `json:"nuclei_cap"`
 	} `json:"checks"`
@@ -125,6 +129,8 @@ func (s *Server) settingsCfg() settingsConfig {
 		v.Crawler.TimeoutSec = cfg.Crawler.TimeoutSec
 		v.Scan.RateIntervalMS = cfg.Scan.RateIntervalMS
 		v.Scan.TimeoutSec = cfg.Scan.TimeoutSec
+		ap := cfg.Target.AllowPrivate
+		v.Target.AllowPrivate = &ap
 		v.Checks.NucleiCap = cfg.Checks.NucleiCap
 		v.Exploit.Enabled = cfg.Exploit.Enabled
 		v.Intel.OverridesPath = cfg.Intel.OverridesPath
@@ -179,6 +185,9 @@ func (s *Server) applySettings(v settingsConfig) {
 	if v.Scan.TimeoutSec > 0 {
 		newCfg.Scan.TimeoutSec = v.Scan.TimeoutSec
 	}
+	if v.Target.AllowPrivate != nil {
+		newCfg.Target.AllowPrivate = *v.Target.AllowPrivate
+	}
 	if v.Checks.NucleiCap > 0 {
 		newCfg.Checks.NucleiCap = v.Checks.NucleiCap
 	}
@@ -204,6 +213,9 @@ func (s *Server) applySettings(v settingsConfig) {
 	// 原子换枪：此后新请求/新扫描读到新快照；旧快照（含进行中的扫描）
 	// 保持不变，不会被后续写入污染。
 	s.cfgPtr.Store(newCfg)
+	// 内网扫描是包级全局闸门（target.Validate/ValidateIP 读），设置页开关
+	// 必须同步接线；atomic 写入，与扫描期读无数据竞争。
+	target.SetAllowPrivate(newCfg.Target.AllowPrivate)
 	if s.eng != nil {
 		s.eng.SetConfig(newCfg)
 	}
@@ -220,6 +232,7 @@ func (s *Server) persistSettings(v settingsConfig) error {
 	}
 	updates := map[string]map[string]any{
 		"web": {"listen": v.Web.Listen},
+		"target": {"allow_private": v.Target.AllowPrivate != nil && *v.Target.AllowPrivate},
 		"crawler": {
 			"max_pages":          v.Crawler.MaxPages,
 			"respect_robots":     v.Crawler.RespectRobots,
@@ -270,7 +283,8 @@ func (s *Server) hSettingsGet(w http.ResponseWriter, r *http.Request) {
 		"exploit": c.Exploit, "intel": c.Intel, "batch": c.Batch, "ml": c.ML,
 		"api_token_set": tokenSet,
 		"autofix":       c.AutoFix,
-		"note":          "保存后：扫描/爬取/Token 立即生效；监听地址需重启服务",
+		"target":        c.Target,
+		"note":          "保存后：扫描/爬取/内网扫描开关/Token 立即生效；监听地址需重启服务",
 	}
 	// config_path 含主机用户名/目录结构，仅 admin（none 模式按本机单用户处理）可见。
 	if isAdminRequest(r) && s.cfgPath != "" {
@@ -322,7 +336,7 @@ func (s *Server) hSettingsPut(w http.ResponseWriter, r *http.Request) {
 	}
 	s.applySettings(v)
 	resp := map[string]any{"ok": true,
-		"note": "已保存：扫描/爬取/Token 立即生效；监听地址需重启服务"}
+		"note": "已保存：扫描/爬取/内网扫描开关/Token 立即生效；监听地址需重启服务"}
 	// 显式清空 token 是安全姿态变化（/api/* 立刻变成无鉴权），必须回执提示。
 	if v.Web.APIToken != nil && *v.Web.APIToken == "" {
 		resp["token_cleared"] = true

@@ -348,6 +348,9 @@ function updatePlan() {
   if (!v.ok) {
     clearPreflight();
     html += '<div class="plan-warn">' + esc(v.error) + "</div>";
+    if (/内网|保留地址|私网/.test(String(v.error))) {
+      html += '<div class="plan-warn">若目标为你自有或已书面授权的内网/本机资产，可在「设置 → 引擎配置 → 目标安全」开启 <b>allow_private</b> 后重试。</div>';
+    }
   } else {
     html += '<div class="plan-head"><b>扫描计划</b><span class="hint mono">' + esc(v.normalized || raw) + "</span></div>";
     if (items.length) {
