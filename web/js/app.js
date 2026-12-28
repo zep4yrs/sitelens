@@ -1198,39 +1198,39 @@ function renderResult(r, scanId) {
                  budget: "预算降级", panic: "扫描内异常" };
   Object.keys(ex).forEach(function (key) {
     if (EXTRAS_SKIP[key]) return;
-    var items = ex[key] || [];
-    // 空结果不占版面：数组为空（或对象无字段）时整节跳过——不再打印「子域名 0 / 未发现。」
-    // 这类空节只会让报告变长、让用户以为漏了什么。模块真跑了没命中，摘要里已有覆盖度说明。
-    if (Array.isArray(items)) {
-      if (items.length === 0) return;
-    } else if (!items || typeof items !== "object" || Object.keys(items).length === 0) {
+    var val = ex[key];
+    // 值有两种形态：数组（真结果列表）与对象（netsec:{findings:[…]}、nuclei/exploit
+    // 汇总）。对象绝不能直接调 forEach——那会抛「items.forEach is not a function」，
+    // 整个结果区渲染中断。extrasItems 统一归一成列表（数组 / findings / 标量），
+    // 取不到列表返回 null；空数组与空对象一律整节跳过。
+    var items = window.extrasItems(val);
+    if (!items || items.length === 0) {
+      var sum = val && typeof val === "object" && Object.keys(val).length;
+      if (key === "exploit" && sum) {
+        // 汇总对象：{proven, observed, gate}
+        html += '<div class="sec-title">' + esc(titles[key] || key) + "</div>" +
+          '<div class="extras-box mono">proven ' + esc(String(val.proven || 0)) +
+          " · observed " + esc(String(val.observed || 0)) + " · 闸门 " + esc(String(val.gate || "-")) + "</div>";
+      }
+      if (key === "nuclei" && sum) {
+        // 调度可见性汇总（对象非数组）：预算被 CVE 通道 / tag 命中 / LRU 轮转各吃掉多少。
+        var srcs = val.sources && typeof val.sources === "object"
+          ? Object.keys(val.sources).map(function (k) { return k + ":" + val.sources[k]; }).join(" ") : "-";
+        html += '<div class="sec-title">' + esc(titles[key] || key) + "</div>" +
+          '<div class="extras-box mono">' +
+          "候选池 " + esc(String(val.index_total || 0)) +
+          " · tag 命中 " + esc(String(val.tag_hits || 0)) +
+          " · 受影响 CVE " + esc(String(val.cve_total || 0)) +
+          " · CVE 命中模板 " + esc(String(val.cve_hits || 0)) +
+          "<br>本轮选入 " + esc(String(val.selected || 0)) + "/" + esc(String(val.budget || 0)) +
+          " · 来源 " + esc(srcs) + "</div>";
+      }
       return;
     }
-    var cnt = Array.isArray(items) ? items.length : null;
+    // 标量（budget 降档原因、panic 摘要）是单行文本，不显示条数角标。
+    var scalar = val === null || typeof val !== "object";
     html += '<div class="sec-title">' + esc(titles[key] || key) +
-      (cnt !== null ? ' <span class="count">' + cnt + "</span>" : "") + "</div>";
-    if (key === "exploit") {
-      // 汇总对象：{proven, observed, gate}
-      html += '<div class="extras-box mono">proven ' + esc(String(items.proven || 0)) +
-        " · observed " + esc(String(items.observed || 0)) + " · 闸门 " + esc(String(items.gate || "-")) + "</div>";
-      return;
-    }
-    if (key === "nuclei") {
-      // 调度可见性汇总（对象非数组）：预算被 CVE 通道 / tag 命中 / LRU 轮转各吃掉多少。
-      // 这是「指纹真受影响的 CVE 反查模板并提权」那条通道的唯一在线读数——
-      // cve_hits 长期为 0 说明指纹没对上情报（模板池瞄的不是这台机器）。
-      var srcs = items.sources && typeof items.sources === "object"
-        ? Object.keys(items.sources).map(function (k) { return k + ":" + items.sources[k]; }).join(" ") : "-";
-      html += '<div class="extras-box mono">' +
-        "候选池 " + esc(String(items.index_total || 0)) +
-        " · tag 命中 " + esc(String(items.tag_hits || 0)) +
-        " · 受影响 CVE " + esc(String(items.cve_total || 0)) +
-        " · CVE 命中模板 " + esc(String(items.cve_hits || 0)) +
-        "<br>本轮选入 " + esc(String(items.selected || 0)) + "/" + esc(String(items.budget || 0)) +
-        " · 来源 " + esc(srcs) + "</div>";
-      return;
-    }
-    // 空数组已在循环开头跳过，这里必为非空列表（对象型在上面分支已 return）。
+      (scalar ? "" : ' <span class="count">' + items.length + "</span>") + "</div>";
     html += '<div class="extras-box mono">';
     items.forEach(function (it) { html += extrasLine(key, it) + "<br>"; });
     html += "</div>";
