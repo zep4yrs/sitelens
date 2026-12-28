@@ -27,13 +27,15 @@
     iconLink.rel = "icon";
     iconLink.href = "data:image/svg+xml," + encodeURIComponent(
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">' +
-      '<circle cx="16" cy="16" r="12" fill="none" stroke="#0f766e" stroke-width="4"/>' +
-      '<circle cx="16" cy="16" r="4" fill="#0f766e"/></svg>');
+      '<rect width="32" height="32" rx="7" fill="#f6f8fb"/>' +
+      '<path d="M4 10 22 4v12L4 22ZM10 15l18-6v12l-18 6Z" fill="#ebf1fc" stroke="#252e40" stroke-width="2"/>' +
+      '<path d="M28 9v12" stroke="#386cf2" stroke-width="3"/></svg>');
     document.head.appendChild(iconLink);
 
     /* ---------------- 设计令牌与公共组件样式（text-well 实测值） ---------------- */
     /* 设计令牌与公共组件样式改为独立文件 web/css/app.css（4.0 样式重构 A）：
        单一来源、可缓存、页面不再各自维护样式；经 /css/ 路由由引擎 embed 服务。 */
+    if (document.querySelector('link[href="/css/app.css"]')) return;
     var cssLink = document.createElement("link");
     cssLink.rel = "stylesheet";
     cssLink.href = "/css/app.css";
@@ -117,6 +119,7 @@
 
   /* ---------------- 偏好应用：主题（light/dark/auto）+ 主题色 + 字号 ---------------- */
   function applyTheme() {
+    document.documentElement.toggleAttribute("data-reduce-motion", PREFS.reduceMotion === true);
     var dark = PREFS.theme === "dark" ||
       (PREFS.theme === "auto" &&
         window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
@@ -130,9 +133,16 @@
     if (PREFS.accent && /^#[0-9a-fA-F]{6}$/.test(PREFS.accent)) {
       rootStyle.setProperty("--primary", PREFS.accent);
       rootStyle.setProperty("--ring", PREFS.accent);
+      var rgb = PREFS.accent.slice(1).match(/../g).map(function (hex) {
+        var c = parseInt(hex, 16) / 255;
+        return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+      });
+      rootStyle.setProperty("--primary-fg",
+        rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722 > 0.179 ? "#000" : "#fff");
     } else {
       rootStyle.removeProperty("--primary");
       rootStyle.removeProperty("--ring");
+      rootStyle.removeProperty("--primary-fg");
     }
   }
   function applyFontScale() {
@@ -245,6 +255,7 @@
       applyTheme();
       applyAccent();
       applyFontScale();
+      document.dispatchEvent(new CustomEvent("sl:appearance"));
       // 语言变更即时应用（设置页通常 reload，这里兜住不重载的调用方）
       if (window.slI18n && patch && Object.prototype.hasOwnProperty.call(patch, "lang")) {
         try { window.slI18n.setLang(PREFS.lang); window.slI18n.apply(document); } catch (e) {}
@@ -256,6 +267,7 @@
       applyTheme();
       applyAccent();
       applyFontScale();
+      document.dispatchEvent(new CustomEvent("sl:appearance"));
       if (window.slI18n) {
         try { window.slI18n.setLang(PREFS.lang); window.slI18n.apply(document); } catch (e) {}
       }
@@ -1081,7 +1093,7 @@
     var p = location.pathname, h = (location.hash || "").slice(1);
     if (p.indexOf("/audit") === 0) return "audit";
     if (p.indexOf("/batch") === 0) return "batch";
-    if (p !== "/app" && p.indexOf("/app") !== 0) return "";
+    if (p !== "/" && p.indexOf("/app") !== 0) return "";
     return ["scan", "netsec", "loginbrute", "audit", "batch"].indexOf(h) >= 0 ? h : "scan";
   }
   function updateSideActive() {
@@ -1124,7 +1136,9 @@
     var themeLabel = t("theme_toggle") || "切换明暗主题";
     return '<div class="top-right">' +
       '<button type="button" class="theme-btn" onclick="toggleTheme()" title="' + themeLabel + '"' +
-      ' aria-label="' + themeLabel + '" data-i18n-aria-label="a11y_theme_btn" aria-pressed="false">◐</button>' +
+      ' aria-label="' + themeLabel + '" data-i18n-aria-label="a11y_theme_btn" aria-pressed="false">' +
+      '<svg class="sl-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/>' +
+      '<path fill="currentColor" stroke="none" d="M12 3.4v17.2a8.6 8.6 0 0 0 0-17.2Z"/></svg></button>' +
       '<span class="ver" id="sl-ver">SiteLens</span></div>';
   }
   function fillVersion() {
@@ -1175,6 +1189,7 @@
     // 无障碍外壳增强（跳过导航/main 地标/抽屉开关/页签 ARIA/进度条/分割条/i18n）
     slInitShellA11y();
     applyTheme(); // 同步明暗按钮 aria-pressed
+    document.dispatchEvent(new CustomEvent("sl:shell-ready"));
   }
   /* 首次执行位于 body 起始：.tw-app / 槽位尚未解析，等 DOM 就绪再定壳形态；
      Turbo 换页时脚本体在换页后重放，readyState 已过 loading，立即执行 */

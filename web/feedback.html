@@ -36,8 +36,12 @@
     background:color-mix(in srgb,var(--danger) 8%,transparent);border-radius:8px;padding:10px 12px;
     white-space:pre-wrap;word-break:break-word}
 </style>
+<meta name="view-transition" content="same-origin">
+<link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/studio.css">
+<script defer src="/js/studio.js"></script>
 </head>
-<body>
+<body data-sl-page="feedback">
 <script src="/js/common.js"></script>
 
 <div class="tw-app">
@@ -50,12 +54,13 @@
     <div class="tw-canvas">
       <main class="page">
 
-  <p class="sub">生成本机诊断包，附在反馈里帮我们定位问题。<b>诊断包只在这台机器上生成</b>——你看到什么就发什么，提交与否完全由你决定。</p>
-
-  <div class="fb-note">
-    <b>关于隐私</b>：SiteLens 无账号体系、无埋点、无遥测、无崩溃上报——开发者不接收你的任何扫描数据、目标信息或使用行为。
-    本页生成的诊断包<b>不含</b> API Token、登录凭证、Cookie 与完整目标地址（路径只保留文件名）；
-    它<b>不会自动上传</b>，只有你点「提交」且配置了自己的收集地址时才会发出去。
+  <header class="sl-section-head">
+    <h1>反馈与诊断</h1>
+    <p class="sub">先在本机生成诊断包，检查内容后再决定要分享哪些信息。</p>
+  </header>
+  <div class="sl-info">
+    <svg class="sl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 1 1 10 0v3"/><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M12 14v3"/></svg>
+    <div><strong>由你决定是否发送</strong><p>诊断包不含 API Token、登录凭证、Cookie 或完整目标地址。复制或提交前可以直接编辑，提交时仅发送到你配置的接收地址。</p></div>
   </div>
 
   <div class="fb-row">
@@ -71,20 +76,20 @@
     若你希望自动提交，可在自己的配置里填一个<b>自建</b>端点（内网亦可）——项目不提供、也不运营任何收集服务。
   </div>
 
-  <div class="fb-sec">数据资产就位情况</div>
-  <p class="sub" style="margin-bottom:10px">某个资产缺失会让对应能力<b>静默降级</b>（不报错、只是没结果）。这一表能直接回答"为什么某某功能没输出"。</p>
-  <table class="fb-table" id="assets"><thead><tr><th>资产</th><th>状态</th><th>路径</th><th>缺失影响</th></tr></thead><tbody></tbody></table>
+  <details class="fb-section" open><summary>数据资产就位情况</summary>
+  <p class="sub" style="margin-bottom:10px">下表列出本机资源的状态和缺失时的影响。</p>
+  <div class="tbl-wrap"><table class="fb-table" id="assets"><thead><tr><th>资产</th><th>状态</th><th>路径</th><th>缺失影响</th></tr></thead><tbody></tbody></table></div></details>
 
-  <div class="fb-sec">当前降级的能力</div>
+  <details class="fb-section" open><summary>当前降级的能力</summary>
   <div class="fb-errs" id="degraded" style="display:none"></div>
   <p class="sub" id="no-degraded" style="display:none">无——全部能力均处于完整状态。</p>
 
-  <div class="fb-sec">最近的失败记录</div>
+  </details><details class="fb-section" open><summary>最近的失败记录</summary>
   <div class="fb-errs" id="errors" style="display:none"></div>
   <p class="sub" id="no-errors" style="display:none">最近的扫描没有失败记录。</p>
 
-  <div class="fb-sec">诊断包内容（可编辑后再提交）</div>
-  <textarea class="fb-ta" id="ta" placeholder="点上方「生成诊断包」后，内容会出现在这里；你可以删掉不想带的内容。"></textarea>
+  </details><label for="ta" class="fb-sec" style="display:block">诊断包内容</label>
+  <textarea class="fb-ta" id="ta" placeholder="生成后在这里检查内容，删除不想分享的信息。"></textarea>
 
   <div class="fb-sec">反馈时请一并说明</div>
   <ul class="sub" style="line-height:2">

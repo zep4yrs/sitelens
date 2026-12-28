@@ -18,8 +18,12 @@
   } catch (e) {}
 })();
 </script>
+<meta name="view-transition" content="same-origin">
+<link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/studio.css">
+<script defer src="/js/studio.js"></script>
 </head>
-<body>
+<body data-sl-page="404">
 <script src="/js/common.js"></script>
 
 <div class="tw-app">
@@ -32,9 +36,9 @@
     <div class="tw-canvas">
       <main class="page">
   <div class="empty">
-    <div class="big mono">404</div>
-    <div>页面不存在，或已被移动 / 归档。</div>
-    <div style="display:flex;gap:12px;margin-top:8px">
+    <div class="sl-missing" aria-label="404">4<span class="sl-mini-stack" aria-hidden="true"></span>4</div>
+    <div>找不到这个页面，它可能已移动或归档。</div>
+    <div class="actions">
       <a class="btn" href="/app">返回工作台</a>
       <a class="btn ghost" href="/history">查看历史</a>
       <a class="btn ghost" href="/settings">前往设置</a>

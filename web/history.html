@@ -30,8 +30,12 @@
   input.diffpick{accent-color:var(--primary)}
   td.host-cell{white-space:nowrap}
 </style>
+<meta name="view-transition" content="same-origin">
+<link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/studio.css">
+<script defer src="/js/studio.js"></script>
 </head>
-<body>
+<body data-sl-page="history">
 <script src="/js/common.js"></script>
 
 <div class="tw-app">
@@ -43,7 +47,7 @@
     </div>
     <div class="tw-canvas">
       <main class="page">
-  <p class="sub">所有结果存于本地 本地文件。支持「哪些站用了某技术」反查、双记录 diff 对比与多格式导出。</p>
+  <p class="sub">记录保存在本机。勾选两条记录即可对比。</p>
 
   <div class="tabs">
     <button class="tab active" data-tab="scans" onclick="switchTab('scans')">扫描历史</button>
@@ -60,15 +64,15 @@
       <span class="chip" data-days="30">近 30 天</span>
     </div>
     <div class="search-row">
-      <input class="tb mono" id="q" placeholder="按技术检索，如：Next.js / Nginx / WordPress …">
+      <input aria-label="检索历史记录" class="tb mono" id="q" placeholder="按技术检索，如：Next.js / Nginx / WordPress …">
       <button class="btn small" onclick="load()">检索</button>
       <button class="btn ghost small" onclick="document.getElementById('q').value='';load()">全部</button>
       <button class="btn ghost small" onclick="doDiff()">对比勾选的两条</button>
     </div>
     <div class="diff-box" id="diff"></div>
 
-    <div class="tbl-wrap">
-      <table class="list">
+    <div class="tbl-wrap sl-record-wrap">
+      <table class="list sl-record-table">
         <thead><tr>
           <th></th><th>时间</th><th>站点</th><th>标题</th><th>技术</th><th>漏洞</th><th>安全头</th><th>操作</th>
         </tr></thead>
@@ -157,7 +161,7 @@ function renderStats(scans) {
 function renderRows(scans) {
   var tb = document.getElementById("rows");
   if (!scans.length) {
-    tb.innerHTML = '<tr><td colspan="8" class="muted">暂无记录</td></tr>';
+    tb.innerHTML = '<tr><td colspan="8" class="muted"><div class="sl-empty-ledger"><svg class="sl-empty-icon" viewBox="0 0 56 56" aria-hidden="true"><path d="M8 14h40v32H8zM5 8h46v7H5zM21 24h14"/><path stroke="var(--brand-edge)" d="M22 31h12m-9 5h6"/></svg><strong>暂无记录</strong></div></td></tr>';
     return;
   }
   tb.innerHTML = scans.map(function (s) {
@@ -174,7 +178,7 @@ function renderRows(scans) {
       '<td class="mono">' + esc(s.tech_count) + "</td>" +
       "<td>" + (s.vuln_count ? '<span class="badge danger">' + esc(s.vuln_count) + "</span>" : "0") + "</td>" +
       '<td><span class="badge ' + gcls + '">' + esc(grade) + "</span></td>" +
-      '<td style="white-space:nowrap">' +
+      '<td class="sl-row-actions">' +
       '<button class="btn ghost small" onclick="openDetail(' + sid + ')">详情</button> ' +
       '<button class="btn ghost small" onclick="regression(' + sid + ', this)">回归</button> ' +
       '<button class="btn ghost small" onclick="exportAs(' + sid + ",'wide')\">宽表</button> " +

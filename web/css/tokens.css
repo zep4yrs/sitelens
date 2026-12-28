@@ -15,14 +15,22 @@
   color-scheme: light;
 
   /* ---- 表面与文字（浅色） ---- */
-  --background: #fafafa;      /* 页面底色 */
-  --foreground: #1a1a1a;      /* 主文字 */
+  --background: #ffffff;      /* 页面底色 */
+  --foreground: #20242b;      /* 主文字 */
+  --rail: #f5f6f8;
+  --rail-inset: #eceff3;
+  --control-edge: #d8dee7;
+  --ink-subtle: #566173;
+  --brand-edge: #3263ed;
+  --ink-solid: #303339;
+  --paper-highlight: #ffffff;
+  --chrome-shadow: 0 1px 2px #17263c0c, 0 3px 9px #17263c07;
   --card: #ffffff;            /* 卡片/浮层表面 */
   --muted: #f8fafc;           /* 次级表面（表头、代码块） */
   --accent: #f1f5f9;          /* hover / 选中底 */
   --secondary: #f1f5f9;       /* 次级按钮底 */
-  --muted-fg: #64748b;        /* 次级文字 / 提示 */
-  --border: #e2e8f0;          /* 分隔线 / 边框 */
+  --muted-fg: #626d7b;        /* 次级文字 / 提示 */
+  --border: #e3e7ed;          /* 分隔线 / 边框 */
   --input: #ffffff;           /* 输入框底 */
   --ring: #3e3f3f;            /* 焦点环 / 选中强调 */
 
@@ -78,15 +86,23 @@
 .dark {
   color-scheme: dark;
 
-  --background: #0d0d0f;
-  --foreground: #ececf1;
-  --card: #141417;
-  --muted: #1c1c20;
-  --accent: #26262b;
-  --secondary: #1c1c20;
-  --muted-fg: #9b9ba4;
-  --border: #26262b;
-  --input: #141417;
+  --background: #14161a;
+  --foreground: #f0f2f6;
+  --card: #17191e;
+  --muted: #1d2026;
+  --accent: #2c3039;
+  --secondary: #22252b;
+  --muted-fg: #acb5c2;
+  --border: #32363e;
+  --input: #24282f;
+  --rail: #1c1f24;
+  --rail-inset: #15171b;
+  --control-edge: #3e4550;
+  --ink-subtle: #c0c8d5;
+  --brand-edge: #84abff;
+  --ink-solid: #edf0f7;
+  --paper-highlight: #2e323b;
+  --chrome-shadow: 0 1px 2px #0002, 0 3px 8px #0001;
   --ring: #9b9ba4;
 
   --primary: #e0e0e3;

@@ -2,18 +2,47 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>SiteLens</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>SiteLens · 暂未连接</title>
 <style>
-  body{font-family:"Segoe UI","Microsoft YaHei",sans-serif;background:#0f172a;color:#f8fafc;
-       display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center}
-  code{background:#1e293b;padding:2px 8px;border-radius:6px}
+  :root{--bg:#fff;--fg:#24272d;--sub:#575f6c;--line:#cbd3df;--sheet:#f5f8fd;--edge:#3a63ff}
+  @media(prefers-color-scheme:dark){
+    :root{--bg:#181b21;--fg:#f3f5fa;--sub:#aeb9cb;--line:#66748b;--sheet:#262b34;--edge:#91acff}
+  }
+  *{box-sizing:border-box}
+  body{display:grid;place-items:center;min-height:100vh;margin:0;background:var(--bg);color:var(--fg);
+    font-family:"Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;text-align:center}
+  main{width:min(90vw,420px);padding:36px 12px;animation:enter .35s cubic-bezier(.2,.78,.24,1) both}
+  .stack{display:block;margin:0 auto 22px;width:116px;stroke:var(--line);fill:var(--sheet);stroke-width:1.4;
+    stroke-linecap:round;stroke-linejoin:round}
+  .stack g{animation:separate .56s cubic-bezier(.25,.7,.15,1) both}
+  .stack .front{fill:var(--bg)}
+  .stack .ink{fill:none;stroke:var(--sub)}
+  .stack .edge{stroke:var(--edge);stroke-width:2.7}
+  h1{font-size:23px;font-weight:600;letter-spacing:-.4px;margin:0 0 11px}
+  p{margin:0 auto;color:var(--sub);font-size:14px;line-height:1.86;text-wrap:balance}
+  footer{font-size:15px;font-weight:650;color:var(--sub);letter-spacing:-.45px;margin-top:34px}
+  @keyframes enter{from{opacity:0;transform:translateY(5px)}}
+  @keyframes separate{from{transform:translate(-13px,-8px)}}
+  @media(prefers-reduced-motion:reduce){main,.stack g{animation:none}}
 </style>
 </head>
 <body>
-<div>
-  <h2>引擎未连接</h2>
-  <p>本页面仅作兜底，正常情况下窗口会直接加载引擎服务。</p>
-  <p>请确认 <code>sitelens.exe serve</code> 可用，然后重启应用。</p>
-</div>
+  <main>
+    <svg class="stack" viewBox="0 0 136 108" aria-hidden="true">
+      <path d="M8 32Q8 26 14 24L83 5Q90 3 90 10V59L8 82Z"/>
+      <path d="M27 43Q27 36 33 34L102 15Q109 13 109 20V69L27 93Z"/>
+      <g>
+        <path class="front" d="M44 52Q44 46 50 44L119 25Q126 23 126 30V74Q126 80 120 82L51 101Q44 103 44 96Z"/>
+        <path d="M44 60L126 37M51 52h.5m5-1.5h.5m5-1.5h.5"/>
+        <path class="ink" d="M58 70l17-5m20-5 13-4M58 80l13-4m24-6 8-2"/>
+        <path class="edge" d="M88 56l-7 13 8-2-7 14"/>
+      </g>
+    </svg>
+    <h1>暂时无法连接本机服务</h1>
+    <p>请退出 SiteLens 后重新打开。如果仍然无法连接，请检查安装文件是否完整。</p>
+    <footer>SiteLens</footer>
+  </main>
 </body>
 </html>

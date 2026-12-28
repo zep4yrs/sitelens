@@ -45,20 +45,24 @@
   .a11y-note { font-size: 12.5px; color: var(--muted-fg); line-height: 1.9; }
   .a11y-note code { font-family: var(--font-mono); font-size: 12px; }
 </style>
+<meta name="view-transition" content="same-origin">
+<link rel="stylesheet" href="/css/studio.css">
+<script defer src="/js/studio.js"></script>
 </head>
-<body>
+<body data-sl-page="design">
 <script src="/js/common.js"></script>
 
 <main class="page design">
   <div class="design-head">
-    <h1>设计系统 / 组件预览</h1>
-    <span class="hint" style="margin:0">FE-10 · 静态自包含页（引用 /css/tokens.css + /css/app.css + /js/common.js）</span>
+    <h1>SiteLens 设计系统</h1>
+    <span class="hint" style="margin:0">外观与组件</span>
     <span class="right">
       <button type="button" class="btn ghost small" onclick="slDemoToggleTheme()">切换明暗</button>
       <a class="btn ghost small" href="/app">返回工作台</a>
     </span>
   </div>
-  <p class="sub">本页是 <code class="mono">web/css/app.css</code> 的活契约：
+  <div class="sl-catalog"><span class="sl-mini-stack" aria-hidden="true"></span><span class="sl-wordmark">SiteLens</span></div>
+  <p class="sub" style="margin-top:18px">此页展示基础组件和客户端专属样式。
     所有组件只消费 design tokens（<code class="mono">--ok / --danger / --radius-md / --space-4 / --shadow-3 / --t-med</code>…），
     新组件请先在这里加样例、再在业务页使用。深色主题为 <code class="mono">html.dark</code>（common.js 切换，auto 跟随系统）。</p>
 

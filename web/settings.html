@@ -80,8 +80,12 @@
   .faq li{font-size:13px;line-height:1.9;margin-bottom:6px}
   .doc-wrap table.oss{margin:12px 0}
 </style>
+<meta name="view-transition" content="same-origin">
+<link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/studio.css">
+<script defer src="/js/studio.js"></script>
 </head>
-<body>
+<body data-sl-page="settings">
 <script src="/js/common.js"></script>
 <!-- D-06：桌面壳桥（浏览器形态 available=false，整组桌面 UI 自动隐藏） -->
 <script src="/js/bridge.js"></script>
@@ -89,6 +93,10 @@
 <div class="tw-app">
   <aside class="tw-left">
     <div class="tw-modes tabs" id="tw-modeslot"></div>
+    <label class="sl-search-settings" for="set-search">
+      <svg class="sl-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
+      <input type="search" id="set-search" placeholder="搜索设置项" aria-label="搜索设置项" autocomplete="off">
+    </label>
     <nav class="settings-nav" id="settings-nav" aria-label="设置分组"></nav>
   </aside>
   <div class="tw-right">
@@ -98,26 +106,29 @@
     </div>
     <div class="tw-canvas">
       <main class="page">
-  <p class="sub">外观与语言即时生效；引擎配置保存后对下一次扫描生效，监听地址需重启。</p>
-
-  <div class="tabs" id="tabs"></div>
-
-  <!-- 25B-B7：设置项搜索（按关键字过滤分组；清空恢复全部） -->
-  <input class="tb" id="set-search" placeholder="搜索设置项，如：主题、端口、验证码、exploit…" autocomplete="off" style="max-width:420px;margin:0 0 14px">
+  <div id="tabs" class="tabs" role="tablist" aria-label="设置分组"></div>
+  <header class="sl-section-head">
+    <h1 id="sl-section-name">外观与个性化</h1>
+    <p id="sl-section-hint" class="sub" aria-live="polite">更改后立即生效</p>
+  </header>
+  <div class="sl-no-settings" id="sl-no-settings" hidden>
+    <span class="sl-mini-stack" aria-hidden="true"></span>
+    <strong>没有匹配的设置</strong><button type="button" class="btn ghost small" id="sl-clear-search">清除搜索</button>
+  </div>
 
   <!-- ================ 外观与个性化（首屏默认可见：即使 JS 异常也不白屏） ================ -->
   <div class="tabpanel active" data-tab="look">
     <div class="sec">
       <div class="sec-title">主题模式</div>
       <div class="seg" id="segTheme">
-        <button data-v="light">浅色</button>
-        <button data-v="dark">深色</button>
-        <button data-v="auto">跟随系统</button>
+        <button type="button" data-v="light"><span class="sl-thumb" aria-hidden="true"><i></i><i></i><i></i></span><span>浅色</span></button>
+        <button type="button" data-v="dark"><span class="sl-thumb" aria-hidden="true"><i></i><i></i><i></i></span><span>深色</span></button>
+        <button type="button" data-v="auto"><span class="sl-thumb" aria-hidden="true"><i></i><i></i><i></i></span><span>跟随系统</span></button>
       </div>
     </div>
 
     <div class="sec">
-      <div class="sec-title">主题色（皮肤）</div>
+      <div class="sec-title">主题色</div>
       <div class="swatches" id="swatches"></div>
     </div>
 
@@ -132,21 +143,29 @@
     </div>
 
     <div class="sec">
-      <div class="sec-title">语言 / Language</div>
+      <div class="sec-title">语言</div>
       <div class="seg" id="segLang">
         <button data-v="zh-CN">简体中文</button>
         <button data-v="en-US">English</button>
       </div>
     </div>
 
-    <div class="sec">
-      <div class="sec-title">皮肤配置导入 / 导出</div>
-      <textarea class="skin-box" id="skinBox" placeholder='{"theme":"dark","accent":"#0f766e","fontScale":"md","lang":"zh-CN"}'></textarea>
-      <div class="actions" style="margin-top:10px">
-        <button class="btn ghost small" id="skinExport">导出当前配置</button>
-        <button class="btn ghost small" id="skinImport">导入</button>
+    <div class="sec sl-motion-row">
+      <div><label class="sec-title" for="sl-reduce">减少动态效果</label><p class="hint">关闭视差、自动演示和页面转场。始终尊重系统的减少动态效果设置。</p></div>
+      <input type="checkbox" role="switch" class="sl-toggle" id="sl-reduce">
+    </div>
+    <div class="sec sl-skin-row">
+      <div class="sec-title">外观配置</div>
+      <div class="actions">
+        <button type="button" class="btn ghost small" id="skinShow" aria-expanded="false" aria-controls="skinEditor">导入</button>
+        <button class="btn ghost small" id="skinExport">导出</button>
         <button class="btn ghost small" id="skinReset">恢复默认外观</button>
-        <span id="skinMsg" style="font-size:13px"></span>
+        <span id="skinMsg" role="status"></span>
+      </div>
+      <div id="skinEditor" hidden>
+        <label class="hint" for="skinBox">复制当前配置，或粘贴要导入的配置。</label>
+        <textarea class="skin-box" id="skinBox" spellcheck="false"></textarea>
+        <div class="actions"><button class="btn small" id="skinImport">应用配置</button><button type="button" class="btn ghost small" id="skinClose">收起</button></div>
       </div>
     </div>
   </div>
@@ -316,8 +335,8 @@
 
   <!-- ================ 关于与更新 ================ -->
   <div class="tabpanel" data-tab="about">
-    <div class="sec">
-      <div class="sec-title">版本</div>
+    <div class="sec sl-version">
+      <span class="sl-mini-stack" aria-hidden="true"></span>
       <div class="row">
         <span class="ver-big" id="verBig">SiteLens</span>
         <span class="badge info" id="verKind"></span>
@@ -670,12 +689,83 @@
   ];
   var tabsEl = $("tabs");
   var settingsNav = $("settings-nav");
+  var search = $("set-search");
+  var pageRoot = settingsNav.closest(".tw-app");
+  var pageCanvas = pageRoot.querySelector(".tw-canvas");
+  var sectionName = $("sl-section-name"), sectionHint = $("sl-section-hint");
+  var hints = {
+    look: "更改后立即生效",
+    data: "管理保存在本机的历史记录和数据。",
+    engine: "保存后在下一次扫描时生效。修改监听地址后需要重启。",
+    desktop: "管理这台电脑上的启动和窗口偏好。",
+    about: "查看当前版本、更新与运行信息。",
+    legal: "查看用户协议、隐私政策和开源软件声明。"
+  };
+  var managed = new AbortController();
+  var cleanups = [];
+  var bridgeBound = false;
+  function clearSettingsResources() {
+    managed.abort();
+    cleanups.splice(0).forEach(function (cancel) { cancel(); });
+    if (window.slEnsureDesktopTab === ensureDesktopTab) delete window.slEnsureDesktopTab;
+  }
+  if (window.slOnCleanup) window.slOnCleanup(clearSettingsResources);
+  function titleFor(key) {
+    var item = TABS.find(function (t) { return key === t[0]; }) || TABS[0];
+    sectionName.textContent = item[1];
+    sectionHint.textContent = hints[item[0]];
+  }
+
+  var noMatch = $("sl-no-settings");
+  var activeSettingsTab = "look";
+
+  function filterSettings() {
+    var query = search.value.trim().toLowerCase();
+    if (!query) {
+      activateTab(activeSettingsTab, false);
+      return;
+    }
+    pageCanvas.scrollTop = 0;
+    var count = 0;
+    pageRoot.querySelectorAll(".tabpanel").forEach(function (panel) {
+      var hits = 0;
+      panel.querySelectorAll(".sec").forEach(function (group) {
+        var match = !panel.hidden && group.textContent.toLowerCase().includes(query);
+        group.style.display = match ? "" : "none";
+        if (match) hits++;
+      });
+      panel.classList.toggle("active", hits > 0);
+      count += hits;
+    });
+    pageRoot.querySelectorAll("#tabs .tab, #settings-nav .sn-item").forEach(function (item) {
+      item.classList.remove("active");
+      item.removeAttribute("aria-current");
+      if (item.getAttribute("role") === "tab") item.setAttribute("aria-selected", "false");
+    });
+    noMatch.hidden = count > 0;
+    sectionName.textContent = "搜索结果";
+    sectionHint.textContent = "共 " + count + " 个相关分组";
+  }
+  search.addEventListener("input", filterSettings);
+  $("sl-clear-search").addEventListener("click", function () {
+    activateTab(activeSettingsTab, false);
+    search.focus();
+  });
 
   /* 统一激活入口：页签行 + 左侧分组导航同步高亮（nav 由 TABS 自动生成） */
   function activateTab(key, writeHash) {
+    activeSettingsTab = key;
+    search.value = "";
+    noMatch.hidden = true;
+    pageRoot.querySelectorAll(".tabpanel .sec").forEach(function (group) {
+      group.style.removeProperty("display");
+    });
+    titleFor(key);
+    pageCanvas.scrollTop = 0;
     tabsEl.querySelectorAll(".tab").forEach(function (x) {
       var on = x.getAttribute("data-key") === key;
       x.classList.toggle("active", on);
+      x.setAttribute("aria-selected", String(on));
       if (on) x.setAttribute("aria-current", "true");
       else x.removeAttribute("aria-current");
     });
@@ -690,7 +780,7 @@
         else x.removeAttribute("aria-current");
       });
     }
-    if (writeHash !== false) location.hash = key;
+    if (writeHash !== false && location.hash !== "#" + key) location.hash = key;
   }
 
   function renderTabs() {
@@ -711,13 +801,23 @@
         s.className = "sn-item";
         s.textContent = t[1];
         s.setAttribute("data-key", t[0]);
-        s.addEventListener("click", function () { activateTab(t[0]); });
+        s.addEventListener("click", function () {
+          activateTab(t[0]);
+          var toggle = pageRoot.querySelector(".sl-side-toggle");
+          if (toggle && toggle.getAttribute("aria-expanded") === "true" && toggle.offsetWidth) {
+            toggle.click();
+            toggle.focus();
+          }
+        });
         settingsNav.appendChild(s);
       }
     });
+    var oldQuery = search.value;
     var h = (location.hash || "").replace("#", "");
     var hit = TABS.some(function (t) { return t[0] === h; });
     activateTab(hit ? h : TABS[0][0], false);
+    if (oldQuery) { search.value = oldQuery; filterSettings(); }
+    document.dispatchEvent(new CustomEvent("sl:sections"));
   }
 
   // 桌面端专属页签：仅在**壳桥可用**时出现（bridge.js 在浏览器形态也定义
@@ -725,7 +825,8 @@
   // 注意：Turbo 导航下外部脚本（bridge.js）是异步插入执行的，本脚本可能先跑完，
   // 所以不能只判定一次——桥一就绪就补页签，后续 turbo:load 也会重试。
   function ensureDesktopTab() {
-    if (!(window.sitelens && window.sitelens.available)) return;
+    if (!pageRoot.isConnected || !(window.sitelens && window.sitelens.available)) return;
+    bindDesktop(window.sitelens);
     if (TABS.some(function (t) { return t[0] === "desktop"; })) return;
     var i = -1;
     for (var k = 0; k < TABS.length; k++) {
@@ -740,15 +841,23 @@
   window.slEnsureDesktopTab = ensureDesktopTab;
 
   renderTabs();
-  [0, 80, 300, 800, 1500].forEach(function (ms) { setTimeout(ensureDesktopTab, ms); });
-  document.addEventListener("turbo:load", ensureDesktopTab);
-  window.addEventListener("load", ensureDesktopTab);
+  [0, 80, 300, 800, 1500].forEach(function (ms) {
+    var timer = setTimeout(ensureDesktopTab, ms);
+    cleanups.push(function () { clearTimeout(timer); });
+  });
+  document.addEventListener("turbo:load", ensureDesktopTab, { signal: managed.signal });
+  window.addEventListener("load", ensureDesktopTab, { signal: managed.signal });
+  window.addEventListener("hashchange", function () {
+    var key = location.hash.slice(1) || "look";
+    if (activeSettingsTab !== key && TABS.some(function (tab) { return tab[0] === key; })) activateTab(key, false);
+  }, { signal: managed.signal });
 
   /* ---- 分段选择器 ---- */
   function seg(el, get, set) {
     function paint() {
       el.querySelectorAll("button").forEach(function (b) {
         b.classList.toggle("on", b.getAttribute("data-v") === get());
+        b.setAttribute("aria-pressed", String(b.classList.contains("on")));
       });
     }
     el.querySelectorAll("button").forEach(function (b) {
@@ -778,15 +887,22 @@
     var cur = window.slPrefs.get().accent;
     swEl.innerHTML = "";
     PRESETS.forEach(function (p) {
-      var d = document.createElement("div");
+      var d = document.createElement("button");
+      d.type = "button";
+      d.setAttribute("aria-label", p[0]);
+      d.setAttribute("aria-pressed", String(cur === p[1]));
       d.className = "sw" + (cur === p[1] ? " on" : "");
       if (p[1]) d.style.background = p[1];
       else {
-        d.style.background = "var(--primary)";
+        d.style.background = "var(--ink-solid)";
         d.title = "默认（跟随明暗主题）";
       }
       d.title = d.title || p[0];
-      d.addEventListener("click", function () { window.slPrefs.set({ accent: p[1] }); paintSwatches(); });
+      d.addEventListener("click", function () {
+        window.slPrefs.set({ accent: p[1] });
+        paintSwatches();
+        swEl.querySelector(".sw.on").focus({preventScroll:true});
+      });
       swEl.appendChild(d);
     });
     var custom = document.createElement("label");
@@ -795,10 +911,20 @@
     custom.textContent = "+";
     var inp = document.createElement("input");
     inp.type = "color";
+    inp.setAttribute("aria-label", "自定义主题色");
+    if (cur && !PRESETS.some(function (p) { return p[1] === cur; })) {
+      custom.style.background = cur;
+      custom.classList.add("on");
+    }
     inp.value = /^#[0-9a-fA-F]{6}$/.test(cur) ? cur : "#0f766e";
     inp.addEventListener("input", function () {
       window.slPrefs.set({ accent: inp.value });
       custom.style.background = inp.value;
+      swEl.querySelectorAll("button.sw").forEach(function (button) {
+        button.classList.remove("on");
+        button.setAttribute("aria-pressed","false");
+      });
+      custom.classList.add("on");
     });
     custom.appendChild(inp);
     swEl.appendChild(custom);
@@ -806,24 +932,46 @@
   paintSwatches();
 
   /* ---- 皮肤导入导出 ---- */
+  var reduce = $("sl-reduce");
+  reduce.checked = !!window.slPrefs.get().reduceMotion;
+  reduce.addEventListener("change", function () {
+    window.slPrefs.set({reduceMotion: this.checked});
+  });
+  document.addEventListener("sl:appearance", function () {
+    if (!pageRoot.isConnected) return;
+    reduce.checked = !!window.slPrefs.get().reduceMotion;
+    segPaintAll();
+  }, {signal:managed.signal});
+  function skinEditor(show) {
+    $("skinEditor").hidden = !show;
+    $("skinShow").setAttribute("aria-expanded",String(show));
+    if (show) { $("skinBox").focus(); $("skinBox").select(); }
+    else $("skinShow").focus({preventScroll:true});
+  }
+  $("skinShow").addEventListener("click", function () { skinEditor($("skinEditor").hidden); });
+  $("skinClose").addEventListener("click", function () { skinEditor(false); });
   $("skinExport").addEventListener("click", function () {
     var p = window.slPrefs.get();
     $("skinBox").value = JSON.stringify(
-      { theme: p.theme, accent: p.accent, fontScale: p.fontScale, lang: p.lang }, null, 2);
+      { theme: p.theme, accent: p.accent, fontScale: p.fontScale, lang: p.lang, reduceMotion: !!p.reduceMotion }, null, 2);
+    skinEditor(true);
     toast("已导出到文本框，复制即可分享", "ok");
   });
   $("skinImport").addEventListener("click", function () {
     try {
-      var j = JSON.parse($("skinBox").value || "{}");
+      var j = JSON.parse($("skinBox").value);
       var patch = {};
       if (["light", "dark", "auto"].indexOf(j.theme) >= 0) patch.theme = j.theme;
       if (j.accent === "" || /^#[0-9a-fA-F]{6}$/.test(j.accent)) patch.accent = j.accent;
       if (["sm", "md", "lg", "xl"].indexOf(j.fontScale) >= 0) patch.fontScale = j.fontScale;
       if (["zh-CN", "en-US"].indexOf(j.lang) >= 0) patch.lang = j.lang;
+      if (typeof j.reduceMotion === "boolean") patch.reduceMotion = j.reduceMotion;
+      if (!Object.keys(patch).length) throw new Error("empty");
       window.slPrefs.set(patch);
       paintSwatches();
       segPaintAll();
-      toast("皮肤已应用", "ok");
+      toast("外观已应用", "ok");
+      skinEditor(false);
     } catch (e) { toast("导入失败：不是合法的皮肤配置", "err"); }
   });
   $("skinReset").addEventListener("click", function () {
@@ -839,6 +987,7 @@
       var cur = window.slPrefs.get()[key];
       el.querySelectorAll("button").forEach(function (b) {
         b.classList.toggle("on", b.getAttribute("data-v") === cur);
+        b.setAttribute("aria-pressed", String(b.classList.contains("on")));
       });
     });
   }
@@ -1086,7 +1235,7 @@
     document.head.appendChild(s);
   }
   slEnsureShellMode();
-  document.addEventListener("turbo:load", slEnsureShellMode);
+  document.addEventListener("turbo:load", slEnsureShellMode, {signal:managed.signal});
   window.api.get("/api/version").then(function (v) {
     if (v && v.version) $("verBig").textContent = "SiteLens v" + v.version;
   }).catch(function (e) { window.slReportError(e, { quiet: true }); });
@@ -1134,15 +1283,9 @@
     });
   });
   $("restartUpd").addEventListener("click", function () {
-    if (bridge) bridge.installUpdate();
+    var bridge = window.sitelens;
+    if (bridge && bridge.available) bridge.installUpdate();
   });
-  if (bridge) {
-    // 下载完成：显示重启按钮（与主进程弹窗殊途同归）
-    bridge.onDownloaded(function (ver) {
-      $("updMsg").textContent = "新版本 v" + ver + " 已下载完成，点「重启完成更新」即升级。";
-      $("restartUpd").style.display = "";
-    });
-  }
   $("openRel").addEventListener("click", function () {
     window.open(RELEASES, "_blank", "noopener");
   });
@@ -1166,9 +1309,19 @@
   })();
 
   /* ---- 桌面端页签（壳内才有） ---- */
-  if (isDesktopShell) {
+  function bindDesktop(bridge) {
+    if (bridgeBound || !bridge || !bridge.available || !pageRoot.isConnected) return;
+    bridgeBound = true;
+    if (typeof bridge.onDownloaded === "function") {
+      var off = bridge.onDownloaded(function (ver) {
+        if (!pageRoot.isConnected) return;
+        $("updMsg").textContent = "新版本 v" + ver + " 已下载完成。";
+        $("restartUpd").style.display = "";
+      });
+      if (typeof off === "function") cleanups.push(off);
+    }
     bridge.desktopGetInfo().then(function (info) {
-      if (!info) return;
+      if (!info || !pageRoot.isConnected) return;
       $("dkVersion").textContent = "v" + info.version;
       var ev = $("dkEngineVersion");
       if (ev) ev.textContent = info.engineVersion ? "v" + info.engineVersion : "-";
@@ -1199,34 +1352,6 @@
     $("dkOpenData").addEventListener("click", function () {
       bridge.desktopOpenDataDir();
     });
-  }
-})();
-</script>
-<script>
-/* 25B-B7：设置项搜索——按关键字过滤分组，命中跨页签全部展开显示 */
-(function () {
-  var box = document.getElementById("set-search");
-  if (!box) return;
-  box.addEventListener("input", function () {
-    var q = this.value.trim().toLowerCase();
-    var searching = q.length > 0;
-    document.querySelectorAll(".tabpanel").forEach(function (p) {
-      var secHit = false;
-      p.querySelectorAll(".sec").forEach(function (sec) {
-        var hit = !searching || sec.textContent.toLowerCase().indexOf(q) >= 0;
-        sec.style.display = hit ? "" : "none";
-        if (hit && searching) secHit = true;
-      });
-      /* 搜索结束回到当前分组（而非固定 look），并同步左栏导航高亮 */
-      p.classList.toggle("active", searching ? secHit : p.getAttribute("data-tab") === currentTabKey());
-    });
-    var nav = document.getElementById("settings-nav");
-    if (nav) nav.querySelectorAll(".sn-item").forEach(function (x) {
-      x.classList.toggle("active", !searching && x.getAttribute("data-key") === currentTabKey());
-    });
-  });
-  function currentTabKey() {
-    return (location.hash || "").replace("#", "") || "look";
   }
 })();
 </script>
