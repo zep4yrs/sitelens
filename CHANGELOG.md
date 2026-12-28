@@ -2,6 +2,45 @@
 
 ## v5.3.4 发布后主分支维护（2026-12-28，尚未进入已发布安装包）
 
+### 登录爆破：命中后带会话复扫（登录后可访问页面不再漏）
+
+此前弱口令命中只产一条「登录表单弱口令」——命中就结束了：登录之后的页面（后台/账户页/接口）匿名态第一次扫描根本看不到，「低权 → 高权可达性」也只有图里的 `priv_change` 标注、没有实测。
+
+- 命中弱口令后用命中凭据的会话 Cookie 建带认证态客户端，从入口重新浅爬（页数上限 12，追加面不占主预算）。
+- **可达性实测**：逐页做「匿名 vs 登录后」差分——匿名 401/403 或 3xx 跳登录页、带会话 200 → 产一条 `weak-login-privilege`（`src: postlogin`，附匿名状态码与登录后状态码）；仍被拒的记进 `extras["post_login"].still_denied`。
+- 登录后新面（链接/表单）跑参数级 DAST，复用主流程同一套判定与 `cfg.DAST` 预算口径，发现标 `src: postlogin-dast`。
+- `extras["post_login"]` 汇总页数/链接/表单/新增可达/DAST 命中数；无 Set-Cookie、爬不到页面等一律落 `note`（不静默）。
+
+### 登录页不该拖垮整次扫描
+
+- **入口 401/403 不再终止扫描**：此前首页 401/403 直接 `res.Error = "目标返回 HTTP 401"` 零产出——而登录页/需认证整站是最常见的入口形态。现在记 `extras["auth_gate"]` + 事件流后继续扫（被动检查/DAST/目录探测照常跑）；非认证类 4xx（404）仍按原行为终止。
+- 入口 401 进 Basic 弱口令目标（此前只在目录探测命中里找 401，Basic 认证站点整站爆破不到）。
+- **弱口令审计段整段 panic 隔离**：`defer recover` 收敛成 `extras["weak_audit"].error` + 事件流，后续阶段照常跑；登录后复扫同样带隔离（`extras["post_login"].note`）。
+
+### 登录响应语义判定（命中判定加厚）
+
+`isSuccess` 只是「不在登录页 + 偏离失败基线」的启发式，JSON 模式更是只认 200 + 偏离：失败响应多吐一行就能误报，成功响应尺寸几乎不变就漏报。
+
+- 新增 `internal/loginbrute/semantic.go`：JSON 语义字段（`success`/`ok`、`error`、`code`/`status`、`token`/`access_token`，大小写不敏感，含数字/布尔/字符串形态）判定，**语义明确失败即否决命中**（压误报），语义明确成功即采信（压漏报）。
+- **Set-Cookie 变动**：命中响应新增了失败基线里没有的 Cookie 名（会话建立最直接的信号）同样采信。
+- 都没有信号时回退既有 `isSuccess` 启发式（既有行为不变）；判定依据追加进命中证据（`Evidence` 末尾「判定依据：…」）。
+- 表单/多步/JSON 三条通道统一走 `judgeLoginSuccess`（多步的单步收尾仍只认 3xx）。
+
+### 白盒纵深：AST 默认开 + 四语言行级污点
+
+- `audit.ast_enabled` 默认改为 **true**（非 CGO 构建 `astx.Available()=false` 自动静默回退行级，零行为差异）；CLI `-ast=false` 可显式关。
+- 行级污点（TAINT-lite）从 py/php 扩到 **js/ts/jsx/tsx、java、go**：`JS-TAINT-*`、`TS-TAINT-*`、`JAVA-TAINT-*`、`GO-TAINT-*`（sink 覆盖代码执行/命令/ SQL/XSS/路径/反序列化）。含污点传播、重赋常量清污点、净化函数豁免（`parseInt`/`encodeURIComponent`/`Integer.parseInt`/`strconv.Atoi` 等），括号未配平不替换。
+
+### 黑盒纵深：PHP 语义类再加深
+
+- 新增 `php-allowurl`（`data://` 包装器回显确认 `allow_url_include=On`；标记串以 base64 形式进探针，避免明文回显误判）、`php-pearcmd`（`pearcmd.php` 包含链可达，只读特征确认、不写文件不执行）、`php-tpl`（Smarty `{php}`/`{math}`、Twig `_self.env`、Blade `@php` 块）。
+- 三个类都进深度面序列类表（预算口径与进度条同源），判定一律「先求差、后确认」，探针不含命令/读写/外带语义。
+
+### 白盒纵深：随包 OSV 库（SCA 不再恒 unknown）
+
+- 新增 `internal/audit/osvdb/osv_db.json`（`go:embed` 内嵌进二进制，约 1.2MB / 7121 条记录，覆盖 npm / PyPI / Go / Packagist 高频包），SCA 在环境变量与仓库约定路径都取不到库时回退到内嵌库，`osv_source` 标 `embedded:internal/audit/osvdb/osv_db.json`。
+- 生成脚本 `tools/build_osv_db.py`（api.osv.dev 公开 API；只收 SEMVER/ECOSYSTEM 区间，GIT hash 区间整条丢弃）。库外的包仍是 `unknown`（不臆造）。
+
 ### 登录爆破：直接识别登录请求（不再只认 `<form>`）
 
 「登录爆破经常识别不到登录框」的根因是三条：

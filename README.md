@@ -182,8 +182,8 @@ go build -o sitelens.exe ./cmd/sitelens
 - **403 绕过探测**：路径变异 × 信任头 × 改写头 × HEAD/OPTIONS 变体表，命中即报"访问控制可被绕过"
 - **漏洞情报关联**：11024 条情报 + CVSS v3.1 评分 + OSV 在线同步 + KEV 在野利用，三级判定（确认 / 可能 / 不受影响）
 - **目录 / 子域 / 接管**：软 404 基线 + 回显剔除；**端点扩展**（爬取到的同域链接并入候选集，词表猜不到的自定义端点也能核到，命中带来源回链）+ **目录列表识别**（IIS/Apache/Nginx 索引页标记，可直读目录/备份/配置的独立发现）；子域 DNS 枚举 + 接管指纹
-- **登录爆破审计**：字典爆破 + 验证码识别 sidecar；登录页认不到 `<form>`（SPA 受控组件 / JS 接管提交）时走**登录请求自动识别**（脚本字面量 + 游离密码框推断端点 → 一次错误凭据探测确认处理器语义 → 表单或 JSON 模式继续爆破，识别过程逐候选写进事件流）
-- **白盒源码审计**：TAINT 污点分析引擎（Python / **PHP** 行级 + AST 通道）+ **净化器表**（按通道：XSS / SQL / 命令 / 路径 / SSRF，净化过的参数不再报也不传播污点）+ 规则库（PHP 13 条，全语言规则合计 63 条），`sitelens audit <dir>`；SCA 解析 go.mod / package-lock.json / requirements*.txt / **composer.lock**
+- **登录爆破审计**：字典爆破 + 验证码识别 sidecar；登录页认不到 `<form>`（SPA 受控组件 / JS 接管提交）时走**登录请求自动识别**（脚本字面量 + 游离密码框推断端点 → 一次错误凭据探测确认处理器语义 → 表单或 JSON 模式继续爆破，识别过程逐候选写进事件流）；命中判定走**响应语义**（JSON 字段 / 新增会话 Cookie，语义明确失败即否决）；命中弱口令后**带会话复扫登录后可访问页面**（可达性实测 + 登录后新面 DAST）。入口 401/403 不终止扫描（Basic 弱口令审计照跑），弱口令审计段整段 panic 隔离
+- **白盒源码审计**：TAINT 污点分析引擎（Python / **PHP** / JS-TS / Java / Go 行级 + AST 通道，AST 默认开、非 CGO 自动回退行级）+ **净化器表**（按通道：XSS / SQL / 命令 / 路径 / SSRF，净化过的参数不再报也不传播污点）+ 规则库（PHP 13 条，全语言规则合计 63 条），`sitelens audit <dir>`；SCA 解析 go.mod / package-lock.json / requirements*.txt / **composer.lock**，漏洞查询用**随包内嵌 OSV 库**（npm / PyPI / Go / Packagist 高频包）
 - **审计豁免（AU-04）**：`.sitelens.yml` 的 `audit.waivers`（规则精确/前缀通配 + 文件 glob + 理由 + 可选条数上限）或源码注释 `sitelens:ignore` / `sitelens:ignore-next-line`；命中即移出 findings，但报告里有 `waived` 段留痕（条数 + 规则/文件/行号/理由），不静默吞告警
 - **批量与历史**：批量扫描、历史记录、双扫描 diff、漏洞检索、JSON/CSV/宽表/HTML/MD/SARIF/**HAR** 多格式导出（HAR 可导入浏览器 DevTools 复核扫描器实际发出的请求）
 
