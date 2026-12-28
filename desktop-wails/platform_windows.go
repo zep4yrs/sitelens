@@ -95,7 +95,7 @@ func confirmInstallDialog(latest, current string) bool {
 	return int(ret) == idYes
 }
 
-// launchInstaller 拉起 NSIS 安装器（/S 静默覆盖安装）。
+// launchInstaller 拉起 SiteLens 自写桌面安装器（/S 静默就地更新）。
 //
 // 为什么不能直接 exec.Command(installer, "/S")：安装器清单是
 // RequestExecutionLevel=admin（机器级安装到 Program Files），非提权壳进程直接

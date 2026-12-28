@@ -29,6 +29,12 @@ func TestWritablePathsAreUnderUserData(t *testing.T) {
 			t.Errorf("%s=%q 不得落在安装目录（只读）", name, p)
 		}
 	}
+	if want := filepath.Join(m.DataDir, "intel_overrides.json"); m.OverridesPath != want {
+		t.Errorf("OverridesPath=%q，必须与 store.data_dir 一样位于 state 内：%q", m.OverridesPath, want)
+	}
+	if want := filepath.Join(userData, "data", "intel_overrides.json"); m.LegacyOverridesPath != want {
+		t.Errorf("LegacyOverridesPath=%q，期望旧版本默认落点 %q", m.LegacyOverridesPath, want)
+	}
 }
 
 // 只读资产仍指安装目录（随包整体替换，不进用户区）。

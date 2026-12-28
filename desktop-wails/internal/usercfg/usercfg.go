@@ -24,8 +24,10 @@ type Managed struct {
 	// 可写数据（用户数据区）
 	DataDir       string
 	OverridesPath string
-	PoolsDir      string
-	PluginsDir    string
+	// LegacyOverridesPath 是 5.3.3 及更早版本的默认落点；升级时只复制到新位置，保留原文件。
+	LegacyOverridesPath string
+	PoolsDir            string
+	PluginsDir          string
 
 	// 只读资产（安装目录，随包更新整体替换）
 	SeedDir          string // <install>/engine/data
@@ -81,11 +83,13 @@ func APITokenOf(cfg map[string]any) string {
 func Resolve(userData, engineDir string) Managed {
 	seedDir := filepath.Join(engineDir, "data")
 	return Managed{
-		// 可写：扫描历史、情报覆盖、模板池、插件
-		DataDir:       filepath.Join(userData, "state"),
-		OverridesPath: filepath.Join(userData, "data", "intel_overrides.json"),
-		PoolsDir:      filepath.Join(userData, "pools", "nuclei"),
-		PluginsDir:    filepath.Join(userData, "plugins"),
+		// intel.overrides_path 必须在 store.data_dir 内；/api/settings 会拒绝
+		// 越出 DataDir 的路径，否则 UI 每次保存都会返回 400。
+		DataDir:             filepath.Join(userData, "state"),
+		OverridesPath:       filepath.Join(userData, "state", "intel_overrides.json"),
+		LegacyOverridesPath: filepath.Join(userData, "data", "intel_overrides.json"),
+		PoolsDir:            filepath.Join(userData, "pools", "nuclei"),
+		PluginsDir:          filepath.Join(userData, "plugins"),
 		// 只读：随包资产（不随用户数据区，升级整体替换）
 		SeedDir:          seedDir,
 		TechnologiesPath: filepath.Join(seedDir, "go", "technologies.json"),

@@ -42,10 +42,6 @@ jobs:
           update: true
           install: mingw-w64-x86_64-gcc
 
-      - name: Install NSIS
-        shell: powershell
-        run: choco install nsis --yes --no-progress
-
       - name: Check release version
         shell: powershell
         run: |
@@ -59,19 +55,28 @@ jobs:
         shell: msys2 {0}
         run: bash tools/wails_build.sh
 
-      - name: Package Windows installer
+      - name: Build SiteLens uninstaller and package the custom setup app
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           $repo = $env:GITHUB_WORKSPACE
           $out = Join-Path $repo "dist/release/SiteLens-Setup-$env:VERSION.exe"
           New-Item -ItemType Directory -Path (Split-Path -Parent $out) -Force | Out-Null
-          $makensis = Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe'
-          & $makensis -V2 "-DVERSION=$env:VERSION" "-DSRCDIR=$repo/dist/wails" `
-            '-DSTAGEDIR=SiteLens' "-DOUTFILE=$out" "$repo/desktop-wails/installer/installer.nsi"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Push-Location $repo
+          try {
+            go build -trimpath -ldflags '-s -w -H windowsgui' -o "$repo/dist/wails/SiteLens/uninstall.exe" ./desktop-setup/uninstaller
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            dotnet publish desktop-setup/SiteLens.Setup.csproj -c Release -r win-x64 --self-contained true `
+              -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+              -o "$repo/dist/release/setup-publish"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          finally { Pop-Location }
+          $setup = Join-Path $repo 'dist/release/setup-publish/SiteLens.Setup.exe'
+          if (-not (Test-Path -LiteralPath $setup)) { throw 'Custom setup executable was not produced.' }
+          Move-Item -LiteralPath $setup -Destination $out -Force
           $file = Get-Item -LiteralPath $out
-          if ($file.Length -lt 1MB) { throw "Installer is unexpectedly small: $($file.Length) bytes" }
+          if ($file.Length -lt 25MB) { throw "Self-contained setup is unexpectedly small: $($file.Length) bytes" }
 
       - uses: actions/upload-artifact@v4
         with:

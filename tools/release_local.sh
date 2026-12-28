@@ -13,7 +13,7 @@
 #   tools/release_local.sh              # 构建 + 校验 + 打包（不发布）
 #   tools/release_local.sh --publish    # 再上传 CNB Release（需 CNB_TOKEN）
 #
-# 前置：Go 1.26+、makensis（Linux 上打 NSIS 需 wine+xvfb-run，见 tools/ci_nsis_exe.sh）。
+# 前置：Go 1.26+、.NET 8 SDK。Windows 安装器由自写 Avalonia 安装程序承载完整客户端。
 # 产物：dist/release/SiteLens-Setup-<ver>.exe
 set -euo pipefail
 
@@ -44,17 +44,19 @@ for f in "$STAGE/sitelens.exe" "$STAGE/engine/sitelens-engine.exe"; do
 done
 echo "  ✓ 壳 + 引擎 PE 头正确"
 
-# 3) 打包 NSIS 安装包（复用 desktop-wails/installer/installer.nsi；Linux 上经 ci_nsis_exe.sh
-#    套 xvfb-run，无 display driver 时 32 位引导程序必秒退）。
+# 3) 构建独立卸载程序，再将完整 Windows 客户端载荷嵌入自写 Avalonia 安装器。
 echo "== [3/4] 打包安装包 =="
 mkdir -p "$ROOT/dist/release"
 OUTFILE="$ROOT/dist/release/SiteLens-Setup-$VER.exe"
-bash "$ROOT/tools/ci_nsis_exe.sh" \
-  -DVERSION="$VER" \
-  -DSRCDIR="$ROOT/dist/wails" \
-  -DSTAGEDIR="SiteLens" \
-  -DOUTFILE="$OUTFILE" \
-  "$ROOT/desktop-wails/installer/installer.nsi"
+(
+  cd "$ROOT"
+  GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H windowsgui" \
+    -o "$ROOT/dist/wails/SiteLens/uninstall.exe" ./desktop-setup/uninstaller
+)
+dotnet publish "$ROOT/desktop-setup/SiteLens.Setup.csproj" -c Release -r win-x64 --self-contained true \
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
+  -o "$ROOT/dist/release/setup-publish"
+cp "$ROOT/dist/release/setup-publish/SiteLens.Setup.exe" "$OUTFILE"
 [ -s "$OUTFILE" ] || { echo "× 未产出安装包：$OUTFILE" >&2; exit 1; }
 echo "  ✓ 安装包：$OUTFILE（$(stat -c%s "$OUTFILE" 2>/dev/null || wc -c <"$OUTFILE") bytes）"
 

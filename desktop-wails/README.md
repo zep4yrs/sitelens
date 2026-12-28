@@ -71,10 +71,10 @@ desktop-wails/
 |---|---|---|
 | 安装目录（`$PROGRAMFILES64\SiteLens`） | 壳 `sitelens.exe` + `engine/`（引擎 exe + 只读资产） | 随 app 更新整体替换 |
 | `%APPDATA%\SiteLens-Wails\config.yml` | 引擎配置（壳写入的受管键 + 用户键，含壳注入的 `web.api_token`） | 永久 |
-| `%APPDATA%\SiteLens-Wails\state` | 引擎状态目录 = `store.data_dir` = `SITLENS_DATA_DIR`（扫描历史/图谱 `history.json`） | 永久 |
+| `%APPDATA%\SiteLens-Wails\state` | 引擎写入目录 = `store.data_dir` = `SITLENS_DATA_DIR`（扫描历史、图谱与 `intel_overrides.json`） | 永久 |
 | `%APPDATA%\SiteLens-Wails\desktop-prefs.json` | 壳偏好（协商端口） | 永久 |
 | `%APPDATA%\SiteLens-Wails\shell-prefs.json` | 壳偏好（关闭行为 `exit`\|`tray`，0600） | 永久 |
-| `%APPDATA%\SiteLens-Wails\data` | 随包种子（按版本交付：NVD/情报/指纹）+ 可变情报 `intel_overrides.json` | 随版本覆盖 |
+| `%APPDATA%\SiteLens-Wails\data` | 随包只读种子（按版本交付：NVD/情报/指纹） | 随版本覆盖 |
 | `%APPDATA%\SiteLens-Wails\updates` | 自动更新下载的安装包 | 可清理 |
 
 > 注意：Wails 线的用户数据区是 `%APPDATA%\SiteLens-Wails`，
@@ -83,7 +83,7 @@ desktop-wails/
 
 ## 构建与发版
 
-前置：Go 1.26+、makensis（Linux 上打 NSIS 还需 wine + xvfb-run）。
+前置：Go 1.26+；构建 Windows 自有安装程序还需 .NET 8 SDK。Windows 安装程序由 Avalonia/C# 项目自带安装界面和事务式文件更新，不依赖 NSIS 或 Wine。
 
 > ⚠ **首次构建需联网（模块无 vendor）**：`desktop-wails` 是**独立 Go module 且未 vendor**
 > （主模块的 `vendor/` 对它无效），首次构建必须能访问 Go module proxy 解析
@@ -96,7 +96,7 @@ desktop-wails/
 # 只构建壳 + 引擎载荷（产物落 dist/wails/SiteLens/）
 bash tools/wails_build.sh
 
-# 完整发版：构建 → 校验 PE → 打包 NSIS →（可选）上传 CNB
+# 完整发版：构建 → 校验 PE → 编译自有 Windows 安装器 →（可选）上传 CNB
 bash tools/release_local.sh              # 只构建打包
 bash tools/release_local.sh --publish    # 再上传 CNB Release（需 CNB_TOKEN）
 ```
@@ -108,7 +108,7 @@ bash tools/release_local.sh --publish    # 再上传 CNB Release（需 CNB_TOKEN
 壳的 Windows 专属能力（CREATE_NO_WINDOW、taskkill、user32 MessageBoxW、Mica）
 已拆到 `platform_windows.go`，POSIX 平台走 `platform_unix.go` 的降级实现
 （无控制台窗口概念 → no-op；进程回收 → Kill；自动更新 → 显式拒绝，
-只支持 Windows NSIS 安装器）。窗口材质在非 Windows 平台降级为不透明纯色窗。
+只支持 Windows 自有安装器）。窗口材质在非 Windows 平台降级为不透明纯色窗。
 
 ```bash
 # Linux：需 gcc / pkg-config / libgtk-3-dev / libwebkit2gtk-4.1-dev / libx11-dev
@@ -214,6 +214,6 @@ go build ./... && go vet ./... && go test ./...     # 纯逻辑单测，不启�
   blur-behind 观感（不崩溃）。引擎页面 body 自带不透明底色，材质主要作用于
   标题栏与页面空帧期。
 - **Linux/macOS 桌面（5.2.x 起）**：壳已可原生构建（Linux 走 GTK3 + WebKitGTK 4.1，
-  macOS 走 Cocoa/WebKit），但自动更新只支持 Windows NSIS 安装器（其他平台
+  macOS 走 Cocoa/WebKit），但自动更新只支持 Windows 自有安装器（其他平台
   `downloadAndInstall` 显式拒绝）；Linux/macOS 包当前**未签名**（Linux 待 GPG，macOS 待
   Developer ID + 公证）。macOS 尚未在实机跑过完整扫描回归。

@@ -167,7 +167,7 @@ func downloadAndInstall(d updater.Decision, m updater.Manifest, userData string,
 	}
 	log.Printf("更新校验通过，静默覆盖安装：%s", dest)
 
-	// /S = 静默（不起向导页）；安装器按 InstallDirRegKey 就地覆盖。
+	// /S = 静默（不起交互安装页）；自写安装器按注册表中的安装目录就地覆盖。
 	// 走到这里的唯一前提：https 下载 + 摘要匹配 + 用户已点「是」。
 	//
 	// 5.3.2：安装器是 admin 清单，非提权进程直接 CreateProcess 会 740 失败；

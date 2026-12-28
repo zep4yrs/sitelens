@@ -114,7 +114,7 @@ func main() {
 	// 路径：与写进 yaml 的 store.data_dir 同源，避免"配置一个目录、环境变量
 	// 又一个目录"的双份状态（旧用户的历史也不会因为路径漂移而"消失"）。
 	// 落点口径（全仓统一）：%APPDATA%\SiteLens-Wails\state —— 即 history.json
-	// 所在的状态目录；<userData>\data 只放随包种子与 intel_overrides.json。
+	// 与可变 intel_overrides.json 所在目录；<userData>\data 只放随包只读种子。
 	// 安装目录只读资产保持不动，安装态不再往 Program Files 写 data/。
 	engineDataDir := managed.DataDir
 	if err := os.MkdirAll(engineDataDir, 0o755); err != nil {
@@ -573,6 +573,12 @@ func writeUserConfigAt(dir, listen string, m usercfg.Managed) (string, string, e
 	if cfg == nil {
 		cfg = map[string]any{}
 	}
+	// 5.3.3 及更早版本把可变情报文件写在 userData\data。5.3.4 起
+	// /api/settings 将该路径限制在 store.data_dir（state）内，启动时先保留
+	// 旧文件副本并迁移到新位置，避免旧设置页保存时报 overrides_path 非法。
+	if err := preserveLegacyOverrides(m.LegacyOverridesPath, m.OverridesPath); err != nil {
+		return "", "", fmt.Errorf("迁移旧情报覆盖文件失败：%w", err)
+	}
 	// A-01/D-02：确保 web.api_token 存在且为本壳格式（64 hex）。
 	// 契约（Lead 定稿）：为空或**不是 64 位 hex** → 生成新 token 并写回。
 	// 统一格式的原因：壳必须持有 token 才能经 URL fragment 注入前端，
@@ -599,6 +605,62 @@ func writeUserConfigAt(dir, listen string, m usercfg.Managed) (string, string, e
 		return "", "", err
 	}
 	return p, apiToken, nil
+}
+
+// preserveLegacyOverrides 把旧版本的默认 intel_overrides.json 复制到
+// store.data_dir 下。复制成功后保留旧文件，避免升级清理时丢掉用户数据。
+func preserveLegacyOverrides(oldPath, newPath string) error {
+	if oldPath == "" || newPath == "" || filepath.Clean(oldPath) == filepath.Clean(newPath) {
+		return nil
+	}
+	if _, err := os.Stat(newPath); err == nil {
+		return nil // 新位置已有用户数据，不能覆盖。
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if _, err := os.Lstat(oldPath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	in, err := os.Open(oldPath)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	if err := os.MkdirAll(filepath.Dir(newPath), 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(newPath), ".intel-overrides-migration-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := io.Copy(tmp, in); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, newPath); err != nil {
+		if _, statErr := os.Stat(newPath); statErr == nil {
+			return nil // 另一个启动实例先写入；保留已有的新文件。
+		}
+		return err
+	}
+	log.Printf("已保留旧版 intel_overrides.json 并迁移到 store.data_dir")
+	return nil
 }
 
 // 两层结构行匹配（对齐 desktop/lib/yml-merge.js 的段头/段内键正则）：

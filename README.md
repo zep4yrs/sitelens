@@ -114,7 +114,7 @@ SiteLens 不是只报"可能有问题"的扫描器——每条发现都做**二�
 
 ## 五分钟上手
 
-**方式一：桌面安装包（推荐）** —— 从 [Releases](../../releases) 下载 `SiteLens-Setup-5.2.3.exe`，向导安装，完成即启动。交付壳为 Wails（Go + 系统 WebView2），单文件壳约 12MB。详见 [desktop-wails/README.md](desktop-wails/README.md)。
+**方式一：桌面安装包（推荐）** —— 从 [Releases](../../releases) 下载 Windows x64 的 `SiteLens-Setup-5.3.4.exe`、Linux x64 的 `.deb` 或 macOS Apple Silicon 的 `.dmg`。Windows 安装程序由 SiteLens 自有界面和安装逻辑实现；三端包都内置 Wails 客户端与扫描引擎。详见 [desktop-wails/README.md](desktop-wails/README.md)。
 
 **方式二：源码**
 
@@ -132,7 +132,7 @@ go build -o sitelens.exe ./cmd/sitelens
 - **监听非回环地址时务必配 API Token**：把 `web.listen` 改成 `0.0.0.0:5000` 这类非回环地址、且未配置 token 时，启动只会打一条醒目告警并照常监听（`internal/server/server.go` 的 SEC-8 加固）——**告警不是硬闸**，但此时全部 `/api/*`（含主动扫描能力）对所在网络开放，生产部署请设 `SLENS_API_TOKEN` 或 `web.api_token`；配了 token 后 `/api/*` 一律要求 `X-Token` 头（常量时间比较），鉴权行为与既往版本一致；
 - 主动验证能力默认关闭，只有显式开启才会发包（且带硬上限）；
 - `target.allow_private` 是私网/本机扫描的安全闸，默认关，仅自有或已书面授权的靶场/内网开启；除配置文件外，也可在「设置 → 引擎配置 → 目标安全」开关，保存后立即生效（gov.cn 与云厂商元数据端点始终硬阻断）；
-- 5.0 ML 预测由 `ml.predict`（默认开）控制总闸、`ml.assets_dir`（默认 `data/go/ml_assets`，仓内缺失时自动回退仓库内建 `ml/models/go/ml_assets`）指定模型资产目录：资产缺失静默跳过预测，损坏则本进程禁用；5.2 阶段 1/2 起预测字段一律**查表优先、模型兜底**——`tech_top5` 优先 NVD CPE / 情报行 product（`tech_source=nvd/intel`）、`cwe_type` 优先 NVD weaknesses（`cwe_source=nvd`）、`sev_score` 优先 NVD/情报 CVSS 分（`sev_source=nvd`，其次 0.7MB `ml.sev_linear` 线性回归兜底，留出 MAE 1.180）；前置调度通道改为**指纹技术名 → 产品映射**（确定性，不依赖模型），指纹无命中才回退 cve-tech 文本模型；查表全覆盖时不加载 94MB 模型资产，ONNX 降为可选高级包（`ml.sev_onnx` 默认关，安装包默认不含 ONNX 模型与 onnxruntime，ML 资产从 748.9 MiB 降到约 106 MiB）；预测呈现为先验参考字段（结果 JSON 的 `predictions`，含 `sev_source/tech_source/cwe_source` 来源；前置先验信息在 `extras.ml_prior`）——**ML 先验只调整执行顺序与核心档位下的扩展集纳入（只增不删，all 档全集已跑、无增量），不改变任何 check 的命中判定、不凭模型直接产生发现**；仓库自 5.2 起不再携带 ONNX 资产（完整 clone 约 0.5GB，见 [docs/release-5.2.0/仓库瘦身-5.2.0.md](docs/release-5.2.0/仓库瘦身-5.2.0.md)）。
+- ML 资产是可选的补充分析：历史模型包含 CVE 产品预测、CWE 类型预测和 CVSS 文本回归；缺少资产时引擎跳过这些预测。桌面发行包不携带模型权重、词表或 ONNX runtime。NVD/CVSS 数据匹配和确定性技术指纹映射独立运行；指纹映射已是产品调度的主路径，模型不会决定漏洞命中与否。
 
 ## 七种扫描模式
 
@@ -188,7 +188,7 @@ go build -o sitelens.exe ./cmd/sitelens
 
 </details>
 
-## 源码整改与离线复核（5.3.4 候选）
+## 源码整改与离线复核（5.3.4）
 
 在 **设置 → 引擎配置 → 源码审计 · AutoFix** 开启「生成修复建议」，再回到源码审计。展开一条记录，可以直接跳到原文件、对照修改前后的代码、查看回归检查项。上下文不足时只给人工处理建议。所有补丁都需要人工审阅，SiteLens 不会写回源码。
 
@@ -221,7 +221,7 @@ go build -o sitelens.exe ./cmd/sitelens
 | **2.0 验证器**（已发布） | VERIFICATION | 证明漏洞真实存在 | 证据链（请求/响应/命中）· 盲注/出带验证 · 认证态复用 · 可复现报告 |
 | **3.0 利用器**（已发布） | EXPLOIT VALIDATION | 证明漏洞能够影响 | 非 HTTP 协议检测（568 协议模板）· 利用级无害验证四通道 · 验证回归 replay · 数据扩容 · 桌面安装版唯一交付形态 |
 | **4.0 攻击链·黑白盒验证**（已发布） | ATTACK CHAIN | 把结果连成证据链 | 事实图与证据关联 · 黑白盒关联 · AST/Data Flow · CWE 关联 · 攻击链还原（证据驱动，不做自动路径推理）· 内存治理 |
-| **5.0 安全推理器·ML**（已发布，当前 5.x 线 · v5.2.3） | ML REASONING | 让机器理解安全关系 | 风险评分 · 漏洞关联预测 · 攻击路径评分 · 验证目标排序 · 异常行为识别 · 模板调度 CVE 通道 |
+| **5.0 安全推理器·ML**（已发布，当前 5.x 线 · v5.3.4） | ML REASONING | 让机器理解安全关系 | 风险评分 · 漏洞关联预测 · 攻击路径评分 · 验证目标排序 · 异常行为识别 · 模板调度 CVE 通道 |
 | **6.0 红蓝对抗验证** | RED-BLUE VALIDATION | 验证攻击，也验证防御 | 攻击验证 · 检测结果 · 防御结果 · 攻防效果对比 · 重新验证 |
 | **7.0 安全知识系统** | SECURITY INTELLIGENCE | 积累安全经验 | 漏洞 · 证据 · 攻击链 · 代码关系 · 历史案例 |
 | **8.0 ML 智能攻防引擎** | 从工具到决策 | 下一步做什么？ | ML 模型 · 决策引擎 · 状态管理 · Planner · 工具编排 |

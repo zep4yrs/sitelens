@@ -23,19 +23,8 @@
 //   - 两者皆无 → 回退 CGO_ENABLED=0 纯 Go 构建（AST 自动降级，不报错），
 //     并在日志中**明确告警**（不静默丢失能力）。
 //
-// 方案 Aa（5.0 桌面全量内嵌）→ 5.2 阶段 1 起改为「默认不带 ONNX」：
-//   - 默认：CGO 构建（含白盒 AST，若工具链可用）但**不加 -tags onnx**，
-//     ML 资产只装 cve-tech/cwe-type/sev-linear 线性模型（约 105MB），
-//     不装 sev-prior*.onnx 与 onnxruntime.dll；严重度默认走
-//     「NVD/情报行查表 → sev-linear 线性回归兜底」（见 internal/engine/ml.go）。
-//   - 可选高级包：SITLENS_BUNDLE_ONNX=1 恢复旧形态（-tags onnx +
-//     onnxruntime.dll + 双种子 fp32 ONNX），需 CGO 工具链；桌面设置页
-//     把 ml.sev_onnx 打开即启用（默认关）。
-//   纯 Go 回退构建不带 onnx 标签（yalue/onnxruntime_go 依赖 cgo，
-//   CGO_ENABLED=0 编不过）——该形态下 sev_onnx 配置不生效，自动回退线性/NVD。
-//   仓库瘦身（5.2）：ONNX 资产与 onnxruntime.dll 已不再入库（默认分发不带）；
-//   要出可选高级包，先把它们手动放入 ml/models/go/ml_assets/ 与 ml/models/onnxruntime/
-//   （见 docs/release-5.2.0/仓库瘦身-5.2.0.md），否则本脚本的 ONNX 硬闸会拦下。
+// 桌面发行包不携带 ML 权重、模型词表、ONNX 模型或 onnxruntime.dll。
+// 模型加载缺失时引擎会跳过 ML 补充预测；NVD 快照与确定性技术指纹映射照常工作。
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -43,8 +32,11 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, 'build', 'engine');
 const LDFLAGS = '-s -w';
-// 可选高级包开关：1 = 带 ONNX（-tags onnx + onnxruntime.dll + sev-prior 模型）。
+// 历史构建变量保留用于明确拒绝打入 ONNX 资产的旧发布配置。
 const BUNDLE_ONNX = process.env.SITLENS_BUNDLE_ONNX === '1';
+if (BUNDLE_ONNX) {
+  throw new Error('SiteLens 桌面发行包按产品要求不包含任何 ML/ONNX 模型资产。');
+}
 const BUILD_TAGS = BUNDLE_ONNX ? ['-tags', 'onnx'] : [];
 
 // --target=cli|engine：构建哪个入口、产出什么文件名。
@@ -201,102 +193,13 @@ cp('data/tpl_intel.json.gz', 'data/tpl_intel.json.gz');
 cpOptional('data/nvd_cves.json.gz', 'data/nvd_cves.json.gz');
 cp('README.md', 'README.md');
 
-// 2.5) ML 资产（5.2 阶段 1：默认不带 ONNX）。
-//      资产源位置：模型自「模型进仓库本体」（2026-09-29）迁移到 ml/models/go/ml_assets/
-//      （data/ 下只剩指纹库，且 data/ 被 .gitignore 忽略——干净 clone 里没有）。
-//      本脚本曾硬编码读 data/go/ml_assets，迁移后未跟改：**5.0.0 之后的干净仓库
-//      出包必然在此炸**（5.1.0 迟迟发不出的直接原因）。现按「ml/models/ 优先、
-//      data/ 兼容旧布局」取源，与引擎运行时候选表（ml.LocateAssetsDir）同序。
-//
-//      装箱目标仍是 staging 的 data/go/ml_assets/：桌面引擎 cwd=engine 目录，
-//      默认 ml.assets_dir=data/go/ml_assets 恰好命中（包内布局保持不变，不改
-//      引擎默认路径）。
-//
-//      默认随包（约 105MB）：cve-tech / cwe-type 线性模型 + sev-linear 线性
-//      严重度回归（约 0.7MB）+ 词表/夹具。**不装** sev-prior*.onnx（643MB）
-//      与 onnxruntime.dll（16MB）——严重度默认走「NVD/情报行查表 →
-//      sev-linear 兜底」，精度代价实测 MAE +0.11 分（1.19 vs 1.08）。
-//      硬闸：线性资产缺失一律拦下（残包会把降级藏到用户机器上）。
-//
-//      可选高级包：SITLENS_BUNDLE_ONNX=1 时恢复旧契约——-tags onnx 构建 +
-//      双种子 fp32 ONNX（a/b，各约 268MB，引擎双 session 取平均）+ 
-//      onnxruntime.dll 随包；用户需在设置页把 ml.sev_onnx 打开（默认关）。
-function pickMLAssetsDir() {
-  for (const rel of ['ml/models/go/ml_assets', 'data/go/ml_assets']) {
-    const d = path.join(ROOT, rel);
-    // 与 internal/ml.LocateAssetsDir 同判据：关键文件齐全才算有效资产目录。
-    const ok = ['cve-tech.meta.json', 'cve-tech.coef.f32',
-      'cwe-type.meta.json', 'cwe-type.coef.f32']
-      .every((f) => fs.existsSync(path.join(d, f)));
-    if (ok) return d;
-  }
-  return '';
-}
-const ML_SRC = pickMLAssetsDir();
-if (!ML_SRC) {
-  throw new Error('ML 资产缺失：ml/models/go/ml_assets 与 data/go/ml_assets 均无全套' +
-    '模型资产（cve-tech/cwe-type 的 meta+coef）。桌面包要求线性模型资产随包，' +
-    '请先补齐 ml/models/go/ml_assets（线性模型随仓库分发，克隆即得）。');
-}
-const STAGED_SEV_DIR = path.join(OUT, 'data', 'go', 'ml_assets');
-
-// 5.2 阶段 1 必备：sev-linear 线性严重度回归四件（训练脚本 ml/train_sev_linear.py）。
-const SEV_LINEAR_FILES = ['meta.json', 'vocab.txt', 'idf.f32', 'coef.f32']
-  .map((ext) => 'sev-linear.' + ext);
-const missLinear = SEV_LINEAR_FILES.filter((f) => !fs.existsSync(path.join(ML_SRC, f)));
-if (missLinear.length) {
-  throw new Error('ML 资产缺失：' + ML_SRC + ' 缺 sev-linear 线性严重度资产（' +
-    missLinear.join(', ') + '）。5.2 阶段 1 默认严重度后端是 NVD 查表 + sev-linear 兜底；' +
-    '请先运行 python ml/train_sev_linear.py 生成（约 0.7MB，CPU 一分钟内）。');
-}
-
-// 可选：ONNX 高级包硬闸（只在 SITLENS_BUNDLE_ONNX=1 时检查与装箱）。
-// 5.2 仓库瘦身起 ONNX 资产不再入库：出高级包前需手动放入
-// ml/models/go/ml_assets/（见 docs/release-5.2.0/仓库瘦身-5.2.0.md）。
-const SEV_PAIR = ['sev-prior-v3.1-a.onnx', 'sev-prior-v3.1-b.onnx']
-  .map((f) => path.join(ML_SRC, f));
-const SEV_SINGLE = path.join(ML_SRC, 'sev-prior-v3.1.onnx');
-if (BUNDLE_ONNX) {
-  const sevOk = SEV_PAIR.every((f) => fs.existsSync(f)) || fs.existsSync(SEV_SINGLE);
-  if (!sevOk) {
-    throw new Error('SITLENS_BUNDLE_ONNX=1 但 ML 资产缺 sev-prior 双种子对' +
-      '（sev-prior-v3.1-a/b.onnx）或旧单文件 sev-prior-v3.1.onnx。' +
-      '这些资产自 5.2 仓库瘦身起不再入库，需手动放入 ml/models/go/ml_assets/。');
-  }
-  const sevBig = SEV_PAIR.filter(fs.existsSync);
-  for (const f of (sevBig.length ? sevBig : [SEV_SINGLE])) {
-    if (fs.statSync(f).size < 200 * 1024 * 1024) {
-      throw new Error('ML 资产残缺：' + f + ' 小于 200MB（fp32 模型应约 268MB），疑似截断。'
-        + '请确认是从备份/高级包渠道完整拷入 ml/models/go/ml_assets/ 的。');
-    }
-  }
-}
-// 资产进箱：默认过滤 sev-prior*.onnx（ONNX 高级包才随包）。
-fs.mkdirSync(path.dirname(STAGED_SEV_DIR), { recursive: true });
-fs.cpSync(ML_SRC, STAGED_SEV_DIR, {
-  recursive: true,
-  // 默认包把 ONNX 专用文件全部剔掉（模型/词表/ONNX 夹具）；高级包原样装箱。
-  filter: (src) => BUNDLE_ONNX || !/sev-prior[^\\/]*$/i.test(src)
-});
-console.log('[engine] ML 资产已装箱：' + ML_SRC + ' → data/go/ml_assets' +
-  (BUNDLE_ONNX ? '（含 ONNX 模型）' : '（不含 ONNX 模型，5.2 默认）'));
-
-// onnxruntime.dll 仅在 ONNX 高级包中随包（默认不装）。
-if (BUNDLE_ONNX) {
-  const ORT_DLL_SRC = ['ml/models/onnxruntime/onnxruntime.dll',
-    'data/onnxruntime/onnxruntime.dll']
-    .map((r) => path.join(ROOT, r))
-    .find((p) => fs.existsSync(p));
-  if (!ORT_DLL_SRC) {
-    throw new Error('SITLENS_BUNDLE_ONNX=1 但缺少 onnxruntime.dll（ml/models/onnxruntime/ 与 ' +
-      'data/onnxruntime/ 均无）：ONNX 高级包需要该共享库。');
-  }
-  fs.mkdirSync(path.join(OUT, 'data', 'onnxruntime'), { recursive: true });
-  fs.copyFileSync(ORT_DLL_SRC, path.join(OUT, 'data', 'onnxruntime', 'onnxruntime.dll'));
-  console.log('[engine] onnxruntime.dll 已装箱：' + ORT_DLL_SRC);
-} else {
-  console.log('[engine] 跳过 onnxruntime.dll（默认包不带 ONNX；高级包用 SITLENS_BUNDLE_ONNX=1）');
-}
+// 2.5) 按产品分发决定不带任何模型权重、词表或 ONNX runtime。
+//      ML 加载器在模型目录缺失时会静默跳过；NVD 快照和情报库匹配仍独立工作。
+//      即使仓库的 data/go 中有残留模型目录，也必须从 staging 清掉。
+const STAGED_MODEL_DIR = path.join(OUT, 'data', 'go', 'ml_assets');
+fs.rmSync(STAGED_MODEL_DIR, { recursive: true, force: true });
+fs.rmSync(path.join(OUT, 'data', 'onnxruntime'), { recursive: true, force: true });
+console.log('[engine] 已跳过全部 ML 模型资产与 ONNX runtime（桌面发行包不携带模型）');
 
 // 3) 体量报告
 let files = 0;

@@ -50,7 +50,7 @@ cp "$ROOT/desktop-wails/installer/notice.txt" "$STAGE_ROOT/installer/notice.txt"
   CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
   go build -ldflags "-s -w -H windowsgui" -o "$SHELL_OUT/sitelens.exe" . )
 
-# 2) 引擎：复用 tools/build-engine.js 的构建与硬闸（PE 校验 / ML 资产硬闸 / 默认不含 ONNX；高级包 SITLENS_BUNDLE_ONNX=1 才装箱 onnxruntime.dll），保证两条壳共用同一份引擎产物契约。
+# 2) 引擎：复用 tools/build-engine.js 的构建与硬闸（PE 校验；桌面包不包含 ML/ONNX 模型资产），保证两条壳共用同一份引擎产物契约。
 #    产物落 build/engine/，再拷进 staging 的 engine/。
 #    5.2 起 --target=engine：构建 cmd/sitelens-engine（serve + update-seed），
 #    产物名 sitelens-engine.exe；**CLI（cmd/sitelens）不进桌面安装包**。

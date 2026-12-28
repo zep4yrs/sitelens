@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>SiteLens.Setup</RootNamespace>
+    <AssemblyName>SiteLens.Setup</AssemblyName>
+    <Product>SiteLens</Product>
+    <Company>fengqiao</Company>
+    <Description>SiteLens 桌面客户端安装器</Description>
+    <Version>5.3.4</Version>
+    <ApplicationIcon>../desktop-wails/assets/icon.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <PublishTrimmed>false</PublishTrimmed>
+    <UseAppHost>true</UseAppHost>
+    <DebugType>embedded</DebugType>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <NuGetAuditMode>direct</NuGetAuditMode>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24" />
+    <EmbeddedResource Include="../desktop-wails/assets/icon.png" LogicalName="SiteLens.png" />
+    <EmbeddedResource Include="../desktop-wails/assets/icon.ico" LogicalName="SiteLens.ico" />
+    <EmbeddedResource Include="$(IntermediateOutputPath)client.zip" LogicalName="Client.zip" />
+    <EmbeddedResource Include="$(IntermediateOutputPath)client.sha256" LogicalName="Client.sha256" />
+    <Compile Remove="Tests/**/*.cs" />
+    <AvaloniaXaml Remove="Tests/**/*.axaml" />
+  </ItemGroup>
+  <Target Name="BundleDesktopClient" BeforeTargets="PrepareResources">
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)/../dist/wails/SiteLens/sitelens.exe')" Text="先构建完整桌面客户端：tools/wails_build.sh" />
+    <ZipDirectory SourceDirectory="$(MSBuildProjectDirectory)/../dist/wails/SiteLens" DestinationFile="$(IntermediateOutputPath)client.zip" Overwrite="true" />
+    <GetFileHash Files="$(IntermediateOutputPath)client.zip" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="ClientHash" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(IntermediateOutputPath)client.sha256" Lines="$(ClientHash)" Overwrite="true" Encoding="ASCII" />
+  </Target>
+</Project>
