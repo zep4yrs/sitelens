@@ -96,3 +96,96 @@ func TestPHPSSTIProbesAreHarmless(t *testing.T) {
 		}
 	}
 }
+
+// TestPHPAllowURLJudgeHit 回显 data:// 标记 → allow_url_include 确认。
+func TestPHPAllowURLJudgeHit(t *testing.T) {
+	resp := &Resp{Status: 200, Body: "<p>hello " + phpAllowURLMark + "</p>"}
+	hit := judgeDeep("php-allowurl", resp, "<p>hello</p>", Target{URL: "https://a.com/p?f=1", Param: "f"}, phpAllowURLProbes[0])
+	if hit == nil || hit.Check != "php-allowurl" {
+		t.Fatalf("应命中 php-allowurl: %+v", hit)
+	}
+}
+
+// TestPHPAllowURLJudgeBaselineReflected 基线已有标记 / 探针原样回显 → 不算命中。
+func TestPHPAllowURLJudgeReflectedNoHit(t *testing.T) {
+	// 探针原样回显（base64 串被吐出）：响应含标记本身是先 base64，这里构造
+	// 响应含探针串的情形，判定不得采信。
+	resp := &Resp{Status: 200, Body: "<p>you sent " + phpAllowURLProbes[0] + "</p>"}
+	if hit := judgeDeep("php-allowurl", resp, "", Target{}, phpAllowURLProbes[0]); hit != nil {
+		t.Fatalf("探针原样回显不应命中: %+v", hit)
+	}
+	// 基线本来就含标记
+	resp2 := &Resp{Status: 200, Body: "text " + phpAllowURLMark}
+	if hit := judgeDeep("php-allowurl", resp2, "text "+phpAllowURLMark, Target{}); hit != nil {
+		t.Fatalf("基线已含标记不应命中: %+v", hit)
+	}
+}
+
+// TestPHPPearcmdJudgeHit pearcmd 处理链特征（基线没有）→ 命中。
+func TestPHPPearcmdJudgeHit(t *testing.T) {
+	resp := &Resp{Status: 200, Body: "<pre>Commands:\n  build  Build\npear -[options]</pre>"}
+	hit := judgeDeep("php-pearcmd", resp, "<html>hello</html>",
+		Target{URL: "https://a.com/p?f=1", Param: "f"}, phpPearcmdProbes[0])
+	if hit == nil || hit.Check != "php-pearcmd" {
+		t.Fatalf("应命中 php-pearcmd: %+v", hit)
+	}
+}
+
+// TestPHPPearcmdJudgeReflectedNoHit 探针字面量回显不算命中。
+func TestPHPPearcmdJudgeReflectedNoHit(t *testing.T) {
+	resp := &Resp{Status: 200, Body: "<p>you asked for " + phpPearcmdProbes[0] + "</p>"}
+	if hit := judgeDeep("php-pearcmd", resp, "<p>you asked for</p>", Target{},
+		phpPearcmdProbes[0]); hit != nil {
+		t.Fatalf("探针原样回显不应命中: %+v", hit)
+	}
+}
+
+// TestPHPTplJudgeHit 模板族探针求值回显（乘积）→ 命中 php-tpl。
+func TestPHPTplJudgeHit(t *testing.T) {
+	resp := &Resp{Status: 200, Body: "<h1>" + phpSSTIResult + "</h1>"}
+	hit := judgeDeep("php-tpl", resp, "<h1>Hello</h1>",
+		Target{URL: "https://a.com/p?n=1", Param: "n"}, phpTplProbes[0])
+	if hit == nil || hit.Check != "php-tpl" {
+		t.Fatalf("应命中 php-tpl: %+v", hit)
+	}
+}
+
+// TestPHPDeepClassesInBudget 三个新语义类必须进深度面类表（预算同源）。
+func TestPHPDeepClassesInBudget(t *testing.T) {
+	kinds := map[string]int{}
+	for _, dc := range deepProbeClasses() {
+		kinds[dc.Kind] = len(dc.Values)
+	}
+	for kind, want := range map[string]int{
+		"php-allowurl": len(phpAllowURLProbes),
+		"php-pearcmd":  len(phpPearcmdProbes),
+		"php-tpl":      len(phpTplProbes),
+	} {
+		if kinds[kind] != want {
+			t.Errorf("%s 探针数与类表不一致：%d vs %d", kind, kinds[kind], want)
+		}
+	}
+	o := DefaultOptions()
+	n := maxURLRequestsPerParam(o)
+	// 关掉其中一类，预算应变小（确保口径真的覆盖到新类）
+	o2 := DefaultOptions()
+	o2.MaxProbesPerClass = 1
+	if maxURLRequestsPerParam(o2) >= n {
+		t.Fatalf("单类上限收紧后预算应变小：%d vs %d", maxURLRequestsPerParam(o2), n)
+	}
+}
+
+// TestPHPNewProbesAreHarmless 新探针不含命令/写文件/外带语义。
+func TestPHPNewProbesAreHarmless(t *testing.T) {
+	bad := []string{"system(", "shell_exec", "passthru", "file_put_contents", "unlink(", "curl ", "wget "}
+	all := append(append([]string{}, phpAllowURLProbes...), phpPearcmdProbes...)
+	all = append(all, phpTplProbes...)
+	for _, pl := range all {
+		low := strings.ToLower(pl)
+		for _, b := range bad {
+			if strings.Contains(low, b) {
+				t.Errorf("探针含危险语义 %q: %q", b, pl)
+			}
+		}
+	}
+}
