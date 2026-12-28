@@ -68,5 +68,9 @@ test("桌面端页签：桥晚就绪时也要补上（Turbo 导航外部脚本�
   assert.match(settingsHtml, /function ensureDesktopTab\(\)/, "缺少 ensureDesktopTab");
   assert.match(settingsHtml, /window\.slEnsureDesktopTab = ensureDesktopTab/, "未暴露补页签入口");
   assert.match(settingsHtml, /setTimeout\(ensureDesktopTab, ms\)/, "缺少桥就绪后的重试");
-  assert.match(settingsHtml, /document\.addEventListener\("turbo:load", ensureDesktopTab\)/, "Turbo 导航后未重试补页签");
+  assert.match(settingsHtml, /document\.addEventListener\("turbo:load",\s*ensureDesktopTab,\s*\{\s*signal:\s*managed\.signal\s*\}\)/,
+    "Turbo 导航后须补页签，监听器必须跟随当前页面的生命周期");
+  assert.match(settingsHtml, /function clearSettingsResources\(\)\s*\{\s*managed\.abort\(\)/,
+    "设置页卸载时应清理已注册的监听器");
+  assert.match(settingsHtml, /window\.slOnCleanup\(clearSettingsResources\)/, "未注册设置页卸载清理");
 });
