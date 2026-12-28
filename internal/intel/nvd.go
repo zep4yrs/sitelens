@@ -136,6 +136,10 @@ func (k *KB) AttachNVD(s *NVDStore) {
 	}
 	k.nvdMu.Lock()
 	k.nvd = s
+	k.nvdCount = 0
+	if s != nil {
+		k.nvdCount = s.Len()
+	}
 	k.nvdMu.Unlock()
 }
 
@@ -148,9 +152,58 @@ func (k *KB) AttachNVDPath(path string) {
 	if k == nil || path == "" {
 		return
 	}
+	count := nvdHeaderCount(path)
 	k.nvdMu.Lock()
 	k.nvdPath = path
+	k.nvdCount = count
 	k.nvdMu.Unlock()
+}
+
+// nvdHeaderCount 只解码 gzip JSON 的 version/count 头部字段，不触碰 cves 数组。
+// update-nvd 写入顺序固定为 version、count、cves，因此统计 UI 可以显示真实
+// 快照规模，而不需要在引擎启动时解码并常驻完整 NVD 索引。
+func nvdHeaderCount(path string) int {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return 0
+	}
+	defer gz.Close()
+	dec := json.NewDecoder(gz)
+	tok, err := dec.Token()
+	if err != nil || tok != json.Delim('{') {
+		return 0
+	}
+	for dec.More() {
+		tok, err = dec.Token()
+		if err != nil {
+			return 0
+		}
+		key, ok := tok.(string)
+		if !ok {
+			return 0
+		}
+		if key == "count" {
+			var count int
+			if dec.Decode(&count) != nil || count < 0 {
+				return 0
+			}
+			return count
+		}
+		// cves 数组可能很大；如果 count 不在它之前，就不要为统计而遍历。
+		if key == "cves" {
+			return 0
+		}
+		var discard json.RawMessage
+		if dec.Decode(&discard) != nil {
+			return 0
+		}
+	}
+	return 0
 }
 
 // HasNVD 报告是否配置了 NVD 数据源（**不触发加载**）。
@@ -209,6 +262,7 @@ func (k *KB) nvdStore() *NVDStore {
 		return nil
 	}
 	k.nvd = s
+	k.nvdCount = s.Len()
 	return s
 }
 
@@ -217,13 +271,17 @@ func (k *KB) nvdStore() *NVDStore {
 // 扫描收尾/图收尾等"顺带查询"场景请用 NVDIfLoaded。
 func (k *KB) NVD() *NVDStore { return k.nvdStore() }
 
-// NVDCount 统计用：已解码的条数（**不触发加载**，避免统计动作拉起 1.7GB）。
+// NVDCount 返回快照声明的条数；未加载时从 JSON 头部读取，不解码完整索引。
 func (k *KB) NVDCount() int {
-	s := k.NVDIfLoaded()
-	if s == nil {
+	if k == nil {
 		return 0
 	}
-	return s.Len()
+	k.nvdMu.Lock()
+	defer k.nvdMu.Unlock()
+	if k.nvd != nil {
+		return k.nvd.Len()
+	}
+	return k.nvdCount
 }
 
 // nvdFill 在 Match 构造 Finding 后补全缺失的 CVSS 与 CWE（宁缺毋滥：只填空位）。

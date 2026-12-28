@@ -161,6 +161,9 @@ type KB struct {
 	nvdMu    sync.Mutex // 守护重加载；Release 后复位 nvdTried 允许重载
 	nvdTried bool
 	nvdErr   error
+	// nvdCount 从快照 JSON 头部读取，不解码完整 NVD 索引；用于统计 UI
+	// 展示真实条数，同时保留 A3 的按需加载，避免启动时常驻大索引。
+	nvdCount int
 }
 
 // ServiceFPRow 端口服务 banner 指纹行。

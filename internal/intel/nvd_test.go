@@ -303,18 +303,18 @@ func TestNVDPathLazyLoading(t *testing.T) {
 	kb := &KB{}
 	kb.AttachNVDPath(out)
 
-	// 1) 挂路径后：HasNVD=true，但**未加载**（NVDCount 仍 0）。
+	// 1) 挂路径后：统计从快照头部读取；索引仍未加载。
 	if !kb.HasNVD() {
 		t.Error("AttachNVDPath 后 HasNVD 应为 true")
 	}
-	if n := kb.NVDCount(); n != 0 {
-		t.Errorf("仅挂路径时 NVDCount 应为 0（未加载），实得 %d", n)
+	if n := kb.NVDCount(); n != 1 {
+		t.Errorf("仅挂路径时 NVDCount 应从头部读取为 1，实得 %d", n)
 	}
 	if kb.nvd != nil {
 		t.Error("仅挂路径时不应已解码索引")
 	}
 
-	// 2) 存在性判断不得触发加载（关键：避免判断本身拉起 1.7GB）。
+	// 2) 存在性和统计不得触发索引加载（关键：避免拉起 1.7GB）。
 	_ = kb.HasNVD()
 	_ = kb.NVDCount()
 	if kb.nvd != nil {
