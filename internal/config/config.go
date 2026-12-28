@@ -272,7 +272,7 @@ type AuditConfig struct {
 	MaxFiles           int  `yaml:"max_files"`             // 最多审计的文件数
 	MaxFileKB          int  `yaml:"max_file_kb"`           // 单文件大小上限（KB）
 	MaxFindingsPerRule int  `yaml:"max_findings_per_rule"` // 单规则命中上限
-	ASTEnabled         bool `yaml:"ast_enabled"`           // AST 污点分析（4.0 P3，需 CGO 构建；关=仅行级正则）
+	ASTEnabled         bool `yaml:"ast_enabled"`           // AST 污点分析（默认开；非 CGO 构建自动回退行级正则）
 	// Waivers 审计豁免（AU-04）：已确认的误报/已接受风险，命中即不进
 	// findings，但计数与清单写进 Report.Waived（豁免留痕，不静默吞告警）。
 	Waivers []WaiverConfig `yaml:"waivers"`
@@ -414,7 +414,10 @@ func Default() *Config {
 		},
 		Audit: AuditConfig{
 			MaxArchiveMB: 20, MaxFiles: 800, MaxFileKB: 512,
-			MaxFindingsPerRule: 50, ASTEnabled: false, // 默认关：与 3.0 行级行为一致；开启需 CGO 构建
+			// AST 污点默认开（4.0 P3 起曾默认关）：AST 提供真实函数作用域与
+			// source→sink 步骤，行级正则/TAINT-lite 作为兜底始终并存。非 CGO
+			// 构建（astx.Available()=false）自动静默回退行级，零行为差异。
+			MaxFindingsPerRule: 50, ASTEnabled: true,
 		},
 		AutoFix: AutoFixConfig{MaxSuggestions: 200, SARIFFixes: true},
 		Batch:   BatchConfig{MaxURLs: 50, Workers: 3},

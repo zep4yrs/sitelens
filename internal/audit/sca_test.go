@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"cnb.cool/feng-qiao/sitelens/internal/config"
+	"cnb.cool/feng-qiao/sitelens/internal/versioncmp"
 )
 
 // scaFind 在 SCA 结果里按 ecosystem+name 找依赖。
@@ -196,5 +197,67 @@ func TestRunWithOptionsSCA(t *testing.T) {
 	}
 	if len(rep.Findings) == 0 {
 		t.Fatal("SCA 不应影响主审计发现")
+	}
+}
+
+// TestEmbeddedOSVDBFallback ④ 随包 OSV 库：不设环境变量、工作目录里也没有
+// data/osv_db.json 时，仍能查漏洞（内嵌库生效，osv_source 标注 embedded）。
+func TestEmbeddedOSVDBFallback(t *testing.T) {
+	dir := t.TempDir()
+	writeAuditFile(t, dir, "package-lock.json", `{
+  "lockfileVersion": 3,
+  "packages": {"node_modules/lodash": {"version": "4.17.15"}}
+}`)
+	writeAuditFile(t, dir, "go.mod", "module m\n\nrequire golang.org/x/text v0.3.5\n")
+	// 清掉环境变量、chdir 到空目录（data/osv_db.json 候选路径不存在）
+	t.Setenv(scaOSVDBEnv, "")
+	oldwd, _ := os.Getwd()
+	if err := os.Chdir(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(oldwd) }()
+
+	rep := ScanDependencies(dir)
+	if rep.Status != "queried" || rep.OSVSource != embeddedOSVSource {
+		t.Fatalf("应回退到内嵌 OSV 库：status=%q source=%q", rep.Status, rep.OSVSource)
+	}
+	if rep.Vulnerable == 0 {
+		t.Fatalf("lodash 4.17.15 / x/text 0.3.5 应查出漏洞：%+v", rep.Dependencies)
+	}
+	lodash := scaFind(t, rep, "npm", "lodash")
+	if lodash == nil || len(lodash.Vulns) == 0 {
+		t.Fatalf("lodash 应命中内嵌库漏洞：%+v", lodash)
+	}
+	text := scaFind(t, rep, "Go", "golang.org/x/text")
+	if text == nil || len(text.Vulns) == 0 {
+		t.Fatalf("golang.org/x/text 应命中内嵌库漏洞：%+v", text)
+	}
+}
+
+// TestEmbeddedOSVDBNewerVersionClean 内嵌库不得把已修复版本误报成漏洞。
+func TestEmbeddedOSVDBNewerVersionClean(t *testing.T) {
+	dir := t.TempDir()
+	writeAuditFile(t, dir, "package-lock.json", `{
+  "lockfileVersion": 3,
+  "packages": {"node_modules/lodash": {"version": "4.17.99"}}
+}`)
+	t.Setenv(scaOSVDBEnv, "")
+	oldwd, _ := os.Getwd()
+	if err := os.Chdir(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(oldwd) }()
+	rep := ScanDependencies(dir)
+	d := scaFind(t, rep, "npm", "lodash")
+	if d == nil {
+		t.Fatalf("依赖应被解析：%+v", rep.Dependencies)
+	}
+	if d.Status != "checked" {
+		t.Fatalf("应标 checked：%+v", d)
+	}
+	for _, v := range d.Vulns {
+		if v.Affected != "" && !versioncmp.VersionIn("4.17.99", v.Affected) {
+			t.Fatalf("区间不匹配却被报出：%+v", v)
+		}
 	}
 }

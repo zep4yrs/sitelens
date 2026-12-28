@@ -26,7 +26,7 @@ type globalFlags struct {
 	Env     string // -env：环境变量文件（PG 连接参数来源）
 	Version bool   // -version：输出版本号并退出
 	Graph   bool   // -graph：扫描结果增结构化事实图
-	AST     bool   // -ast：源码审计启用 AST 污点分析
+	AST     bool   // -ast：源码审计启用 AST 污点分析（默认开；-ast=false 关）
 }
 
 // bindGlobalFlags 注册全局 flag（main 与单测共用，避免两处定义漂移）。
@@ -35,7 +35,7 @@ func bindGlobalFlags(fs *flag.FlagSet, g *globalFlags) {
 	fs.BoolVar(&g.Version, "version", false, "输出版本号并退出")
 	fs.StringVar(&g.Env, "env", ".env", "环境变量文件（PG 连接参数来源）")
 	fs.BoolVar(&g.Graph, "graph", false, "收集结构化事实图 graph（4.0，默认关；开启时结果 JSON 增 graph 字段）")
-	fs.BoolVar(&g.AST, "ast", false, "源码审计启用 AST 污点分析（4.0，默认关；需 CGO 构建，非 CGO 自动回退行级）")
+	fs.BoolVar(&g.AST, "ast", true, "源码审计启用 AST 污点分析（默认开；-ast=false 关；非 CGO 构建自动回退行级）")
 }
 
 // splitGlobalToken 拆分形如 -flag / --flag / -flag=value / --flag=value 的

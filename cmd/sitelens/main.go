@@ -73,7 +73,7 @@ func main() {
 
 扫描/审计 4.0 开关：
   -graph   扫描结果增结构化事实图（默认关）
-  -ast     源码审计启用 AST 污点分析（默认关；需 CGO 构建）
+  -ast     源码审计启用 AST 污点分析（默认开；非 CGO 构建自动回退行级）
 `, g.Config)
 		flag.PrintDefaults()
 	}
@@ -126,8 +126,8 @@ func main() {
 	if g.Graph {
 		cfg.Scan.Graph = true // CLI 开关覆盖配置
 	}
-	if g.AST {
-		cfg.Audit.ASTEnabled = true // CLI 开关覆盖配置
+	if !g.AST {
+		cfg.Audit.ASTEnabled = false // -ast=false 显式关（默认开，配置也可写 ast_enabled: false）
 	}
 
 	switch args[0] {

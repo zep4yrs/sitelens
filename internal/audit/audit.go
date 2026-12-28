@@ -312,13 +312,16 @@ func run(root string, cfg config.AuditConfig, opts RunOptions,
 			}
 		}
 
-		// TAINT-lite：污点数据流追踪（.py / .php，行级近似）
-		if (ext == "py" || ext == "php") && taintHits < cfg.MaxFindingsPerRule {
+		// TAINT-lite：污点数据流追踪（行级近似；py/php/js/ts/java/go）
+		if taintHits < cfg.MaxFindingsPerRule {
 			var tf []Finding
-			if ext == "php" {
+			switch ext {
+			case "php":
 				tf = phpTaintFile(fp, lines)
-			} else {
+			case "py":
 				tf = taintFile(fp, lines)
+			case "js", "ts", "jsx", "tsx", "java", "go":
+				tf = langTaintFile(fp, lines, tailLangExt(ext))
 			}
 			for _, f := range tf {
 				if taintHits >= cfg.MaxFindingsPerRule {
