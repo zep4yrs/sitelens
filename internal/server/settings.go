@@ -231,7 +231,7 @@ func (s *Server) persistSettings(v settingsConfig) error {
 		data = []byte("{}\n")
 	}
 	updates := map[string]map[string]any{
-		"web": {"listen": v.Web.Listen},
+		"web":    {"listen": v.Web.Listen},
 		"target": {"allow_private": v.Target.AllowPrivate != nil && *v.Target.AllowPrivate},
 		"crawler": {
 			"max_pages":          v.Crawler.MaxPages,
