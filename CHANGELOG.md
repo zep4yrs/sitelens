@@ -2,6 +2,15 @@
 
 ## 未发布（模板池刷新 2026-12-28）
 
+### 构建工具链升级：Go 1.26.11 → 1.26.12，gobwas/ws v1.4.0 → v1.5.0
+
+CI 的 `govulncheck` 阻断门禁红在 6 个漏洞（CI 已从 Go 1.26.11 镜像跑）：
+
+- 标准库 5 个（GO-2026-7052 / 7051 / 7049 / 7039 / 7037），均在 Go 1.26.12 修复 → `go.mod` 的 toolchain 行、
+  `.cnb.yml` 三处 `golang:1.26.12` 镜像、Dockerfile 基础镜像与文档口径一并跟随；
+- `github.com/gobwas/ws` v1.4.0 的 GO-2026-6940 → 升到 v1.5.0，`go mod tidy && go mod vendor` 同步 vendor
+  （同时移除已不再需要的间接依赖 `gobwas/pool`）。
+
 ### 模板池刷新：可运行模板 119,024 → 133,640
 
 七来源合包 `packs/nuclei-templates.tar.gz` 重建（49.1MB → 57.1MB，模板文件 144,887 → 165,952）：
