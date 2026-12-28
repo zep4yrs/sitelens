@@ -234,6 +234,17 @@
     </div>
 
     <div class="sec">
+      <div class="sec-title">目标安全（target）</div>
+      <div class="row" style="border:1px solid color-mix(in srgb,var(--warn) 40%,transparent);background:color-mix(in srgb,var(--warn) 6%,transparent);border-radius:8px;padding:10px 12px">
+        <label>允许扫描内网/本机地址（allow_private）</label>
+        <input type="checkbox" id="allow_private">
+        <span class="badge danger">安全闸</span>
+        <span class="badge hot">立即生效</span>
+        <span class="hint inline">默认关闭：目标解析到私网/回环/保留地址会被拦截。仅对自有或已书面授权的内网/本机靶场开启，合规责任自负；gov.cn 与云厂商元数据端点永久阻断，不受本开关影响。</span>
+      </div>
+    </div>
+
+    <div class="sec">
       <div class="sec-title">爬取</div>
       <div class="row">
         <label>max_pages</label>
@@ -1108,12 +1119,13 @@
     var w = c.web || {};
     var sec = function (name) { return c[name] || {}; };
     var crawler = sec("crawler"), scan = sec("scan"), checks = sec("checks");
-    var exploit = sec("exploit"), ml = sec("ml"), intel = sec("intel");
+    var exploit = sec("exploit"), ml = sec("ml"), intel = sec("intel"), target = sec("target");
     ui.setv("listen", c.listen != null ? c.listen : w.listen);
     ui.setv("max_pages", crawler.max_pages);
     ui.setv("max_links_per_page", crawler.max_links_per_page);
     ui.setv("crawl_timeout", crawler.timeout_sec);
     ui.setChecked("respect_robots", crawler.respect_robots);
+    ui.setChecked("allow_private", target.allow_private === true);
     ui.setv("rate_interval_ms", scan.rate_interval_ms);
     ui.setv("scan_timeout", scan.timeout_sec);
     ui.setv("nuclei_cap", checks.nuclei_cap);
@@ -1189,6 +1201,7 @@
         timeout_sec: num("crawl_timeout")
       },
       scan: { rate_interval_ms: num("rate_interval_ms"), timeout_sec: num("scan_timeout") },
+      target: { allow_private: $("allow_private").checked },
       checks: { nuclei_cap: num("nuclei_cap") },
       autofix: { enabled: $("autofix_enabled").checked, max_suggestions: num("autofix_limit"), sarif_fixes: $("autofix_sarif").checked },
       exploit: { enabled: $("exploit_enabled").checked },
