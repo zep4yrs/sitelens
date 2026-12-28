@@ -1042,8 +1042,27 @@
     };
   };
 
+  /* extras 值归一成可遍历的列表：数组原样返回；对象取其 findings
+     （netsec 落的是 {findings:[…]}）；字符串等标量包成长度 1 的数组。
+     取不到列表（空对象/空数组/null）返回 null，调用方整节跳过。
+     统一入口的意义：调用方永远不用对「可能不是数组的值」调 forEach。 */
+  window.extrasItems = function (val) {
+    if (Array.isArray(val)) return val;
+    if (val && typeof val === "object") {
+      if (Array.isArray(val.findings)) return val.findings;
+      return null;
+    }
+    if (val === null || val === undefined) return null;
+    if (typeof val === "string" && !val) return null;
+    return [val];
+  };
+
   window.extrasLine = function (key, it) {
     it = it || {};
+    // 标量条目（budget 降档原因、panic 摘要、hygiene 说明）：直接成行，
+    // 不落进下面的对象字段猜测分支（Object.assign({}, "str") 会拆成字符下标）。
+    if (typeof it !== "object")
+      return "• " + esc(String(it));
     if (key === "netsec")
       return "• [" + esc(it.severity) + "] " + esc(it.title) + " → " + esc(it.url || "");
     if (key === "dir_scan" || key === "webshell" || key === "js") {
