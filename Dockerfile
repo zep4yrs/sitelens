@@ -20,9 +20,9 @@
 #   - data/state 是 VOLUME：镜像内往该目录放内容会被匿名卷遮蔽，故 KEV 增量
 #     （state/kev_extra.json）不预置——首次运行按 intel.update_hours 自动更新
 
-# Go 补丁版与 go.mod 的 toolchain 行保持同源（E-11）：CI 用 golang:1.26.10（.cnb.yml:8），
+# Go 补丁版与 go.mod 的 toolchain 行保持同源（E-11）：CI 用 golang:1.26.12（.cnb.yml:8），
 # 此处若浮在 1.26 小版本线上，容器内构建与 CI/本地验证过的编译器就不是同一个。
-FROM golang:1.26.10-alpine AS build
+FROM golang:1.26.12-alpine AS build
 WORKDIR /src
 # 依赖 vendor 化：离线可构建（零运行时下载）
 COPY go.mod go.sum ./

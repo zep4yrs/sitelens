@@ -120,3 +120,56 @@ func TestSyncFromTarBadInput(t *testing.T) {
 		t.Fatal("非 gzip 输入应报错")
 	}
 }
+
+// TestSyncFromTarMainLayout 上游 main 布局：http/<类别>/… 与协议顶层并存。
+// 旧实现只认根下 <类别>/…（master 布局），main 包会被整包拒收（total == 0）。
+func TestSyncFromTarMainLayout(t *testing.T) {
+	out := t.TempDir()
+	tarball := buildTestTar(t, map[string]string{
+		"nuclei-templates-main/http/cves/2024/CVE-2024-1.yaml":   "id: a\n",
+		"nuclei-templates-main/http/exposed-panels/jenkins.yaml": "id: b\n",
+		"nuclei-templates-main/http/osint/phishing/phish.yaml":   "id: c\n", // 未收录类别
+		"nuclei-templates-main/network/redis-detect.yaml":        "id: d\n",
+		"nuclei-templates-main/dns/zone-transfer.yaml":           "id: e\n",
+		"nuclei-templates-main/ssl/weak-cipher.yaml":             "id: f\n",
+		"nuclei-templates-main/google/cves/2024/CVE-2024-2.yaml": "id: g\n", // 图床类未收录
+	})
+	f, err := os.Open(tarball)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	kept, _, err := SyncFromTar(f, out)
+	if err != nil {
+		t.Fatalf("SyncFromTar: %v", err)
+	}
+	if kept != 5 {
+		t.Fatalf("main 布局应保留 5 条，实际 %d", kept)
+	}
+	for _, p := range []string{
+		filepath.Join(out, "http", "cves", "2024", "CVE-2024-1.yaml"),
+		filepath.Join(out, "http", "exposed-panels", "jenkins.yaml"),
+		filepath.Join(out, "network", "redis-detect.yaml"),
+		filepath.Join(out, "dns", "zone-transfer.yaml"),
+		filepath.Join(out, "ssl", "weak-cipher.yaml"),
+	} {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("镜像文件缺失: %s", p)
+		}
+	}
+	for _, p := range []string{
+		filepath.Join(out, "http", "osint"),
+		filepath.Join(out, "http", "google"),
+	} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Fatalf("未收录类别不应进镜像: %s", p)
+		}
+	}
+}
+
+// TestFetchURLIsMain 上游默认分支是 main；master 停在 2023-03，拉它拿不到新模板。
+func TestFetchURLIsMain(t *testing.T) {
+	if !strings.HasSuffix(FetchURL, "/refs/heads/main") {
+		t.Fatalf("FetchURL 应指向 main 分支（master 已停更）：%s", FetchURL)
+	}
+}

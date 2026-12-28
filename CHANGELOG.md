@@ -14,6 +14,51 @@
 - 单文件 HTML 可以逐项登记复核人、依据、结论和意见，按状态筛选、重开复核、导出批注 JSON 与 CSV 台账。普通批注保留原结论。
 - 新增源码复核报告，保留相对文件名、行号和检查步骤，省去匹配原文、源码与补丁。详见[使用指南](docs/release-5.4.0/AutoFix与离线复核.md)。
 
+### 构建工具链升级：Go 1.26.11 → 1.26.12，gobwas/ws v1.4.0 → v1.5.0
+
+CI 的 `govulncheck` 阻断门禁红在 6 个漏洞（CI 已从 Go 1.26.11 镜像跑）：
+
+- 标准库 5 个（GO-2026-7052 / 7051 / 7049 / 7039 / 7037），均在 Go 1.26.12 修复 → `go.mod` 的 toolchain 行、
+  `.cnb.yml` 三处 `golang:1.26.12` 镜像、Dockerfile 基础镜像与文档口径一并跟随；
+- `github.com/gobwas/ws` v1.4.0 的 GO-2026-6940 → 升到 v1.5.0，`go mod tidy && go mod vendor` 同步 vendor
+  （同时移除已不再需要的间接依赖 `gobwas/pool`）。
+
+### 模板池刷新：可运行模板 119,024 → 133,640
+
+七来源合包 `packs/nuclei-templates.tar.gz` 重建（49.1MB → 57.1MB，模板文件 144,887 → 165,952）：
+
+| 来源 | 模板文件 | 引擎可运行 |
+|---|---:|---:|
+| 官方 nuclei-templates HTTP 11 类 | 4,355 → 11,059 | 3,004 → 5,796 |
+| 官方协议 network / dns / ssl | 94 → 405（333 / 31 / 41） | 19 → 372（307 / 28 / 37） |
+| Wordfence CVE 镜像 | 82,710 → 96,616（+13,919 / 改 549 / 下架 12） | 82,709 → 96,616 |
+| linuxadi 40k 合集 | 44,675 → 44,820（+145） | 29,870 → 29,907 |
+| afrog-pocs | 1,699（上游无变更） | 878 |
+| coffinxp / UltimateSec / 自研协议精选 | 23 / 18 / 6（上游无变更） | 11 / 6 / 6 |
+| legacy 旧语料 | 11,307 → 11,306（剪掉 wappalyzer 映射表与误入的 .mimosa 会话垃圾） | 2,521 → 46 |
+| **合计** | **144,887 → 165,952** | **119,024 → 133,640** |
+
+- 官方 HTTP 增量集中在 cves（1,548→4,943）、exposed-panels（800→1,611）、technologies（531→1,222）、
+  misconfiguration（369→1,040）、exposures（325→719）、default-logins（122→370）、vulnerabilities（528→971）、
+  takeovers（68→73）、cnvd（25→43）；
+- 协议模板 214 → 568（tcp 415 / dns 92 / ssl 61）；带 CVE 模板 56,277 → 63,355；
+- legacy 可运行数下降是新语料同名去重的结果（新语料已覆盖旧条目的同名模板），不是丢覆盖。
+
+### 修复：`update-nuclei` 拉不到新模板（三段链路）
+
+- `nuclei.FetchURL` 指向 `refs/heads/master`——上游该分支停在 2023-03，拉到的仍是旧扁平布局包；
+  改为默认分支 `refs/heads/main`；
+- `SyncFromTar` 不识别 `main` 的 `http/<类别>/…` 两层布局：每个 http 模板都会被判成"未收录类别"
+  整包丢弃（旧代码拉 main 包实测只收 405 条协议模板、HTTP 全丢）；现两种布局都认
+  （`http/<类别>/…` 与旧的根下 `<类别>/…`），并补 `TestSyncFromTarMainLayout`、`TestFetchURLIsMain` 断言；
+- 新增 `tools/refresh_templates.sh`：七来源合包的一键重放脚本（六上游下载 → 按 includeTop 收类别 →
+  继承 legacy 与自研协议模板 → 属主归零打包）；此前该包只能手工拼，几个月后已无人能复现。
+
+### 文档同步
+
+- README / `docs/产品说明.md` / `docs/开发文档.md`：模板池规模 117,889 → 133,640，协议模板 214 → 568，
+  数据源明细表按本轮实测更新（快照日期 2026-12-28）。
+
 ## v5.3.3（2026-11-14）
 
 ### 安装器升级目录修复（5.3.2 静默升级落到默认目录 / 双安装）
