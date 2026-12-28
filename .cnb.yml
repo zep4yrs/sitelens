@@ -28,7 +28,10 @@
         # -tags onnx：sev_onnx.go 等文件挂在 onnx 构建标签下，不带标签时
         # 不会被分析，扫描覆盖与发布构建不一致。
         # govulncheck 钉版本（E-07）：不用 @latest——门禁判据不能随上游发布自行变化
-        - go install golang.org/x/vuln/cmd/govulncheck@v1.1.4 && govulncheck -tags onnx ./...
+        # 安装时依赖拉取要经 proxy/sum.golang.org 校验，曾因对方返回 INTERNAL_ERROR
+        # （stream error: stream ID 25）瞬时失败、整条门禁红在「装不上工具」而不是
+        # 「扫出漏洞」。故安装本身重试 3 次；三次都没装上仍以非 0 退出，门禁不降级。
+        - for i in 1 2 3; do go install golang.org/x/vuln/cmd/govulncheck@v1.1.4 && break; echo "第 $i 次安装 govulncheck 失败（依赖拉取/校验网络抖动），重试"; sleep $((i * 5)); done; command -v govulncheck >/dev/null || { echo "× govulncheck 安装失败（3 次重试均未成功）"; exit 1; }; govulncheck -tags onnx ./...
     - name: 前端转义回归
       script:
         - apt-get update -qq && apt-get install -y -qq nodejs >/dev/null
