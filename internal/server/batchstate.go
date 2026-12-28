@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -42,7 +43,29 @@ func (s *Server) batchStateDir() string {
 	return filepath.Join(cfg.Store.DataDir, "batches")
 }
 
+// validBatchID 批量任务 ID 只允许 [A-Za-z0-9_-]：ID 来自 URL 路径参数
+// （/api/batch/{id}/resume），不校验时 "..%2F.." 可越出 batches 目录读写/删除
+// 任意 .json 文件。
+func validBatchID(jobID string) bool {
+	if jobID == "" || len(jobID) > 128 {
+		return false
+	}
+	for i := 0; i < len(jobID); i++ {
+		c := jobID[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') || c == '-' || c == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// batchStatePath 状态文件路径；jobID 非法（含路径分隔符/.. 等）返回空串。
 func (s *Server) batchStatePath(jobID string) string {
+	if !validBatchID(jobID) {
+		return ""
+	}
 	return filepath.Join(s.batchStateDir(), jobID+".json")
 }
 
@@ -78,16 +101,20 @@ func (s *Server) saveBatchState(st *batchState) error {
 		return err
 	}
 	dst := s.batchStatePath(st.JobID)
+	if dst == "" {
+		return fmt.Errorf("批量任务 ID 非法")
+	}
 	_ = os.Remove(dst) // Windows rename 不覆盖已存在文件
 	return os.Rename(tmpName, dst)
 }
 
 // loadBatchState 读取状态文件；不存在/损坏返回 nil。
 func (s *Server) loadBatchState(jobID string) *batchState {
-	if jobID == "" {
+	p := s.batchStatePath(jobID)
+	if p == "" {
 		return nil
 	}
-	data, err := os.ReadFile(s.batchStatePath(jobID))
+	data, err := os.ReadFile(p)
 	if err != nil {
 		return nil
 	}
@@ -100,7 +127,9 @@ func (s *Server) loadBatchState(jobID string) *batchState {
 
 // deleteBatchState 删除状态文件（完成/放弃后）。
 func (s *Server) deleteBatchState(jobID string) {
-	_ = os.Remove(s.batchStatePath(jobID))
+	if p := s.batchStatePath(jobID); p != "" {
+		_ = os.Remove(p)
+	}
 }
 
 // listBatchStates 列出未完成（可续跑）的批量状态，最新在前；顺带清理 7 天前的陈旧文件。
@@ -178,6 +207,10 @@ func (s *Server) hBatchJobs(w http.ResponseWriter, r *http.Request) {
 // 旧状态文件删除，新任务只包含待续跑目标（已完成结果已在历史里）。
 func (s *Server) hBatchResume(w http.ResponseWriter, r *http.Request) {
 	oldID := r.PathValue("id")
+	if !validBatchID(oldID) {
+		writeJSON(w, 400, map[string]any{"error": "批量任务 ID 非法"})
+		return
+	}
 	st := s.loadBatchState(oldID)
 	if st == nil {
 		writeJSON(w, 404, map[string]any{"error": "批量状态不存在或已完成"})

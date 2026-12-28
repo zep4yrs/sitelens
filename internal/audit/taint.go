@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 var (
@@ -91,9 +92,18 @@ func taintFile(filePath string, lines []string) []Finding {
 	return out
 }
 
+// truncateStr 按字节上限截断，回退到 UTF-8 字符边界（源码多为中文注释，
+// 直接切字节会产生非法 UTF-8 → JSON 里变 U+FFFD，源码预览标注错位）。
 func truncateStr(s string, n int) string {
+	if n <= 0 {
+		return ""
+	}
 	if len(s) <= n {
 		return s
 	}
-	return s[:n]
+	cut := n
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
 }

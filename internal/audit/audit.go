@@ -325,14 +325,8 @@ func run(root string, cfg config.AuditConfig, opts RunOptions,
 						break
 					}
 					ruleHits[r.ID]++
-					snippet := strings.TrimSpace(line)
-					if len(snippet) > 160 {
-						snippet = snippet[:160]
-					}
-					mt := m
-					if len(mt) > 60 {
-						mt = mt[:60]
-					}
+					snippet := truncateStr(strings.TrimSpace(line), 160)
+					mt := truncateStr(m, 60)
 					rep.Findings = append(rep.Findings, Finding{
 						Rule: r.ID, Severity: r.Sev, Title: r.Title,
 						File: rel, Line: n + 1, Snippet: snippet,

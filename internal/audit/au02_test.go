@@ -278,3 +278,39 @@ func hitRules(rep *Report) map[string]bool {
 	}
 	return out
 }
+
+// TestGoSQLIConcatRule GO-SQLI-CONCAT 规则可用：字符串拼接 SQL 命中，占位符参数不误报。
+// 该规则曾因正则括号不配对在 init 阶段 panic（regexp.MustCompile）→ 进程启动即崩。
+func TestGoSQLIConcatRule(t *testing.T) {
+	dir := t.TempDir()
+	writeAuditFile(t, dir, "bad.go", `
+package main
+func f(db *DB, id string) {
+  db.Query("select * from u where id=" + id)
+}`)
+	writeAuditFile(t, dir, "good.go", `
+package main
+func g(db *DB, id string) {
+  db.Query("select * from u where id = ?", id)
+}`)
+	rep, err := Run(dir, config.AuditConfig{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hit := false
+	for _, f := range rep.Findings {
+		if f.Rule != "GO-SQLI-CONCAT" {
+			continue
+		}
+		hit = true
+		if !strings.HasSuffix(f.File, "bad.go") {
+			t.Errorf("GO-SQLI-CONCAT 误报占位符写法：%s:%d", f.File, f.Line)
+		}
+		if f.OWASP == "" {
+			t.Error("GO-SQLI-CONCAT 缺 OWASP 映射")
+		}
+	}
+	if !hit {
+		t.Fatal("GO-SQLI-CONCAT 未命中字符串拼接 SQL")
+	}
+}

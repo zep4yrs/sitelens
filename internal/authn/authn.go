@@ -111,28 +111,43 @@ func Login(client *httpx.Client, cfg config.AuthConfig) (string, bool, string) {
 	return "", false, fmt.Sprintf("未确认登录成功（HTTP %d，无 Cookie 且成功标记未命中）", resp.Status)
 }
 
-// captureSetCookie 从响应头提取会话 Cookie（k=v 对，去掉属性位）。
+// captureSetCookie 从响应提取会话 Cookie（k=v 对，去掉属性位）。
+//
+// httpx 把 Set-Cookie 从 Headers 里摘出、逐条放进 SetCookies（多 Cookie 场景
+// 一条头一行）；只读 Headers 会永远拿到空串 → 登录成功后会话 Cookie 丢失。
 func captureSetCookie(resp *httpx.Response) string {
-	raw := resp.Header("Set-Cookie")
-	if raw == "" {
+	if resp == nil {
 		return ""
 	}
-	var pairs []string
-	for _, part := range strings.Split(raw, ";") {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
+	raws := resp.SetCookies
+	if len(raws) == 0 {
+		// 兼容仅填 Headers 的响应（旧构造/测试桩）
+		if h := strings.TrimSpace(resp.Header("Set-Cookie")); h != "" {
+			raws = strings.Split(h, "\n")
 		}
-		kv := strings.SplitN(part, "=", 2)
+	}
+	order := make([]string, 0, len(raws))
+	values := map[string]string{}
+	for _, raw := range raws {
+		// 单条 Set-Cookie 只有首段是 name=value，其余是 Path/Expires 等属性位
+		head := strings.TrimSpace(strings.SplitN(raw, ";", 2)[0])
+		kv := strings.SplitN(head, "=", 2)
 		if len(kv) != 2 {
 			continue
 		}
-		k := strings.ToUpper(strings.TrimSpace(kv[0]))
-		if k == "PATH" || k == "MAX-AGE" || k == "EXPIRES" || k == "SECURE" ||
-			k == "HTTPONLY" || k == "SAMESITE" || k == "DOMAIN" {
+		name := strings.TrimSpace(kv[0])
+		if name == "" {
 			continue
 		}
-		pairs = append(pairs, strings.TrimSpace(kv[0])+"="+strings.TrimSpace(kv[1]))
+		key := strings.ToLower(name)
+		if _, ok := values[key]; !ok {
+			order = append(order, name)
+		}
+		values[key] = strings.TrimSpace(kv[1])
+	}
+	pairs := make([]string, 0, len(order))
+	for _, name := range order {
+		pairs = append(pairs, name+"="+values[strings.ToLower(name)])
 	}
 	return strings.Join(pairs, "; ")
 }
