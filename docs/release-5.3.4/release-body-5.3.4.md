@@ -13,4 +13,12 @@
 - 工作台页签、侧栏和相关界面共用同一份 Logo 资源，补齐桌面嵌入资源与服务端 PNG 路由。
 - 桌面外壳、服务端版本和协议探测标识统一到 5.3.4。
 
+## 三端安装包
+
+- Windows x64：`SiteLens-Setup-5.3.4.exe`
+- Linux x64（Debian/Ubuntu）：`SiteLens_5.3.4_amd64.deb`
+- macOS Apple Silicon：`SiteLens_5.3.4_arm64.dmg`
+
+Windows 安装包未使用公开 Authenticode 证书；macOS 镜像未使用 Developer ID 签名与公证，首次打开时系统可能要求用户手动确认。
+
 完整变更记录见 [CHANGELOG](../../CHANGELOG.md)。

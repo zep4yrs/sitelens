@@ -107,8 +107,28 @@ if [ "$OS" = "linux" ]; then
   need dpkg-deb
   DEB_ROOT="$ROOT/dist/wails/${OS}-${ARCH}/deb"
   rm -rf "$DEB_ROOT"
-  mkdir -p "$DEB_ROOT/DEBIAN" "$DEB_ROOT/opt/sitelens"
+  mkdir -p "$DEB_ROOT/DEBIAN" "$DEB_ROOT/opt/sitelens" \
+    "$DEB_ROOT/usr/bin" "$DEB_ROOT/usr/share/applications" \
+    "$DEB_ROOT/usr/share/icons/hicolor/512x512/apps"
   cp -R "$OUT/." "$DEB_ROOT/opt/sitelens/"
+  cat > "$DEB_ROOT/usr/bin/sitelens" <<'EOF'
+#!/bin/sh
+exec /opt/sitelens/sitelens-wails "$@"
+EOF
+  chmod 755 "$DEB_ROOT/usr/bin/sitelens"
+  cat > "$DEB_ROOT/usr/share/applications/sitelens.desktop" <<'EOF'
+[Desktop Entry]
+Name=SiteLens 站点透视
+Comment=SiteLens 桌面端
+Exec=sitelens
+TryExec=sitelens
+Icon=sitelens
+Terminal=false
+Type=Application
+Categories=Utility;Security;
+EOF
+  cp "$ROOT/desktop-wails/assets/icon.png" \
+    "$DEB_ROOT/usr/share/icons/hicolor/512x512/apps/sitelens.png"
   cat > "$DEB_ROOT/DEBIAN/control" <<EOF
 Package: sitelens
 Version: $SHELL_VER
@@ -129,6 +149,17 @@ else
   cp -R "$OUT/engine" "$APP/Contents/MacOS/engine"
   if [ -f "$ROOT/desktop-wails/assets/icon.png" ]; then
     cp "$ROOT/desktop-wails/assets/icon.png" "$APP/Contents/Resources/icon.png"
+    ICONSET="$APP/Contents/Resources/sitelens.iconset"
+    mkdir -p "$ICONSET"
+    for size in 16 32 128 256 512; do
+      sips -z "$size" "$size" "$ROOT/desktop-wails/assets/icon.png" \
+        --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
+      double=$((size * 2))
+      sips -z "$double" "$double" "$ROOT/desktop-wails/assets/icon.png" \
+        --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
+    done
+    iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/icon.icns"
+    rm -rf "$ICONSET"
   fi
   cat > "$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -141,14 +172,19 @@ else
   <key>CFBundleShortVersionString</key><string>$SHELL_VER</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleExecutable</key><string>sitelens-wails</string>
-  <key>CFBundleIconFile</key><string>icon.png</string>
+  <key>CFBundleIconFile</key><string>icon.icns</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 EOF
   echo "  ✓ app: $APP"
   if command -v hdiutil >/dev/null 2>&1; then
-    hdiutil create -volname "SiteLens" -srcfolder "$APP" -ov -format UDZO \
+    DMG_ROOT="$ROOT/dist/wails/${OS}-${ARCH}/dmg-root"
+    rm -rf "$DMG_ROOT"
+    mkdir -p "$DMG_ROOT"
+    ditto "$APP" "$DMG_ROOT/SiteLens.app"
+    ln -s /Applications "$DMG_ROOT/Applications"
+    hdiutil create -volname "SiteLens" -srcfolder "$DMG_ROOT" -ov -format UDZO \
       "$ROOT/dist/wails/SiteLens_${SHELL_VER}_${ARCH}.dmg" >/dev/null
     echo "  ✓ dmg: dist/wails/SiteLens_${SHELL_VER}_${ARCH}.dmg"
   fi

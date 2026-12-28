@@ -1,0 +1,219 @@
+name: SiteLens desktop release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to package and publish (without v)
+        required: true
+        default: "5.3.4"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sitelens-desktop-release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ inputs.version }}
+      MSYS2_PATH_TYPE: inherit
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            desktop-wails/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: mingw-w64-x86_64-gcc
+
+      - name: Install NSIS
+        shell: powershell
+        run: choco install nsis --yes --no-progress
+
+      - name: Check release version
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $match = Select-String -Path 'desktop-wails/version.go' -Pattern 'const Version = "([0-9.]+)"'
+          if (-not $match -or $match.Matches[0].Groups[1].Value -ne $env:VERSION) {
+            throw "Requested $env:VERSION but desktop-wails/version.go does not match"
+          }
+
+      - name: Build Windows client and engine
+        shell: msys2 {0}
+        run: bash tools/wails_build.sh
+
+      - name: Package Windows installer
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = $env:GITHUB_WORKSPACE
+          $out = Join-Path $repo "dist/release/SiteLens-Setup-$env:VERSION.exe"
+          New-Item -ItemType Directory -Path (Split-Path -Parent $out) -Force | Out-Null
+          $makensis = Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe'
+          & $makensis -V2 "-DVERSION=$env:VERSION" "-DSRCDIR=$repo/dist/wails" `
+            '-DSTAGEDIR=SiteLens' "-DOUTFILE=$out" "$repo/desktop-wails/installer/installer.nsi"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $file = Get-Item -LiteralPath $out
+          if ($file.Length -lt 1MB) { throw "Installer is unexpectedly small: $($file.Length) bytes" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SiteLens-Windows-${{ inputs.version }}
+          path: dist/release/SiteLens-Setup-${{ inputs.version }}.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            desktop-wails/go.sum
+
+      - name: Install Wails and Debian build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libx11-dev pkg-config dpkg-dev
+
+      - name: Build Linux client and Debian package
+        run: |
+          set -euo pipefail
+          test "$(sed -nE 's/const Version = "([0-9.]+)"/\1/p' desktop-wails/version.go)" = "$VERSION"
+          bash tools/wails_build_unix.sh
+          dpkg-deb --info "dist/wails/SiteLens_${VERSION}_amd64.deb"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SiteLens-Linux-${{ inputs.version }}
+          path: dist/wails/SiteLens_${{ inputs.version }}_amd64.deb
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            desktop-wails/go.sum
+
+      - name: Build macOS client and disk image
+        run: |
+          set -euo pipefail
+          test "$(sed -nE 's/const Version = "([0-9.]+)"/\1/p' desktop-wails/version.go)" = "$VERSION"
+          bash tools/wails_build_unix.sh
+          hdiutil verify "dist/wails/SiteLens_${VERSION}_arm64.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SiteLens-macOS-${{ inputs.version }}
+          path: dist/wails/SiteLens_${{ inputs.version }}_arm64.dmg
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [windows, linux, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: SiteLens-*-${{ inputs.version }}
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create checksums and publish release
+        run: |
+          set -euo pipefail
+          TAG="v${VERSION}"
+          test -s "release-assets/SiteLens-Setup-${VERSION}.exe"
+          test -s "release-assets/SiteLens_${VERSION}_amd64.deb"
+          test -s "release-assets/SiteLens_${VERSION}_arm64.dmg"
+          (cd release-assets && sha256sum SiteLens-Setup-*.exe SiteLens_*_amd64.deb SiteLens_*_arm64.dmg > SHA256SUMS.txt)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "SiteLens ${VERSION}" \
+              --notes-file "docs/release-${VERSION}/release-body-${VERSION}.md"
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber release-assets/*
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "SiteLens ${VERSION}" \
+              --notes-file "docs/release-${VERSION}/release-body-${VERSION}.md" \
+              --target "$GITHUB_SHA" --latest release-assets/*
+          fi
+
+      - name: Update the Windows auto-update feed
+        run: |
+          set -euo pipefail
+          EXE="release-assets/SiteLens-Setup-${VERSION}.exe"
+          SHA512=$(openssl dgst -sha512 -binary "$EXE" | base64 -w0)
+          SIZE=$(stat -c%s "$EXE")
+          DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          cat > latest.yml <<EOF
+          version: ${VERSION}
+          files:
+            - url: SiteLens-Setup-${VERSION}.exe
+              sha512: ${SHA512}
+              size: ${SIZE}
+          path: SiteLens-Setup-${VERSION}.exe
+          sha512: ${SHA512}
+          releaseDate: '${DATE}'
+          EOF
+          gh release upload desktop-stable --repo "$GITHUB_REPOSITORY" \
+            --clobber "$EXE" latest.yml
+          gh release edit desktop-stable --repo "$GITHUB_REPOSITORY" \
+            --title "SiteLens 桌面版稳定更新源（当前 v${VERSION}）"
+
+      - name: Publish the packages to CNB when a token is configured
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          SITLENS_REPO: feng-qiao/sitelens
+          SITLENS_TAG: v${{ inputs.version }}
+          SITLENS_BODY_FILE: docs/release-${{ inputs.version }}/release-body-${{ inputs.version }}.md
+        run: |
+          set -euo pipefail
+          if [ -z "${CNB_TOKEN:-}" ]; then
+            echo "CNB_TOKEN is not configured; GitHub packages are published."
+            exit 0
+          fi
+          bash tools/release_upload.sh \
+            "release-assets/SiteLens-Setup-${VERSION}.exe" \
+            "release-assets/SiteLens_${VERSION}_amd64.deb" \
+            "release-assets/SiteLens_${VERSION}_arm64.dmg"
