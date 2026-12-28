@@ -101,3 +101,65 @@ func TestExtractZipOExcl(t *testing.T) {
 		t.Fatalf("已存在文件被覆盖: %q", string(got))
 	}
 }
+
+// TestExtractZipHonoursActualBytes 压缩炸弹：zip 头里的 UncompressedSize
+// 是攻击者可控字段，谎报 1 字节就能让「累计解压预算」形同虚设
+// （实测 330KB 的包可落地 320MB）。预算必须按实际解压字节扣减。
+func TestExtractZipHonoursActualBytes(t *testing.T) {
+	const perFile = 6 << 20 // 单文件 6MB（小于 8MB 单文件上限）
+	const files = 80        // 实际总量 480MB > 400MB 累计预算
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	payload := bytes.Repeat([]byte("A"), perFile)
+	for i := 0; i < files; i++ {
+		hdr := &zip.FileHeader{Name: "bomb" + itoaServer(i) + ".txt", Method: zip.Deflate}
+		hdr.UncompressedSize64 = 1 // 谎报体积
+		w, err := zw.CreateHeader(hdr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	err := extractZip(bytes.NewReader(buf.Bytes()), int64(buf.Len()), dir, 8<<20)
+	if err == nil {
+		var landed int64
+		_ = filepath.Walk(dir, func(_ string, fi os.FileInfo, werr error) error {
+			if werr == nil && fi != nil && !fi.IsDir() {
+				landed += fi.Size()
+			}
+			return nil
+		})
+		t.Fatalf("谎报体积的压缩炸弹未被拦下（落盘 %d 字节 / 包体 %d 字节）", landed, buf.Len())
+	}
+}
+
+// TestExtractZipDropsOversizeActualFile 实际解压超单文件上限的条目不得留盘。
+func TestExtractZipDropsOversizeActualFile(t *testing.T) {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	hdr := &zip.FileHeader{Name: "big.txt", Method: zip.Deflate}
+	hdr.UncompressedSize64 = 1
+	w, err := zw.CreateHeader(hdr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(bytes.Repeat([]byte("B"), 2<<20)); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := extractZip(bytes.NewReader(buf.Bytes()), int64(buf.Len()), dir, 1<<20); err != nil {
+		t.Fatalf("解压报错: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "big.txt")); err == nil {
+		t.Fatal("实际超单文件上限的条目不应留盘")
+	}
+}

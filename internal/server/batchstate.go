@@ -132,13 +132,18 @@ func (s *Server) deleteBatchState(jobID string) {
 	}
 }
 
-// listBatchStates 列出未完成（可续跑）的批量状态，最新在前；顺带清理 7 天前的陈旧文件。
-func (s *Server) listBatchStates() []*batchState {
+// listBatchStates 列出未完成（可续跑）的批量状态（legacy：不过滤租户）。
+func (s *Server) listBatchStates() []*batchState { return s.listBatchStatesForTenant("") }
+
+// listBatchStatesForTenant 同 listBatchStates，但只返回归属该租户的状态（BL-5）：
+// 批量状态含目标 URL 与失败原因，不能跨租户列出。
+func (s *Server) listBatchStatesForTenant(tenant string) []*batchState {
 	entries, err := os.ReadDir(s.batchStateDir())
 	if err != nil {
 		return nil
 	}
 	now := time.Now()
+	tenant = strings.TrimSpace(tenant)
 	var out []*batchState
 	for _, e := range entries {
 		name := e.Name()
@@ -148,6 +153,9 @@ func (s *Server) listBatchStates() []*batchState {
 		jobID := strings.TrimSuffix(name, ".json")
 		st := s.loadBatchState(jobID)
 		if st == nil {
+			continue
+		}
+		if tenant != "" && strings.TrimSpace(st.Tenant) != tenant {
 			continue
 		}
 		if st.Finished {
@@ -199,7 +207,7 @@ func newBatchState(jobID string, items []batchItem) *batchState {
 
 // hBatchJobs 列出可断点续跑的批量任务（未完成状态文件）。
 func (s *Server) hBatchJobs(w http.ResponseWriter, r *http.Request) {
-	sts := s.listBatchStates()
+	sts := s.listBatchStatesForTenant(tenantFromRequest(r))
 	writeJSON(w, 200, map[string]any{"jobs": sts})
 }
 
@@ -216,6 +224,15 @@ func (s *Server) hBatchResume(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 404, map[string]any{"error": "批量状态不存在或已完成"})
 		return
 	}
+	// BL-5：租户归属必须在任何写入/删除之前判定——此前该检查排在
+	// 「没有待续跑目标 → deleteBatchState」之后，跨租户调用可以删掉别人的状态文件。
+	// 与 /api/history 的 BL-5 口径一致：token 模式下 legacy（空租户）状态
+	// 同样不可见，只有归属本租户的状态才可续跑。
+	tenant := tenantFromRequest(r)
+	if tenant != "" && strings.TrimSpace(st.Tenant) != tenant {
+		writeJSON(w, 404, map[string]any{"error": "批量状态不存在或已完成"})
+		return
+	}
 	retryFailed := r.URL.Query().Get("retry_failed") != "0"
 	items := pendingBatchItems(st, retryFailed)
 	if len(items) == 0 {
@@ -223,17 +240,11 @@ func (s *Server) hBatchResume(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"error": "没有待续跑目标"})
 		return
 	}
-	newJobID := newID()
-	nst := newBatchState(newJobID, items)
-	// BL-5：续跑任务继承原批量状态租户；原状态无租户时用请求租户（token 模式）。
-	tenant := tenantFromRequest(r)
 	if tenant == "" {
 		tenant = st.Tenant
 	}
-	if tenant != "" && st.Tenant != "" && st.Tenant != tenant {
-		writeJSON(w, 404, map[string]any{"error": "批量状态不存在或已完成"})
-		return
-	}
+	newJobID := newID()
+	nst := newBatchState(newJobID, items)
 	nst.Tenant = tenant
 	if err := s.saveBatchState(nst); err != nil {
 		writeJSON(w, 500, map[string]any{"error": "保存批量状态失败：" + err.Error()})

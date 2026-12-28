@@ -270,9 +270,11 @@ func TestRunDueSchedules(t *testing.T) {
 	oldStarter := batchJobStarter.Load()
 	var mu sync.Mutex
 	var calls [][]batchItem
-	batchJobStarter.Store(func(_ *Server, entries []batchItem) (string, int) {
+	var tenants []string
+	batchJobStarter.Store(func(_ *Server, entries []batchItem, tenant string) (string, int) {
 		mu.Lock()
 		calls = append(calls, entries)
+		tenants = append(tenants, tenant)
 		mu.Unlock()
 		return "job-triggered", len(entries)
 	})
@@ -284,6 +286,7 @@ func TestRunDueSchedules(t *testing.T) {
 	if err := s.SaveSchedules([]Schedule{
 		{
 			ID: "due", EveryMinutes: 5, Enabled: true, Tag: "grp", NextRunAt: past,
+			Tenant:  "tenant-x",
 			Entries: []batchItem{{URL: "https://a.example.com"}, {URL: "https://b.example.com", Tag: "own"}},
 		},
 		{
@@ -305,6 +308,10 @@ func TestRunDueSchedules(t *testing.T) {
 	}
 	if got[0][0].Tag != "grp" || got[0][1].Tag != "own" {
 		t.Fatalf("schedule.Tag 应下发到未单独设标签的条目: %+v", got[0])
+	}
+	// BL-5：定时触发的批量作业必须继承任务的租户（否则跨租户可读/可续跑）。
+	if len(tenants) != 1 || tenants[0] != "tenant-x" {
+		t.Fatalf("启动钩子应收到 schedule.Tenant，实得 %v", tenants)
 	}
 
 	list, err := s.LoadSchedules()
@@ -340,7 +347,7 @@ func TestRunSchedulerLoop(t *testing.T) {
 	oldStarter := batchJobStarter.Load()
 	batchSchedulerInterval.Store(int64(10 * time.Millisecond))
 	var n atomic.Int32
-	batchJobStarter.Store(func(*Server, []batchItem) (string, int) {
+	batchJobStarter.Store(func(*Server, []batchItem, string) (string, int) {
 		n.Add(1)
 		return "job-loop", 1
 	})

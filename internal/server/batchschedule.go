@@ -36,11 +36,11 @@ var batchSchedulerInterval atomic.Int64 // 纳秒；0=默认 30s（测试可缩�
 
 // batchJobStarter 定时调度启动批量任务的钩子（生产固定走 startBatchJob；
 // 测试可替换它以避免真的拉起扫描）。
-var batchJobStarter atomic.Value // func(*Server, []batchItem) (string, int)
+var batchJobStarter atomic.Value // func(*Server, []batchItem, string) (string, int)
 
 func init() {
-	batchJobStarter.Store(func(s *Server, entries []batchItem) (string, int) {
-		return s.startBatchJob(entries)
+	batchJobStarter.Store(func(s *Server, entries []batchItem, tenant string) (string, int) {
+		return s.startBatchJobForTenant(entries, tenant)
 	})
 }
 
@@ -64,6 +64,9 @@ type Schedule struct {
 	// Tag 分组标签（additive）：执行时写入各 batchItem.Tag 与 job metadata，
 	// 供结果筛选/通知分组。
 	Tag string `json:"tag,omitempty"`
+	// Tenant 归属租户（BL-5）：token 模式下定时任务只对本租户可见、可改、可删，
+	// 触发出来的批量作业也归属该租户；空 = legacy/单机（认证关闭）。
+	Tenant string `json:"tenant,omitempty"`
 }
 
 // schedulesPath 定时任务配置文件路径；未配置数据目录时返回空串。
@@ -146,6 +149,7 @@ func normalizeSchedule(sc Schedule, now time.Time) Schedule {
 		sc.EveryMinutes = scheduleMinEveryMinutes
 	}
 	sc.Tag = strings.TrimSpace(sc.Tag)
+	sc.Tenant = strings.TrimSpace(sc.Tenant)
 	sc.CreatedAt = strings.TrimSpace(sc.CreatedAt)
 	if sc.CreatedAt == "" {
 		sc.CreatedAt = now.Format(time.RFC3339)
@@ -375,8 +379,10 @@ func (s *Server) runDueSchedules(now time.Time) int {
 		if !scheduleDue(*sc, now) {
 			continue
 		}
-		starter := batchJobStarter.Load().(func(*Server, []batchItem) (string, int))
-		jobID, _ := starter(s, scheduleEntries(*sc))
+		starter := batchJobStarter.Load().(func(*Server, []batchItem, string) (string, int))
+		// BL-5：定时触发的批量作业与状态文件归属任务自身租户（不能落进全局空租户，
+		// 否则 token 模式下别的租户能列出/续跑它）。
+		jobID, _ := starter(s, scheduleEntries(*sc), strings.TrimSpace(sc.Tenant))
 		if jobID != "" {
 			sc.LastRunAt = now.Format(time.RFC3339)
 			triggered++

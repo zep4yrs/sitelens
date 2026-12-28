@@ -36,7 +36,7 @@ type Tenant struct {
 // Validate 校验租户 ID：非空、[A-Za-z0-9._-]{1,64}、非 "."/".."；Name/Plan 可为空。
 func (t Tenant) Validate() error {
 	if !validSegment(normalizeSegment(t.ID), false) || len(t.ID) > 64 {
-		return fmt.Errorf("%w: id 必须为 1-64 位 [A-Za-z0-9._-] 且非 . / ..", ErrInvalidTenant)
+		return fmt.Errorf("%w: id 必须为 1-64 位 [A-Za-z0-9._-] 且不能是点号", ErrInvalidTenant)
 	}
 	return nil
 }

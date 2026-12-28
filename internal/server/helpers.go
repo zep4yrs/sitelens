@@ -61,7 +61,7 @@ func extractZip(f io.ReaderAt, size int64, dir string, maxFileBytes int64) error
 	}
 	const maxTotalBytes = 400 << 20 // 累计解压预算：400MB（压缩炸弹防护）
 	const maxEntries = 2000         // 条目数上限：防海量小文件 IO/inode 放大
-	var totalBytes int64
+	var totalBytes, actualTotal int64
 	entries := 0
 	for _, zf := range zr.File {
 		name := filepath.Clean(zf.Name)
@@ -105,9 +105,24 @@ func extractZip(f io.ReaderAt, size int64, dir string, maxFileBytes int64) error
 			rc.Close()
 			continue
 		}
-		_, _ = io.Copy(dst, io.LimitReader(rc, maxFileBytes+1))
+		// 预算按**实际解压字节**扣减：zip 头里的 UncompressedSize 是攻击者
+		// 可控字段，谎报 1 字节就能让上面的累计预算形同虚设（实测 330KB 的
+		// 包可落地 320MB）。写盘量以 io.Copy 的返回值为准，超限即中止。
+		written, cerr := io.Copy(dst, io.LimitReader(rc, maxFileBytes+1))
 		dst.Close()
 		rc.Close()
+		if cerr != nil {
+			_ = os.Remove(target)
+			continue
+		}
+		if written > maxFileBytes {
+			_ = os.Remove(target) // 实际解压超过单文件上限：不留半个文件
+			continue
+		}
+		actualTotal += written
+		if actualTotal > maxTotalBytes {
+			return fmt.Errorf("累计解压量超限（>%dMB），已中止", maxTotalBytes/(1<<20))
+		}
 	}
 	return nil
 }

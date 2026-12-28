@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"cnb.cool/feng-qiao/sitelens/internal/textx"
 )
 
 // 可注入点（测试用）：API 端点与页间节流。
@@ -146,7 +148,7 @@ func fetchNVDPage(client *http.Client, url, apiKey string) ([]NVDEntry, nvdPageM
 	}
 	if resp.StatusCode != 200 {
 		return nil, nvdPageMeta{}, fmt.Errorf("HTTP %d: %s", resp.StatusCode,
-			strings.TrimSpace(string(body[:min(len(body), 200)])))
+			textx.Clip(strings.TrimSpace(string(body)), 200))
 	}
 	return parseNVDPage(body)
 }

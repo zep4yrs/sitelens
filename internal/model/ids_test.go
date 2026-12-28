@@ -194,8 +194,12 @@ func TestBodyDigest(t *testing.T) {
 	if bodyDigest("") != "" {
 		t.Error("空正文摘要应为空")
 	}
-	if bodyDigest("x") != bodyDigest("x") || bodyDigest("x") == bodyDigest("y") {
+	a, b, c := bodyDigest("x"), bodyDigest("x"), bodyDigest("y")
+	if a != b || a == c {
 		t.Error("正文摘要应稳定且区分内容")
+	}
+	if len(a) != idHexLen {
+		t.Errorf("正文摘要长度应为 %d，实得 %d", idHexLen, len(a))
 	}
 	if !strings.HasPrefix(EvidenceID("blackbox", "response", "s", "u", "", 0, "x"), "ev_") {
 		t.Error("证据 ID 前缀应为 ev_")

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"cnb.cool/feng-qiao/sitelens/internal/httpx"
+	"cnb.cool/feng-qiao/sitelens/internal/textx"
 )
 
 // graphqlIntrospectionQuery 唯一允许发出的 GraphQL 请求：只读 introspection，
@@ -96,10 +97,7 @@ func DiscoverGraphQL(endpoint string, opts ...DiscoverOptions) (*Spec, error) {
 		return nil, fmt.Errorf("apispec: GraphQL 响应不是合法 JSON: %w", err)
 	}
 	if len(gr.Errors) > 0 {
-		msg := gr.Errors[0].Message
-		if len(msg) > 200 {
-			msg = msg[:200] + "…"
-		}
+		msg := textx.ClipEllipsis(gr.Errors[0].Message, 200, "…")
 		return nil, fmt.Errorf("apispec: GraphQL introspection 返回错误: %s", msg)
 	}
 	if gr.Data == nil || gr.Data.Schema == nil {

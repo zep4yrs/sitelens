@@ -1381,7 +1381,16 @@ func (s *Server) hExport(w http.ResponseWriter, r *http.Request) {
 	case "har":
 		// HAR 1.2：把证据链重建为「扫描器实际发出了什么」，可直接导入
 		// Chrome DevTools 或兼容 HAR 的工具复核；?raw=1 保留敏感头原值。
-		data, herr := buildScanHAR(rec, r.URL.Query().Get("raw") == "1")
+		//
+		// ?raw=1 会把 Cookie/Authorization/X-Token 原值写进导出文件（文档口径
+		// 「仅限本机审计」）。token 模式下 viewer 也有 report:read，若不设闸
+		// 只读角色就能把会话凭据读走——按 admin 视角（V-11 同口径）放行。
+		raw := r.URL.Query().Get("raw") == "1"
+		if raw && !isAdminRequest(r) {
+			writeJSON(w, 403, map[string]any{"error": "raw=1 保留敏感头原值，仅管理员可用"})
+			return
+		}
+		data, herr := buildScanHAR(rec, raw)
 		if herr != nil {
 			writeJSON(w, 404, map[string]any{"error": herr.Error()})
 			return

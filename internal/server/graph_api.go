@@ -18,23 +18,48 @@ import (
 	"cnb.cool/feng-qiao/sitelens/internal/model"
 )
 
+// graphForRequest 取本次请求可访问的图数据；不可访问时已写响应并返回 false。
+//
+// 统一处理三类不可用情形，避免直接解引用 nil 图指针：
+//   - 跨租户/记录不存在 → 404；
+//   - absent（该扫描未收集图）→ 404；
+//   - corrupt（图数据损坏）→ 500；
+//   - unsupported（后端不支持图，如 SQL 后端）→ 501（诚实告知能力边界）。
+func (s *Server) graphForRequest(w http.ResponseWriter, r *http.Request, id int64) (*model.ScanGraph, bool) {
+	if s.st.GetForTenant(id, tenantFromRequest(r)) == nil {
+		writeJSON(w, 404, map[string]any{"error": "记录不存在"})
+		return nil, false
+	}
+	return s.graphByID(w, id)
+}
+
+// graphByID 按扫描 id 取图（调用方已做过租户/存在性校验）。
+func (s *Server) graphByID(w http.ResponseWriter, id int64) (*model.ScanGraph, bool) {
+	g, status := s.st.GraphWithStatus(id)
+	switch status {
+	case "ok":
+		return g, true
+	case "absent":
+		writeJSON(w, 404, map[string]any{"error": "该扫描未收集结构化事实图", "scan_id": id})
+	case "corrupt":
+		writeJSON(w, 500, map[string]any{"error": "图数据损坏（无法解析）", "scan_id": id})
+	case "unsupported":
+		writeJSON(w, http.StatusNotImplemented, map[string]any{"error": "当前历史存储后端不支持结构化事实图", "scan_id": id})
+	default:
+		// 未知状态同样不可解引用：按「无图」处理，绝不 panic。
+		writeJSON(w, 404, map[string]any{"error": "该扫描未收集结构化事实图", "scan_id": id})
+	}
+	return nil, false
+}
+
 // hGraph 图摘要 + 全量实体（供前端链视图/实体表）。
 func (s *Server) hGraph(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.graphID(w, r)
 	if !ok {
 		return
 	}
-	if s.st.GetForTenant(id, tenantFromRequest(r)) == nil {
-		writeJSON(w, 404, map[string]any{"error": "记录不存在"})
-		return
-	}
-	g, status := s.st.GraphWithStatus(id)
-	switch status {
-	case "absent":
-		writeJSON(w, 404, map[string]any{"error": "该扫描未收集结构化事实图", "scan_id": id})
-		return
-	case "corrupt":
-		writeJSON(w, 500, map[string]any{"error": "图数据损坏（无法解析）", "scan_id": id})
+	g, ok := s.graphForRequest(w, r, id)
+	if !ok {
 		return
 	}
 	m, _ := s.st.GraphManifestOf(id)
@@ -84,17 +109,8 @@ func (s *Server) hGraphChain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// BL-5：跨租户读链视图一律 404。
-	if s.st.GetForTenant(id, tenantFromRequest(r)) == nil {
-		writeJSON(w, 404, map[string]any{"error": "记录不存在"})
-		return
-	}
-	g, status := s.st.GraphWithStatus(id)
-	switch status {
-	case "absent":
-		writeJSON(w, 404, map[string]any{"error": "该扫描未收集结构化事实图", "scan_id": id})
-		return
-	case "corrupt":
-		writeJSON(w, 500, map[string]any{"error": "图数据损坏", "scan_id": id})
+	g, ok := s.graphForRequest(w, r, id)
+	if !ok {
 		return
 	}
 	// 边按类型统计（前端图例用）。

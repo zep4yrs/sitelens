@@ -415,8 +415,14 @@ func (r *Runner) diffOneKey(tgt Target, key, bodyA, bodyB string) *Finding {
 // 覆盖三种常见形态：<input ... name="k" value="v">、name 在前、
 // 以及 JS 里的 "k":"v" / k = "v"。
 func extractHiddenValue(body, key string) string {
+	if key == "" {
+		return ""
+	}
+	// key 来自参数名清单（可能源自页面/接口提取），拼进正则前必须转义：
+	// 未转义时 key 里的元字符会改判据语义，甚至构造出回溯爆炸的表达式。
+	qk := regexp.QuoteMeta(key)
 	// 形态 1：input name=X ... value=Y（属性顺序任意，取该标签内 value）
-	for _, namePat := range []string{`name="` + key + `"`, `name='` + key + `'`, `name=` + key + ``} {
+	for _, namePat := range []string{`name="` + qk + `"`, `name='` + qk + `'`, `name=` + qk + `\b`} {
 		re := regexp.MustCompile(`(?is)<input[^>]*` + namePat + `[^>]*>`)
 		if m := re.FindString(body); m != "" {
 			if v := firstAttr(m, "value"); v != "" {
@@ -425,12 +431,12 @@ func extractHiddenValue(body, key string) string {
 		}
 	}
 	// 形态 2：value 在前 name 在后
-	re := regexp.MustCompile(`(?is)<input[^>]*value=["']([^"']+)["'][^>]*name=["']?` + key + `["']?[^>]*>`)
+	re := regexp.MustCompile(`(?is)<input[^>]*value=["']([^"']+)["'][^>]*name=["']?` + qk + `["']?[^>]*>`)
 	if m := re.FindStringSubmatch(body); len(m) > 1 {
 		return m[1]
 	}
 	// 形态 3：JS 对象属性 "k":"v" 或 k: 'v'
-	re = regexp.MustCompile(`(?is)["']?` + key + `["']?\s*[:=]\s*["']([0-9a-fA-F-]{4,64})["']`)
+	re = regexp.MustCompile(`(?is)["']?` + qk + `["']?\s*[:=]\s*["']([0-9a-fA-F-]{4,64})["']`)
 	if m := re.FindStringSubmatch(body); len(m) > 1 {
 		return m[1]
 	}
@@ -439,7 +445,7 @@ func extractHiddenValue(body, key string) string {
 
 // firstAttr 取标签内首个同名属性值。
 func firstAttr(tag, attr string) string {
-	re := regexp.MustCompile(`(?is)` + attr + `\s*=\s*["']([^"']*)["']`)
+	re := regexp.MustCompile(`(?is)` + regexp.QuoteMeta(attr) + `\s*=\s*["']([^"']*)["']`)
 	if m := re.FindStringSubmatch(tag); len(m) > 1 {
 		return m[1]
 	}

@@ -7,6 +7,8 @@ import (
 	"os"
 	"regexp"
 	"strings"
+
+	"cnb.cool/feng-qiao/sitelens/internal/textx"
 )
 
 // Technology 一条精编指纹（对齐 PG technologies 表）。
@@ -579,12 +581,7 @@ func (ct *compiledTech) match(ev *Evidence, mc *matchCtx) (string, string, bool)
 	return "", "", false
 }
 
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n]
-}
+func truncate(s string, n int) string { return textx.Clip(s, n) }
 
 // unescapeName 反转义规则键名中的常见正则转义（\. \-），用于 meta/头名匹配。
 func unescapeName(s string) string {

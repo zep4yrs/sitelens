@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"cnb.cool/feng-qiao/sitelens/internal/store"
+	"cnb.cool/feng-qiao/sitelens/internal/textx"
 )
 
 const (
@@ -547,8 +548,8 @@ func asStringMapString(v any) map[string]string {
 }
 
 func truncateText(s string, max int) string {
-	if len(s) <= max {
-		return s
+	if max <= 0 {
+		return ""
 	}
-	return s[:max] + "…（截断）"
+	return textx.ClipEllipsis(s, max, "…（截断）")
 }
