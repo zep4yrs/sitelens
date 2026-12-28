@@ -450,13 +450,26 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 		finish()
 		return res
 	}
-	if home.Status >= 400 {
+	// 首页 401/403 = 「需认证入口」（登录页、Basic 认证面、被保护的整站）：
+	// 这不该终止扫描——登录页是最常见的入口形态，此前直接判「目标返回 HTTP
+	// 401」让整次漏扫零产出（弱口令审计/DAST/目录探测一个都跑不到）。
+	// 改为记入 extras 后继续扫：首页正文照常参与被动检查，弱口令审计对 401
+	// 入口跑 Basic 认证爆破，DAST/目录探测照旧打同域面。
+	if home.Status == http.StatusUnauthorized || home.Status == http.StatusForbidden {
+		res.Extras["auth_gate"] = map[string]any{
+			"url": home.FinalURL, "status": home.Status,
+			"note": "入口返回需认证状态；扫描继续（登录页不终止整次扫描）",
+		}
+		emit("auth", fmt.Sprintf("入口 HTTP %d（需认证）：扫描继续，登录后页面走带会话复扫", home.Status))
+		onProgress(25, fmt.Sprintf("已采集首页（%d，需认证入口，继续）", home.Status))
+	} else if home.Status >= 400 {
 		res.Error = fmt.Sprintf("目标返回 HTTP %d", home.Status)
 		diag.end("home", dtHome, dsHome, 0)
 		finish()
 		return res
+	} else {
+		onProgress(25, fmt.Sprintf("已采集首页（%d）", home.Status))
 	}
-	onProgress(25, fmt.Sprintf("已采集首页（%d）", home.Status))
 	roCache.put(home) // 首页/种子页响应供后续只读复用（DAST benign 基线）
 	diag.end("home", dtHome, dsHome, 0)
 
@@ -1119,7 +1132,20 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 				res.Extras["netproto"] = hits
 			}
 		}
-		if opts.WeakAudit {
+		// 弱口令审计段整体隔离：登录页是外部输入最脏的一块（畸形表单、怪异
+		// 跳转、验证码页），任何一处 panic 都不该把整次漏扫带挂——这是「一轮
+		// 漏扫因为一个登录页失败」的兜底。panic 收敛成 extras["weak_audit"]
+		// 的说明 + 事件流，后续阶段照常跑。
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					log.Printf("[panic] weak audit: %v\n%s", r, debug.Stack())
+					res.Extras["weak_audit"] = map[string]any{
+						"error": "弱口令审计异常（已隔离，主扫描结果不受影响）：" + panicSummary(r),
+					}
+					emit("login", "弱口令审计异常（已隔离）："+panicSummary(r))
+				}
+			}()
 			users := loginbrute.LoadList(
 				wordlistPath(cfg, "weak_users.txt"), cfg.LoginBrute.MaxUsers)
 			pwds := loginbrute.LoadList(
@@ -1189,10 +1215,24 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 								User: h.User, Password: h.Password, URL: h.URL})
 						}
 					}
+					// 命中弱口令 → 带会话复扫登录后可访问的页面（可达性实测 +
+					// 登录后新面参数级 DAST）。此前命中就结束：登录之后的页面
+					// 匿名态第一次扫描根本看不到。失败隔离在 runPostLoginScan 内，
+					// 任何异常都只落 extras["post_login"].note。
+					if len(hits) > 0 && !cancelled() {
+						onProgress(90, "带会话复扫登录后可访问页面…")
+						live.setPhase("postlogin", "登录后复扫")
+						safePostLogin(e, cfg, opts, baseURL, lf.URL, hits[0], home.Status,
+							client, emit, res, col, cancelled)
+					}
 				}
 			}
-			// 基础认证弱口令：目录探测发现的 401 路径
+			// 基础认证弱口令：目录探测发现的 401 路径 + 入口本身 401
+			// （Basic 认证站点首页就 401，此前不在目录命中里，整站爆破不到）
 			var urls401 []string
+			if home.Status == http.StatusUnauthorized {
+				urls401 = append(urls401, home.FinalURL)
+			}
 			for _, h := range dirHits {
 				if h.Status == 401 {
 					urls401 = append(urls401, h.URL)
@@ -1218,7 +1258,7 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 					}
 				}
 			}
-		}
+		}()
 		diag.end("modules", dtMod, dsMod, 0)
 	}
 
