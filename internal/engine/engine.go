@@ -450,13 +450,26 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 		finish()
 		return res
 	}
-	if home.Status >= 400 {
+	// 首页 401/403 = 「需认证入口」（登录页、Basic 认证面、被保护的整站）：
+	// 这不该终止扫描——登录页是最常见的入口形态，此前直接判「目标返回 HTTP
+	// 401」让整次漏扫零产出（弱口令审计/DAST/目录探测一个都跑不到）。
+	// 改为记入 extras 后继续扫：首页正文照常参与被动检查，弱口令审计对 401
+	// 入口跑 Basic 认证爆破，DAST/目录探测照旧打同域面。
+	if home.Status == http.StatusUnauthorized || home.Status == http.StatusForbidden {
+		res.Extras["auth_gate"] = map[string]any{
+			"url": home.FinalURL, "status": home.Status,
+			"note": "入口返回需认证状态；扫描继续（登录页不终止整次扫描）",
+		}
+		emit("auth", fmt.Sprintf("入口 HTTP %d（需认证）：扫描继续，登录后页面走带会话复扫", home.Status))
+		onProgress(25, fmt.Sprintf("已采集首页（%d，需认证入口，继续）", home.Status))
+	} else if home.Status >= 400 {
 		res.Error = fmt.Sprintf("目标返回 HTTP %d", home.Status)
 		diag.end("home", dtHome, dsHome, 0)
 		finish()
 		return res
+	} else {
+		onProgress(25, fmt.Sprintf("已采集首页（%d）", home.Status))
 	}
-	onProgress(25, fmt.Sprintf("已采集首页（%d）", home.Status))
 	roCache.put(home) // 首页/种子页响应供后续只读复用（DAST benign 基线）
 	diag.end("home", dtHome, dsHome, 0)
 
@@ -1119,7 +1132,20 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 				res.Extras["netproto"] = hits
 			}
 		}
-		if opts.WeakAudit {
+		// 弱口令审计段整体隔离：登录页是外部输入最脏的一块（畸形表单、怪异
+		// 跳转、验证码页），任何一处 panic 都不该把整次漏扫带挂——这是「一轮
+		// 漏扫因为一个登录页失败」的兜底。panic 收敛成 extras["weak_audit"]
+		// 的说明 + 事件流，后续阶段照常跑。
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					log.Printf("[panic] weak audit: %v\n%s", r, debug.Stack())
+					res.Extras["weak_audit"] = map[string]any{
+						"error": "弱口令审计异常（已隔离，主扫描结果不受影响）：" + panicSummary(r),
+					}
+					emit("login", "弱口令审计异常（已隔离）："+panicSummary(r))
+				}
+			}()
 			users := loginbrute.LoadList(
 				wordlistPath(cfg, "weak_users.txt"), cfg.LoginBrute.MaxUsers)
 			pwds := loginbrute.LoadList(
@@ -1127,9 +1153,20 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 			// 表单弱口令：爬取阶段发现的登录表单（DVWA/pikachu 这类弱口令
 			// 靶场的入口就在表单里）。此前只做 HTTP Basic 401 审计，
 			// 表单口令完全没覆盖——这是「登录爆破未识别 DVWA 表单」的根因。
+			// 登录页一个表单都没有时（SPA 受控组件、登录接口藏在 bundle 里），
+			// 仍把首页交给弱口令审计：Brute 会在解析不到表单时走「登录请求
+			// 自动识别」（脚本字面量/游离密码框/常见登录路径 + 错误凭据探测确认）。
+			if len(loginForms) == 0 {
+				loginForms = append(loginForms, loginFormEntry{URL: home.FinalURL})
+			}
 			if len(loginForms) > 0 {
 				onProgress(89, "登录表单弱口令审计…")
+				seenLogin := map[string]bool{}
 				for _, lf := range loginForms {
+					if seenLogin[lf.URL] {
+						continue // 同一提交地址只审计一次（多页登记会重复打）
+					}
+					seenLogin[lf.URL] = true
 					if cancelled() {
 						break
 					}
@@ -1155,9 +1192,15 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 						OCRURL:      ocrURL,
 						FetchImage:  fetchImg,
 						AllowHosts:  cfg.Scan.AllowHosts,
+						// 自动识别日志走事件流：扫完想回看「为什么这个站点
+						// 认到了/没认到登录请求」，只有进度行是不够的。
+						OnDiscover: func(line string) { emit("login", "登录请求识别："+line) },
 					}, nil)
 					if lerr != nil {
-						continue // 无表单 / 验证码页：跳过，不中断其余审计
+						// 无表单 / 验证码页 / 自动识别也没认到端点：写进事件流，
+						// 否则「登录爆破识别不到登录框」只剩一句静默跳过。
+						emit("login", "登录爆破跳过 "+lf.URL+"："+lerr.Error())
+						continue
 					}
 					for _, h := range hits {
 						res.Verified = append(res.Verified, verifiedMap(map[string]any{
@@ -1172,10 +1215,24 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 								User: h.User, Password: h.Password, URL: h.URL})
 						}
 					}
+					// 命中弱口令 → 带会话复扫登录后可访问的页面（可达性实测 +
+					// 登录后新面参数级 DAST）。此前命中就结束：登录之后的页面
+					// 匿名态第一次扫描根本看不到。失败隔离在 runPostLoginScan 内，
+					// 任何异常都只落 extras["post_login"].note。
+					if len(hits) > 0 && !cancelled() {
+						onProgress(90, "带会话复扫登录后可访问页面…")
+						live.setPhase("postlogin", "登录后复扫")
+						safePostLogin(e, cfg, opts, baseURL, lf.URL, hits[0], home.Status,
+							client, emit, res, col, cancelled)
+					}
 				}
 			}
-			// 基础认证弱口令：目录探测发现的 401 路径
+			// 基础认证弱口令：目录探测发现的 401 路径 + 入口本身 401
+			// （Basic 认证站点首页就 401，此前不在目录命中里，整站爆破不到）
 			var urls401 []string
+			if home.Status == http.StatusUnauthorized {
+				urls401 = append(urls401, home.FinalURL)
+			}
 			for _, h := range dirHits {
 				if h.Status == 401 {
 					urls401 = append(urls401, h.URL)
@@ -1201,7 +1258,7 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 					}
 				}
 			}
-		}
+		}()
 		diag.end("modules", dtMod, dsMod, 0)
 	}
 
@@ -1978,6 +2035,21 @@ func collectFormSignals(doc *htmlx.Doc, pageURL string,
 		}
 		addFormTarget(action, names, f.Method, files, loginFieldsOf(f.Inputs), links, forms)
 	}
+	// <form> 之外的登录框（SPA 受控组件）：登录入口取页面自身。此前只从
+	// doc.Forms 取，这类登录页在弱口令审计里入口为零——审计根本看不到它。
+	if hasLoosePassword(doc.LooseInputs) {
+		*loginForms = append(*loginForms, loginFormEntry{URL: pageURL})
+	}
+}
+
+// hasLoosePassword 游离输入框里是否有密码框（登录框存在性判定）。
+func hasLoosePassword(inputs []htmlx.Input) bool {
+	for _, in := range inputs {
+		if in.Type == "password" {
+			return true
+		}
+	}
+	return false
 }
 
 // addFormTarget 登记一个表单探测目标；GET 表单额外合成带参 URL——

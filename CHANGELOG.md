@@ -2,6 +2,75 @@
 
 ## v5.3.4 发布后主分支维护（2026-12-28，尚未进入已发布安装包）
 
+### 登录爆破：命中后带会话复扫（登录后可访问页面不再漏）
+
+此前弱口令命中只产一条「登录表单弱口令」——命中就结束了：登录之后的页面（后台/账户页/接口）匿名态第一次扫描根本看不到，「低权 → 高权可达性」也只有图里的 `priv_change` 标注、没有实测。
+
+- 命中弱口令后用命中凭据的会话 Cookie 建带认证态客户端，从入口重新浅爬（页数上限 12，追加面不占主预算）。
+- **可达性实测**：逐页做「匿名 vs 登录后」差分——匿名 401/403 或 3xx 跳登录页、带会话 200 → 产一条 `weak-login-privilege`（`src: postlogin`，附匿名状态码与登录后状态码）；仍被拒的记进 `extras["post_login"].still_denied`。
+- 登录后新面（链接/表单）跑参数级 DAST，复用主流程同一套判定与 `cfg.DAST` 预算口径，发现标 `src: postlogin-dast`。
+- `extras["post_login"]` 汇总页数/链接/表单/新增可达/DAST 命中数；无 Set-Cookie、爬不到页面等一律落 `note`（不静默）。
+
+### 登录页不该拖垮整次扫描
+
+- **入口 401/403 不再终止扫描**：此前首页 401/403 直接 `res.Error = "目标返回 HTTP 401"` 零产出——而登录页/需认证整站是最常见的入口形态。现在记 `extras["auth_gate"]` + 事件流后继续扫（被动检查/DAST/目录探测照常跑）；非认证类 4xx（404）仍按原行为终止。
+- 入口 401 进 Basic 弱口令目标（此前只在目录探测命中里找 401，Basic 认证站点整站爆破不到）。
+- **弱口令审计段整段 panic 隔离**：`defer recover` 收敛成 `extras["weak_audit"].error` + 事件流，后续阶段照常跑；登录后复扫同样带隔离（`extras["post_login"].note`）。
+
+### 登录响应语义判定（命中判定加厚）
+
+`isSuccess` 只是「不在登录页 + 偏离失败基线」的启发式，JSON 模式更是只认 200 + 偏离：失败响应多吐一行就能误报，成功响应尺寸几乎不变就漏报。
+
+- 新增 `internal/loginbrute/semantic.go`：JSON 语义字段（`success`/`ok`、`error`、`code`/`status`、`token`/`access_token`，大小写不敏感，含数字/布尔/字符串形态）判定，**语义明确失败即否决命中**（压误报），语义明确成功即采信（压漏报）。
+- **Set-Cookie 变动**：命中响应新增了失败基线里没有的 Cookie 名（会话建立最直接的信号）同样采信。
+- 都没有信号时回退既有 `isSuccess` 启发式（既有行为不变）；判定依据追加进命中证据（`Evidence` 末尾「判定依据：…」）。
+- 表单/多步/JSON 三条通道统一走 `judgeLoginSuccess`（多步的单步收尾仍只认 3xx）。
+
+### 白盒纵深：AST 默认开 + 四语言行级污点
+
+- `audit.ast_enabled` 默认改为 **true**（非 CGO 构建 `astx.Available()=false` 自动静默回退行级，零行为差异）；CLI `-ast=false` 可显式关。
+- 行级污点（TAINT-lite）从 py/php 扩到 **js/ts/jsx/tsx、java、go**：`JS-TAINT-*`、`TS-TAINT-*`、`JAVA-TAINT-*`、`GO-TAINT-*`（sink 覆盖代码执行/命令/ SQL/XSS/路径/反序列化）。含污点传播、重赋常量清污点、净化函数豁免（`parseInt`/`encodeURIComponent`/`Integer.parseInt`/`strconv.Atoi` 等），括号未配平不替换。
+
+### 黑盒纵深：PHP 语义类再加深
+
+- 新增 `php-allowurl`（`data://` 包装器回显确认 `allow_url_include=On`；标记串以 base64 形式进探针，避免明文回显误判）、`php-pearcmd`（`pearcmd.php` 包含链可达，只读特征确认、不写文件不执行）、`php-tpl`（Smarty `{php}`/`{math}`、Twig `_self.env`、Blade `@php` 块）。
+- 三个类都进深度面序列类表（预算口径与进度条同源），判定一律「先求差、后确认」，探针不含命令/读写/外带语义。
+
+### 白盒纵深：随包 OSV 库（SCA 不再恒 unknown）
+
+- 新增 `internal/audit/osvdb/osv_db.json`（`go:embed` 内嵌进二进制，约 1.2MB / 7121 条记录，覆盖 npm / PyPI / Go / Packagist 高频包），SCA 在环境变量与仓库约定路径都取不到库时回退到内嵌库，`osv_source` 标 `embedded:internal/audit/osvdb/osv_db.json`。
+- 生成脚本 `tools/build_osv_db.py`（api.osv.dev 公开 API；只收 SEMVER/ECOSYSTEM 区间，GIT hash 区间整条丢弃）。库外的包仍是 `unknown`（不臆造）。
+
+### 登录爆破：直接识别登录请求（不再只认 `<form>`）
+
+「登录爆破经常识别不到登录框」的根因是三条：
+① `htmlx` 只收 `<form>` 内的 `<input>`，React/Vue 受控组件的登录框（无 `form` 标签）在解析层就不可见；
+② 爬虫对 `<form>` 未写 `action` 的表单登记成空字符串，引擎侧按空值丢弃；
+③ 无头渲染得到的 DOM 只合并了链接/脚本，**没有合并表单**——SPA 登录框渲染出来也进不了爆破入口。
+
+- `htmlx.Doc` 新增 `LooseInputs`（`<form>` 之外的输入框），`Doc.HasPassword` 一并计入；同时修掉 `</form>` 之后的输入框被漏扫的区间对齐 bug。
+- 爬虫：空 `action` 按 HTML 语义归一为文档自身 URL；渲染后 DOM 的表单/输入框在静态解析为空时并入；游离密码框也登记为登录表单条目。
+- 新增**登录请求自动识别**（`internal/loginbrute/discover.go`）：解析不到 `<form>` 时（或表单是从游离输入框拼出来的），从页面内联脚本、同域外链脚本（≤4 个、单包 256KB）、游离输入框、常见登录路径推断候选端点，**每个端点发一次「故意错误」凭据探测**确认它确实是登录处理器（401/403/422、登录失败语义、JSON 语义字段），再继续爆破；404/405/5xx、把登录页原样吐回的端点一律否决，候选上限 5 个。
+- 识别到的是 JSON 接口时自动转 JSON 模式（模板由字段名合成）；`415/400` 这种「不收表单体」的明确信号会自动改按 JSON 再探一次并回写编码。
+- 识别过程逐候选写进事件流（`login` 类事件 / `OnDiscover`），CLI 扫完能回看「探了哪些端点、为什么否决」，不再是静默跳过或一句「未解析到登录表单」。
+- 新增开关 `Options.AutoDiscover`（默认开）与接口参数 `/api/loginbrute` 的 `auto_discover`（默认 true，传 false 回到「只认 `<form>`」的旧行为）。
+- 弱口令审计：登录页一个表单都没有时也交给 `loginbrute.Brute`（由它走自动识别），并对登记到的登录入口去重。
+
+### 白盒纵深：净化器（sanitizer）
+
+行级正则不看上下文，`echo htmlspecialchars($_GET['name'])` 照样命中 `PHP-XSS` —— 误报压不下来，规则再多也是噪声。
+
+- 新增按通道分类的 PHP 净化器表（`internal/audit/sanitizer.go`）：`htmlspecialchars`/`htmlentities`/`strip_tags`/`urlencode`/`json_encode` → XSS；`intval`/`floatval`/`abs`/`mysqli_real_escape_string`/`pg_escape_string`/`addslashes` → SQL；`escapeshellarg`/`escapeshellcmd` → 命令；`basename`/`realpath` → 路径；`intval` 亦覆盖 SSRF/重定向。
+- 行级规则判定前先做净化豁免：净化调用被整体抹掉后行内不再含请求参数 → 该参数已被对应通道净化，不报（snippet 仍取原行，可读性不变）。括号未配平时不出手，宁可漏净化也不误删整行。
+- PHP 行级污点（`PHP-TAINT-*`）同步：`$x = htmlspecialchars($_GET['x'])` / `$id = intval(...)` 不再标污点；sink 行里被净化器包裹的变量同样不算污点流入。
+- 净化器只作用于自己那条通道（`escapeshellarg` 不净化 XSS、`htmlspecialchars` 不净化命令），白名单外的函数一律不当净化器。
+
+### 黑盒纵深：PHP 语义类探针
+
+- 深度面新增 `php-ssti`（Twig / Blade / Smarty 模板表达式求值，5 个探针，含 Blade `{!! !!}`、Blade `@php`、Twig `{% set %}`）与 `php-deser`（PHP 序列化对象 / `phar://` 入口，3 个探针）。
+- 判定一律「先求差、后确认」：乘积/特征必须在基线里没有，且不是探针自身字面量回显；探针只含算术表达式与标记串，不含命令执行/读写/外带语义。
+- 两个类都接进深度面序列类表（预算口径与进度条同源）。
+
 ### 审计豁免（AU-04）
 
 - `.sitelens.yml` 新增 `audit.waivers`：规则 ID（精确 / `GO-*` 前缀 / `*` 全通配）+ 文件 glob + 理由 + 可选条数上限（`count`，防止一条配置清空整类规则）。被豁免的发现不进 `findings`，但报告新增 `waived` 段（条数 + 规则/文件/行号/来源/理由），豁免必须可审计。

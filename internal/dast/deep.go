@@ -988,6 +988,10 @@ func judgeDeep(kind string, resp *Resp, baseline string, tgt Target, payload ...
 		// PHP 包装器文件包含（php://filter）：与 traversal 互补，判定在
 		// php.go（base64 解码后比对特征，宁少报不误报）。
 		return judgePHPFilter(resp, baseline, pl)
+	case "php-ssti", "php-deser", "php-allowurl", "php-pearcmd", "php-tpl":
+		// PHP 语义类（模板注入/反序列化入口/allow_url_include/pearcmd 包含链）：
+		// 判定在 php_semantic.go。
+		return judgePHPSemantic(kind, resp, baseline, pl)
 	case "log4j":
 		if m := matchMarkerNotIn(resp.Body, baseline, pl, log4jMarkers); m != "" {
 			return &Finding{
@@ -1145,6 +1149,11 @@ func deepProbeClasses() []struct {
 		{"log4j", log4jProbes},
 		{"cmd-echo", cmdEchoAll()},
 		{"php-lfi", phpFilterProbes},
+		{"php-ssti", phpSSTIProbes},
+		{"php-deser", phpDeserProbes},
+		{"php-allowurl", phpAllowURLProbes},
+		{"php-pearcmd", phpPearcmdProbes},
+		{"php-tpl", phpTplProbes},
 	}
 }
 

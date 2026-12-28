@@ -123,6 +123,8 @@ audit:
   max_files: 800
   max_file_kb: 512
   max_findings_per_rule: 50
+  ast_enabled: true          # AST 污点分析（默认开；非 CGO 构建自动回退行级正则）
+                             # 行级污点（TAINT-lite）覆盖 py/php/js/ts/java/go 并始终生效
   # 审计豁免（AU-04）：已确认的误报/已接受风险，命中即移出 findings 但留痕
   # （报告里多一个 waived 段：条数 + 规则/文件/行号/理由），不静默吞告警。
   # rule 支持前缀通配（GO-*）与全通配（*）；file 为相对路径 glob，省略=任意文件；

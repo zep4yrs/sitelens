@@ -106,6 +106,40 @@ func New(client *httpx.Client, opts config.CrawlerConfig, homeURL string) *Crawl
 	return &Crawler{client: client, opts: opts, homeHost: host, start: time.Now()}
 }
 
+// loosePasswordForm 把文档里游离的密码框输入组装成一个登录表单条目。
+func loosePasswordForm(inputs []htmlx.Input, pageURL string) (Form, bool) {
+	var pwd, user string
+	var names, loginF []string
+	for _, in := range inputs {
+		if in.Name == "" {
+			continue
+		}
+		if len(names) < 16 {
+			names = append(names, in.Name)
+		}
+		if in.Type == "password" {
+			if pwd == "" {
+				pwd = in.Name
+			}
+			continue
+		}
+		low := strings.ToLower(in.Name)
+		if user == "" && (strings.Contains(low, "user") || strings.Contains(low, "login") ||
+			strings.Contains(low, "email") || strings.Contains(low, "account") || low == "uname") {
+			user = in.Name
+		}
+	}
+	if pwd == "" {
+		return Form{}, false
+	}
+	loginF = []string{pwd}
+	if user != "" {
+		loginF = []string{user, pwd}
+	}
+	return Form{Action: pageURL, Method: "POST", HasPwd: true,
+		Fields: len(names), Names: names, LoginFields: loginF}, true
+}
+
 // Renderer 无头渲染接口（SPA 支持；chromedp 实现见 internal/headless）。
 type Renderer interface {
 	// Render 拉取并执行页面 JS，返回渲染后的 HTML；失败返回 ok=false。
@@ -233,6 +267,19 @@ func (c *Crawler) Crawl(home *httpx.Response, extraSeeds []string) *Result {
 				// 渲染后 DOM 的外链脚本/内联脚本同样参与路由提取（SPA 路由
 				// 常由 JS 动态挂载，静态 HTML 里看不到）。
 				doc.ScriptSrcs = append(doc.ScriptSrcs, rd.ScriptSrcs...)
+				// 渲染后的表单/输入框必须并入「静态解析为空」的场景——SPA 的
+				// 登录框只在渲染后 DOM 里出现，不合并则登录爆破与弱口令审计
+				// 永远看不到它（「识别不到登录框」的主因之一）。
+				if len(doc.Forms) == 0 {
+					doc.Forms = rd.Forms
+					doc.HasPassword = rd.HasPassword
+				}
+				if len(doc.LooseInputs) == 0 {
+					doc.LooseInputs = rd.LooseInputs
+				}
+				if rd.HasPassword && !doc.HasPassword {
+					doc.HasPassword = true
+				}
 			}
 		}
 
@@ -261,6 +308,11 @@ func (c *Crawler) Crawl(home *httpx.Response, extraSeeds []string) *Result {
 				if ru, err := base.Parse(act); err == nil {
 					act = ru.String()
 				}
+			}
+			if act == "" {
+				// 空 action 按 HTML 语义提交到文档自身（与此前引擎 collectFormSignals
+				// 的 resolveAction 口径一致），否则这类表单在引擎侧被整体丢弃。
+				act = resp.FinalURL
 			}
 			names := make([]string, 0, len(f.Inputs))
 			var files, loginF []string
@@ -301,6 +353,11 @@ func (c *Crawler) Crawl(home *httpx.Response, extraSeeds []string) *Result {
 				HasPwd: f.HasPassword, Fields: len(f.Inputs),
 				Names: names, FileFields: files, LoginFields: loginF,
 			})
+		}
+		// <form> 之外的密码框（React/Vue 受控登录框）：登记为登录表单，
+		// Action 取页面自身——否则这类登录页在引擎侧「登录表单入口」为零。
+		if f, ok := loosePasswordForm(doc.LooseInputs, resp.FinalURL); ok {
+			res.Forms = append(res.Forms, f)
 		}
 
 		// SPA/JS 路由发现（CP-01）：内联脚本 + 同域外链脚本中的路由字符串

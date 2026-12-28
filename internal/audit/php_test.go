@@ -198,7 +198,9 @@ func TestPHPTaintIntegratedInRun(t *testing.T) {
 }
 
 // TestSCAComposerLock composer.lock → Packagist 依赖（packages / packages-dev）。
+// 显式指向不存在的 OSV 库，锁住「无库 → unknown」分支（内嵌库存在时也要可测）。
 func TestSCAComposerLock(t *testing.T) {
+	t.Setenv(scaOSVDBEnv, filepath.Join(t.TempDir(), "no-osv.json"))
 	dir := t.TempDir()
 	writeAuditFile(t, dir, "composer.lock", `{
   "content-hash": "abc",

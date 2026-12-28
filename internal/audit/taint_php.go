@@ -72,6 +72,12 @@ func phpTaintFile(filePath string, lines []string) []Finding {
 				continue // `$a == $b` 比较语句：不是赋值
 			}
 			varName := "$" + m[1]
+			// 净化器优先（白盒纵深第一道降噪）：`$id = intval($_GET['id'])`
+			// `$x = htmlspecialchars($_GET['x'])` 的右值已被消毒，不再标污点。
+			if sanitizedAny(rhs) {
+				delete(tainted, varName)
+				continue
+			}
 			if phpSrcRe.MatchString(rhs) {
 				tainted[varName] = lineNo
 				continue
@@ -96,8 +102,11 @@ func phpTaintFile(filePath string, lines []string) []Finding {
 		if sink == "" {
 			continue
 		}
+		// 行内净化器包裹的参数不算污点流入：`system("ls " . escapeshellarg($x))`
+		// 里 $x 已消毒，抹掉净化调用后再看还剩哪些污点变量。
+		scanCode := stripSanitizedCalls(code)
 		reported := map[string]bool{}
-		for _, w := range phpWordRe.FindAllString(code, -1) {
+		for _, w := range phpWordRe.FindAllString(scanCode, -1) {
 			defLine, ok := tainted[w]
 			if !ok || defLine >= lineNo || reported[w] {
 				continue

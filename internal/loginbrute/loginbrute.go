@@ -39,6 +39,10 @@ type Form struct {
 	CaptchaField string
 	HasCaptcha   bool
 	Hidden       map[string]string
+	// Loose 表单不是靠 <form> 解析出来的，而是页面里游离的输入框
+	// （React/Vue 受控组件）。这类「表单」的提交地址只是猜的（页面自身），
+	// 实际提交走 JS——所以优先走登录请求自动识别，识别不到才退回它。
+	Loose bool
 }
 
 // analyze 从页面文档挑选最像登录表单的候选（无 form 标签时全文兜底）。
@@ -48,8 +52,8 @@ func analyze(doc *htmlx.Doc, baseURL string) *Form {
 		score int
 	}
 	var cands []cand
-	scan := func(inputs []htmlx.Input, action, method string) {
-		f := &Form{Action: action, Method: method, Hidden: map[string]string{}}
+	scan := func(inputs []htmlx.Input, action, method string, loose bool) {
+		f := &Form{Action: action, Method: method, Hidden: map[string]string{}, Loose: loose}
 		userFound := false
 		for _, in := range inputs {
 			switch in.Type {
@@ -93,11 +97,11 @@ func analyze(doc *htmlx.Doc, baseURL string) *Form {
 		cands = append(cands, cand{f, score})
 	}
 	for _, form := range doc.Forms {
-		scan(form.Inputs, resolveRef(baseURL, form.Action), form.Method)
+		scan(form.Inputs, resolveRef(baseURL, form.Action), form.Method, false)
 	}
 	if len(cands) == 0 {
-		// JS 渲染站兜底：文档范围找密码框
-		scan(allInputs(doc), baseURL, "POST")
+		// 无 <form> 的登录框（React/Vue 受控组件）：用游离输入框按页面自身提交
+		scan(doc.LooseInputs, baseURL, "POST", true)
 	}
 	if len(cands) == 0 {
 		return nil
@@ -347,6 +351,14 @@ type Options struct {
 	// MultiStep 启用两步登录（先提交用户名 → 再提交密码），仅表单模式生效。
 	// 第二步表单优先从第一步响应中自动发现；显式字段见 BruteMultiStep。
 	MultiStep bool
+	// AutoDiscover 登录请求自动识别（additive；nil = 默认开启）。
+	// 登录页解析不到含密码框的 <form> 时（SPA 受控组件、JS 接管提交、
+	// 只有用户名框），不再直接报错，而是从脚本字面量/游离输入框/常见登录
+	// 路径推断候选端点，每个端点发一次**错误凭据**探测确认其确为登录处理器，
+	// 再用确认到的端点与字段继续爆破。显式 false 关闭（行为回到只认表单）。
+	AutoDiscover *bool
+	// OnDiscover 自动识别过程日志（每候选一行「确认/否决 + 依据」；nil = 静默）。
+	OnDiscover func(line string)
 	// OnFailure 失败尝试回调（LB-02 可观测出口；nil = 静默）。
 	// 事件只含分类/状态/用户名，不含口令。
 	OnFailure func(FailureEvent)
@@ -416,10 +428,32 @@ func Brute(p Poster, opts Options, onProgress func(done, total int, msg string))
 	}
 	doc := htmlx.Parse(pageBody)
 	form, diag := AnalyzeWithDiag(doc, pageURL)
-	if form == nil {
+	// 游离输入框拼出来的「表单」提交地址只是猜的（页面自身），实际提交由 JS
+	// 打到一个接口——先用登录请求自动识别确认真正的端点，认不到再退回它。
+	// 一个页面只探一次候选（不重复发错误凭据 POST）。
+	var cand *LoginCandidate
+	var derr error
+	if form == nil || form.Loose {
+		cand, derr = autoDiscover(p, &opts, pageURL, pageBody, doc)
+	}
+	if cand != nil {
+		if cand.Encoding == "json" {
+			// 识别到的是 JSON 登录接口：转交 JSON 模式（模板由字段名合成）
+			opts.JSONEndpoint = cand.URL
+			opts.JSONTemplate = `{"` + cand.UserField + `":"{user}","` + cand.PassField + `":"{pass}"}`
+			opts.AutoDiscover = boolPtr(false)
+			onProgress(1, 1, "自动识别到 JSON 登录接口 "+cand.URL+"（字段 "+cand.UserField+"/"+cand.PassField+"）")
+			return JSONBrute(p, opts, onProgress)
+		}
+		form = &Form{Action: cand.URL, Method: "POST",
+			UserField: cand.UserField, PassField: cand.PassField,
+			Hidden: cand.Extra}
+		formSrc = "自动识别"
+		onProgress(1, 1, "自动识别到登录请求 "+cand.URL+"（字段 "+cand.UserField+"/"+cand.PassField+"）")
+	} else if form == nil {
 		return nil, fmt.Errorf("未解析到含密码框的登录表单（%s：表单 %d 个，输入框 %d 个，密码框 %d 个）。"+
-			"若页面由 JS 动态渲染登录框，请在 crawler.headless 开启无头渲染后重试",
-			formSrc, diag.Forms, diag.Inputs, diag.Passwords)
+			"若页面由 JS 动态渲染登录框，请在 crawler.headless 开启无头渲染后重试。"+
+			"登录请求自动识别亦未确认可用端点：%v", formSrc, diag.Forms, diag.Inputs, diag.Passwords, derr)
 	}
 	if form.CaptchaField != "" && opts.OCRURL == "" {
 		return nil, fmt.Errorf("登录表单含验证码字段（%s）但未配置识别服务；"+
@@ -486,8 +520,9 @@ func Brute(p Poster, opts Options, onProgress func(done, total int, msg string))
 			baselineFields[form.CaptchaField] = code
 		}
 	}
-	bStatus, bBody, _, berr := postFormFull(p, form.Action, baselineFields)
+	bStatus, bBody, bHeader, berr := postFormFull(p, form.Action, baselineFields)
 	baseSize := len(bBody)
+	base := newLoginBaseline(bStatus, bBody, bHeader)
 	if berr != nil {
 		bStatus = 0
 	}
@@ -539,9 +574,12 @@ func Brute(p Poster, opts Options, onProgress func(done, total int, msg string))
 			return hits, fmt.Errorf("检测到锁号/限流信号（%s）：已立即停止对 %s 的爆破"+
 				"（已尝试 %d/%d 组）。请稍后人工复核，避免锁死真实账号", sig, pageURL, i+1, len(combos))
 		}
-		if isSuccess(rStatus, rBody, bStatus, baseSize) {
+		if ok, why := judgeLoginSuccess(rStatus, rBody, rHeader, base); ok {
 			onProgress(i+2, total, progress) // 命中：不标失败
 			ev := formEvidence(form.Action, fields, rStatus, rBody, rHeader, bStatus, baseSize)
+			if why != "" {
+				ev.Summary += "；判定依据：" + why
+			}
 			hits = append(hits, Hit{
 				User: c.u, Password: c.pw, URL: form.Action,
 				Note:     submitTargetNote,
@@ -642,6 +680,9 @@ func allInputs(doc *htmlx.Doc) []htmlx.Input {
 	for _, f := range doc.Forms {
 		out = append(out, f.Inputs...)
 	}
+	// <form> 之外的输入框（React/Vue 受控登录框）同样算：只认 form 内输入时
+	// 这类页面的多步登录/用户名优先页完全不可见。
+	out = append(out, doc.LooseInputs...)
 	return out
 }
 

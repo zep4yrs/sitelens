@@ -312,13 +312,16 @@ func run(root string, cfg config.AuditConfig, opts RunOptions,
 			}
 		}
 
-		// TAINT-lite：污点数据流追踪（.py / .php，行级近似）
-		if (ext == "py" || ext == "php") && taintHits < cfg.MaxFindingsPerRule {
+		// TAINT-lite：污点数据流追踪（行级近似；py/php/js/ts/java/go）
+		if taintHits < cfg.MaxFindingsPerRule {
 			var tf []Finding
-			if ext == "php" {
+			switch ext {
+			case "php":
 				tf = phpTaintFile(fp, lines)
-			} else {
+			case "py":
 				tf = taintFile(fp, lines)
+			case "js", "ts", "jsx", "tsx", "java", "go":
+				tf = langTaintFile(fp, lines, tailLangExt(ext))
 			}
 			for _, f := range tf {
 				if taintHits >= cfg.MaxFindingsPerRule {
@@ -335,7 +338,18 @@ func run(root string, cfg config.AuditConfig, opts RunOptions,
 				continue
 			}
 			for n, line := range lines {
-				if m := r.Re.FindString(line); m != "" {
+				// 净化器降噪（仅 PHP）：行级正则不看上下文，`echo
+				// htmlspecialchars($_GET['x'])` 会照样命中 PHP-XSS。判定前把
+				// 「净化器调用整体」抹成占位符；snippet 仍取原行（可读性不变）。
+				evalLine := line
+				if ruleExt == "php" {
+					var done bool
+					evalLine, done = phpSanitizedLine(line)
+					if done {
+						continue
+					}
+				}
+				if m := r.Re.FindString(evalLine); m != "" {
 					if ruleHits[r.ID] >= cfg.MaxFindingsPerRule {
 						break
 					}

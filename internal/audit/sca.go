@@ -6,11 +6,12 @@
 //   - requirements*.txt     （PyPI，只认 name==version 精确版本）
 //   - composer.lock         （Packagist，packages / packages-dev 的 name+version）
 //
-// 漏洞查询：**只有存在本地 OSV 库时才查**。库路径优先取环境变量
-// SITLENS_OSV_DB，其次仓库内约定路径 data/osv_db.json / data/state/osv_db.json。
-// 库不存在（当前仓库即如此：没有 internal/osv 包、也没有 osv-sync 落盘的
-// 包→漏洞库）时，报告 status="unknown"，只输出依赖清单并明确标注漏洞状态
-// 未知——不联网、不臆造漏洞。本地库格式（最小 JSON）：
+// 漏洞查询：有 OSV 库才查。库来源按优先级：环境变量 SITLENS_OSV_DB →
+// 仓库约定路径 data/osv_db.json / data/state/osv_db.json → **随包内嵌库**
+// （internal/audit/osvdb/osv_db.json，go:embed：二进制自带一份高频包漏洞库，
+// 任何工作目录都查得到，不再依赖用户自己同步）。三者都没有时才
+// status="unknown"，只输出依赖清单并明确标注漏洞状态未知——不联网、不臆造
+// 漏洞。本地库格式（最小 JSON）：
 //
 //	{"vulns":[{"id":"GHSA-xxxx","summary":"...","severity":"high",
 //	           "ecosystem":"Go","package":"golang.org/x/text",
@@ -21,6 +22,7 @@
 package audit
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -482,8 +484,14 @@ func uniqueSorted(in []string) []string {
 	return out
 }
 
-// loadLocalOSVDB 加载本地 OSV 库：环境变量优先，其次仓库约定候选。
-// 返回 nil 表示无本地库可用（调用方标 unknown）。
+//go:embed osvdb/osv_db.json
+var embeddedOSVDB []byte
+
+// embeddedOSVSource 内嵌 OSV 库来源标识（写进报告 osv_source）。
+const embeddedOSVSource = "embedded:internal/audit/osvdb/osv_db.json"
+
+// loadLocalOSVDB 加载 OSV 库：环境变量 → 仓库约定候选 → 随包内嵌库。
+// 返回 nil 表示无库可用（调用方标 unknown）。
 func loadLocalOSVDB() (*osvDB, string) {
 	if p := strings.TrimSpace(os.Getenv(scaOSVDBEnv)); p != "" {
 		if db, err := readOSVDB(p); err == nil {
@@ -499,6 +507,10 @@ func loadLocalOSVDB() (*osvDB, string) {
 			return db, p
 		}
 	}
+	// 随包内嵌库：缺字段/坏 JSON 一律当没有（宁少报，不臆造）。
+	if db, err := readOSVDBBytes(embeddedOSVDB); err == nil {
+		return db, embeddedOSVSource
+	}
 	return nil, ""
 }
 
@@ -510,6 +522,11 @@ func readOSVDB(path string) (*osvDB, error) {
 	if err != nil {
 		return nil, err
 	}
+	return readOSVDBBytes(data)
+}
+
+// readOSVDBBytes 解析 OSV 库字节（文件与内嵌库共用同一套校验）。
+func readOSVDBBytes(data []byte) (*osvDB, error) {
 	var raw struct {
 		Vulns *[]osvRecord `json:"vulns"`
 	}
