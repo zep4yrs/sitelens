@@ -180,7 +180,9 @@ func (e *Engine) runPostLoginScan(cfg *config.Config, opts Options, baseURL, log
 			LoginFields: f.LoginFields, Method: strings.ToLower(f.Method),
 		})
 	}
-	if len(links) > 0 || len(forms) > 0 {
+	// DAST 只在本次扫描开了 DAST 时跑：只用 WeakAudit 的扫描不该被塞进
+	// 大量参数级探针（可达性差分才是这一段的必产出）。
+	if opts.DAST && (len(links) > 0 || len(forms) > 0) {
 		deepOn := cfg.DAST.DeepProbes
 		r := dast.New(dastFetcher{c: sc, blocked: newBlockedTracker(), live: nil}, dast.Options{
 			MaxParams:         cfg.DAST.MaxParams,
