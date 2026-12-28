@@ -26,6 +26,7 @@ type Config struct {
 	Netsec     NetsecConfig     `yaml:"netsec"`
 	LoginBrute LoginBruteConfig `yaml:"loginbrute"`
 	Audit      AuditConfig      `yaml:"audit"`
+	AutoFix    AutoFixConfig    `yaml:"autofix"`
 	Batch      BatchConfig      `yaml:"batch"`
 	Web        WebConfig        `yaml:"web"`
 	Store      StoreConfig      `yaml:"store"`
@@ -274,6 +275,14 @@ type AuditConfig struct {
 	ASTEnabled         bool `yaml:"ast_enabled"`           // AST 污点分析（4.0 P3，需 CGO 构建；关=仅行级正则）
 }
 
+// AutoFixConfig controls optional, offline remediation guidance. A proposal
+// never grants permission to modify a source file.
+type AutoFixConfig struct {
+	Enabled        bool `yaml:"enabled" json:"enabled"`
+	MaxSuggestions int  `yaml:"max_suggestions" json:"max_suggestions"`
+	SARIFFixes     bool `yaml:"sarif_fixes" json:"sarif_fixes"`
+}
+
 // BatchConfig 批量扫描。
 type BatchConfig struct {
 	MaxURLs int `yaml:"max_urls"` // 单批 URL 数上限
@@ -394,7 +403,8 @@ func Default() *Config {
 			MaxArchiveMB: 20, MaxFiles: 800, MaxFileKB: 512,
 			MaxFindingsPerRule: 50, ASTEnabled: false, // 默认关：与 3.0 行级行为一致；开启需 CGO 构建
 		},
-		Batch: BatchConfig{MaxURLs: 50, Workers: 3},
+		AutoFix: AutoFixConfig{MaxSuggestions: 200, SARIFFixes: true},
+		Batch:   BatchConfig{MaxURLs: 50, Workers: 3},
 		Web: WebConfig{
 			Listen: "127.0.0.1:5000", HistoryLimit: 50,
 			HistoryCap: 200, ShutdownSec: 5, AuthMode: "none",
@@ -488,7 +498,7 @@ var knownTopKeys = map[string]bool{
 	"intel": true, "netsec": true, "loginbrute": true, "audit": true,
 	"batch": true, "web": true, "store": true, "active": true, "modules": true,
 	"auth": true, "ssrf": true, "oob": true, "exploit": true, "ml": true,
-	"feedback": true,
+	"feedback": true, "autofix": true,
 }
 
 // LoadOrDefault 加载配置；出错时 stderr 告警并使用默认值
@@ -580,6 +590,8 @@ func (c *Config) fillDefaults() {
 	fillInt(&c.Audit.MaxFiles, d.Audit.MaxFiles)
 	fillInt(&c.Audit.MaxFileKB, d.Audit.MaxFileKB)
 	fillInt(&c.Audit.MaxFindingsPerRule, d.Audit.MaxFindingsPerRule)
+	fillInt(&c.AutoFix.MaxSuggestions, d.AutoFix.MaxSuggestions)
+	c.AutoFix.MaxSuggestions = min(c.AutoFix.MaxSuggestions, 500)
 
 	fillInt(&c.Batch.MaxURLs, d.Batch.MaxURLs)
 	fillInt(&c.Batch.Workers, d.Batch.Workers)

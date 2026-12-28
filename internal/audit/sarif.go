@@ -88,7 +88,8 @@ func ToSARIF(rep *Report, toolVersion string) ([]byte, error) {
 	}
 
 	results := make([]sarifResult, 0, len(rep.Findings))
-	for _, f := range rep.Findings {
+	fixes := rep.allowedFixes()
+	for index, f := range rep.Findings {
 		uri := normalizeSARIFURI(f.File)
 		line := f.Line
 		if line < 1 {
@@ -109,6 +110,10 @@ func ToSARIF(rep *Report, toolVersion string) ([]byte, error) {
 				ArtifactLocation: sarifArtifactLocation{URI: uri},
 				Region:           sarifRegion{StartLine: line},
 			}}}
+		}
+		if fix, ok := fixes[index]; ok {
+			res.Fixes = []sarifFix{fix}
+			res.Properties = map[string]string{"autofix": "unverified"}
 		}
 		results = append(results, res)
 	}
@@ -249,6 +254,8 @@ type sarifResult struct {
 	Message             sarifText         `json:"message"`
 	Locations           []sarifLocation   `json:"locations,omitempty"`
 	PartialFingerprints map[string]string `json:"partialFingerprints"`
+	Fixes               []sarifFix        `json:"fixes,omitempty"`
+	Properties          map[string]string `json:"properties,omitempty"`
 }
 
 type sarifLocation struct {

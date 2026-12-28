@@ -124,6 +124,11 @@ audit:
   max_file_kb: 512
   max_findings_per_rule: 50
 
+autofix:
+  enabled: false             # 仅建议，绝不自动写回源文件
+  max_suggestions: 200       # 单次最多 500 条
+  sarif_fixes: true          # 仅输出已核对上下文的高置信补丁，仍需人工验证
+
 batch:
   max_urls: 50
   workers: 3

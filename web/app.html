@@ -235,6 +235,7 @@
 <meta name="view-transition" content="same-origin">
 <link rel="stylesheet" href="/css/app.css">
 <link rel="stylesheet" href="/css/studio.css">
+<link rel="stylesheet" href="/css/audit-review.css">
 <script defer src="/js/studio.js"></script>
 </head>
 <body data-sl-page="app">
@@ -372,9 +373,9 @@
       <div class="audit-src-row">
         <div class="dropzone dz-mini" id="audit-dz" style="flex:1" role="button" tabindex="0"
              aria-label="选择文件或拖入文件夹" data-i18n-aria-label="a11y_dropzone" data-sl-activate>
-          <input id="audit-files" type="file" multiple style="display:none" accept=".zip,.py,.js,.php" aria-label="选择源码文件">
+          <input id="audit-files" type="file" multiple style="display:none" accept=".zip,.py,.js,.jsx,.ts,.tsx,.java,.go,.php" aria-label="选择源码文件">
           <svg class="dz-mini-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
-          <span class="dz-mini-txt">点击或拖入文件 / 文件夹<span class="dz-mini-sub">.zip / .py / .js / .php</span></span>
+          <span class="dz-mini-txt" title="支持 ZIP、Go、Java、JS、TS、PHP 和 Python">拖入源码或文件夹<span class="dz-mini-sub">支持 ZIP 或源码文件</span></span>
         </div>
         <button type="button" class="btn tw-run ghost-lite dz-dir-btn" id="audit-dir-btn" title="选择整个项目文件夹"
                 aria-label="选择整个项目文件夹" data-i18n-aria-label="a11y_dir_btn">
@@ -384,6 +385,10 @@
       </div>
       <div class="dz-names mono" id="audit-names"></div>
       <div class="audit-tree" id="audit-tree"></div>
+      <div id="audit-fix-pref" class="af-pref">
+        <span>AutoFix 修复建议</span>
+        <a href="/settings?section=autofix#engine" id="audit-fix-settings">查看设置</a>
+      </div>
       <button class="btn tw-run" id="audit-go" onclick="runAudit()"><span class="arr" aria-hidden="true">▷</span> <span data-i18n="btn_audit_start">开始审计</span></button>
       <p class="tw-run-hint">本地静态分析 · 审计后即删</p>
     </section>
@@ -407,6 +412,7 @@
       <span id="st-state">idle</span>
       <span id="st-msg">等待目标</span>
       <span id="st-time"></span>
+      <span id="audit-state" role="status">源码审计 · 等待文件</span>
       <button type="button" class="btn ghost small sl-keys-btn" id="sl-keys-btn"
               data-sl-dialog-open="sl-keys-dialog" aria-haspopup="dialog"
               aria-label="键盘快捷键" data-i18n-aria-label="a11y_keys_btn"
@@ -451,6 +457,7 @@
       </section>
       <!-- 源码审计：Monaco 画布 + 发现面板 -->
       <section class="tw-canvaspane" data-pane="audit">
+        <div id="audit-review-bar" hidden></div>
         <div class="audit-work">
           <div class="audit-edwrap">
             <div class="audit-editor" id="audit-editor"></div>
@@ -528,6 +535,7 @@
 <script src="/js/app.js"></script>
 <script src="/js/triage.js"></script>
 <script src="/js/tasks.js"></script>
+<script src="/js/audit-review.js"></script>
 <script src="/js/audit.js"></script>
 <script src="/js/batch.js"></script>
 </body>

@@ -77,7 +77,8 @@ func resolveOverridesPath(dataDir, raw string) (string, error) {
 // 注意：不能用 string 的零值判断——旧前端在"没动 token 输入框"时也会传空串，
 // 那会把已配置的 token 清掉（用户从有鉴权变成无鉴权）。
 type settingsConfig struct {
-	Web struct {
+	AutoFix *config.AutoFixConfig `json:"autofix,omitempty"`
+	Web     struct {
 		Listen   string  `json:"listen"`
 		APIToken *string `json:"api_token,omitempty"`
 	} `json:"web"`
@@ -116,6 +117,8 @@ func (s *Server) settingsCfg() settingsConfig {
 	var v settingsConfig
 	if cfg != nil {
 		v.Web.Listen = cfg.Web.Listen
+		fix := cfg.AutoFix
+		v.AutoFix = &fix
 		v.Crawler.MaxPages = cfg.Crawler.MaxPages
 		v.Crawler.RespectRobots = cfg.Crawler.RespectRobots
 		v.Crawler.MaxLinksPerPage = cfg.Crawler.MaxLinksPerPage
@@ -161,6 +164,9 @@ func (s *Server) applySettings(v settingsConfig) {
 		newCfg.Crawler.MaxPages = v.Crawler.MaxPages
 	}
 	newCfg.Crawler.RespectRobots = v.Crawler.RespectRobots
+	if v.AutoFix != nil {
+		newCfg.AutoFix = *v.AutoFix
+	}
 	if v.Crawler.MaxLinksPerPage > 0 {
 		newCfg.Crawler.MaxLinksPerPage = v.Crawler.MaxLinksPerPage
 	}
@@ -235,6 +241,9 @@ func (s *Server) persistSettings(v settingsConfig) error {
 	if v.Web.APIToken != nil {
 		updates["web"]["api_token"] = *v.Web.APIToken
 	}
+	if v.AutoFix != nil {
+		updates["autofix"] = map[string]any{"enabled": v.AutoFix.Enabled, "max_suggestions": v.AutoFix.MaxSuggestions, "sarif_fixes": v.AutoFix.SARIFFixes}
+	}
 	out, err := config.UpsertYAMLSections(data, updates)
 	if err != nil {
 		return err
@@ -260,6 +269,7 @@ func (s *Server) hSettingsGet(w http.ResponseWriter, r *http.Request) {
 		"web": c.Web, "crawler": c.Crawler, "scan": c.Scan, "checks": c.Checks,
 		"exploit": c.Exploit, "intel": c.Intel, "batch": c.Batch, "ml": c.ML,
 		"api_token_set": tokenSet,
+		"autofix":       c.AutoFix,
 		"note":          "保存后：扫描/爬取/Token 立即生效；监听地址需重启服务",
 	}
 	// config_path 含主机用户名/目录结构，仅 admin（none 模式按本机单用户处理）可见。
@@ -285,6 +295,10 @@ func (s *Server) hSettingsPut(w http.ResponseWriter, r *http.Request) {
 	}
 	if v.Web.Listen == "" || v.Crawler.MaxPages <= 0 {
 		writeJSON(w, 400, map[string]any{"error": "listen 与 max_pages 必填"})
+		return
+	}
+	if v.AutoFix != nil && (v.AutoFix.MaxSuggestions < 1 || v.AutoFix.MaxSuggestions > 500) {
+		writeJSON(w, 400, map[string]any{"error": "AutoFix 建议数量上限应为 1 到 500 的整数"})
 		return
 	}
 	// BUG-006：overrides_path 会被 OSV 同步当落盘路径使用，必须限定在

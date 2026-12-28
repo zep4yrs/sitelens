@@ -9,7 +9,7 @@
 <title>{{.Site}} · SiteLens 交互报告</title>
 <style>{{.Style}}</style>
 </head>
-<body data-report-id="{{.ID}}" data-mode="full">
+<body data-report-id="{{.ID}}" data-mode="full" data-kind="{{if .Audit}}audit{{else}}site{{end}}">
 <svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <symbol id="i-mark" viewBox="0 0 36 32"><path d="M3 10 25 3v14L3 24Z" fill="var(--tint)" stroke="currentColor" stroke-width="1.5"/><path d="M10 15 32 8v14l-22 7Z" fill="var(--sheet)" stroke="currentColor" stroke-width="1.5"/><path d="M32 8v14" stroke="var(--blue)" stroke-width="2.7"/></symbol>
   <symbol id="i-find" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
@@ -57,11 +57,13 @@
     <nav aria-label="章节">
       <a href="#overview" aria-current="location"><span>01</span>报告摘要</a>
       {{if .HasDetails}}
-      <a href="#findings"><span>02</span>已验证发现<em>{{.Total}}</em></a>
+      <a href="#findings"><span>02</span>{{.Heading}}<em>{{.Total}}</em></a>
+      {{if not .Audit}}
       <a href="#technology" class="technical"><span>03</span>技术清单<em>{{len .Technologies}}</em></a>
       <a href="#references" class="technical"><span>04</span>关联情报<em>{{len .References}}</em></a>
       {{end}}
-      <a href="#reviews" class="only-js"><span>{{if .HasDetails}}05{{else}}02{{end}}</span>复核批注<em id="nav-count">0</em></a>
+      {{end}}
+      <a href="#reviews" class="only-js"><span>{{if .Audit}}03{{else if .HasDetails}}05{{else}}02{{end}}</span>复核批注<em id="nav-count">0</em></a>
     </nav>
     <div class="side-note">
       <p><svg class="icon"><use href="#i-lock"/></svg>单文件离线阅读</p>
@@ -85,28 +87,33 @@
         </div>
       </div>
       <div class="cover-copy">
-        <p class="eyebrow"><span class="mini-rule"></span>站点安全报告 <span class="stamp">{{.Date}}</span></p>
+        <p class="eyebrow"><span class="mini-rule"></span>{{if .Audit}}源码整改复核{{else}}站点安全报告{{end}} <span class="stamp">{{if .Audit}}AUTOFIX{{else}}{{.Date}}{{end}}</span></p>
         <h1>{{.Site}}</h1>
         {{if .Title}}<p class="site-title">{{.Title}}</p>{{end}}
-        <div class="meta"><time>{{.When}}</time>{{if .Duration}}<span>耗时 {{.Duration}}</span>{{end}}{{if .Status}}<span>HTTP {{.Status}}</span>{{end}}</div>
+        <div class="meta">{{if .Audit}}{{.Audit.Files}} 个文件<span>{{.Audit.Lines}} 行代码</span><span>只读快照</span>{{else}}<time>{{.When}}</time>{{if .Duration}}<span>耗时 {{.Duration}}</span>{{end}}{{if .Status}}<span>HTTP {{.Status}}</span>{{end}}{{end}}</div>
       </div>
     </section>
     <noscript><p class="notice">当前浏览器未启用 JavaScript。可以阅读并打印报告正文，交互图表、搜索和批注需要启用脚本。</p></noscript>
     {{if .Partial}}<p class="notice">原始记录包含未完成的检查。以下内容只反映已记录的结果，空项不能作为安全结论。</p>{{end}}
     {{if .HasDetails}}
     <div class="summary-strip">
-      <a href="#findings"><span>已验证发现</span><strong>{{.Total}}</strong><small>项</small></a>
+      <a href="#findings"><span>{{.Heading}}</span><strong>{{.Total}}</strong><small>项</small></a>
       <a href="#findings"><span>严重及高危</span><strong {{if .Priority}}class="warm"{{end}}>{{.Priority}}</strong><small>项</small></a>
+      {{if .Audit}}
+      <a href="#findings"><span>有补丁建议</span><strong>{{.Audit.Suggested}}</strong><small>项</small></a>
+      <a href="#findings" class="technical"><span>需手工判断</span><strong>{{.Audit.Manual}}</strong><small>项</small></a>
+      {{else}}
       <a href="#technology" class="technical"><span>识别技术</span><strong>{{len .Technologies}}</strong><small>项</small></a>
       <div><span>安全响应头</span><strong>{{plain .Grade}}</strong>{{with .Score}}<small>{{.}} 分</small>{{end}}</div>
+      {{end}}
     </div>
     <div class="overview-panel">
-      <div class="donut" id="chart" role="img" aria-label="共 {{.Total}} 项已验证发现，其中严重及高危 {{.Priority}} 项">
+      <div class="donut" id="chart" role="img" aria-label="共 {{.Total}} 项{{.Heading}}，其中严重及高危 {{.Priority}} 项">
         <svg viewBox="0 0 168 168" aria-hidden="true">
           <circle class="track" cx="84" cy="84" r="69"/>
           {{range .Levels}}{{if .Count}}<circle class="piece {{.Key}}" cx="84" cy="84" r="69" pathLength="100" stroke-dasharray="{{.Length}} 100" transform="rotate({{.Angle}} 84 84)" data-part="{{.Key}}"/>{{end}}{{end}}
         </svg>
-        <div class="chart-label"><strong id="chart-n">{{.Total}}</strong><span id="chart-caption">已验证</span></div>
+        <div class="chart-label"><strong id="chart-n">{{.Total}}</strong><span id="chart-caption">{{.Caption}}</span></div>
       </div>
       <div class="dist">
         <h2>风险分布</h2>
@@ -118,21 +125,43 @@
       </div>
       <div class="reading">
         <h2>如何解读</h2>
+        {{if .Audit}}
+        <p>规则命中需要人工判断。补丁只供审阅，未应用、未验证。此副本不含源码、补丁或上传包。</p>
+        {{if .Audit.Comparison}}<p>{{.Audit.Comparison}}</p>{{end}}
+        {{if .Audit.Omitted}}<p>另有 {{.Audit.Omitted}} 项未生成单独建议，仍可逐项复核。</p>{{end}}
+        {{else}}
         {{if .Total}}<p>{{.RawCount}} 条原始记录合并为 <b>{{.Total}} 项发现</b>。{{if .Priority}}其中 <b>{{.Priority}} 项</b>标记为严重或高危。{{else}}没有标记为严重或高危的发现。{{end}}</p>
         {{else}}<p>本次没有已验证发现。未检查的内容无法据此判断。</p>{{end}}
         <p>{{if .References}}{{len .References}} 条关联情报单独列出，未计入风险分布。{{end}}响应头评级仅反映该项配置。</p>
+        {{end}}
       </div>
     </div>
     <section id="findings" class="chapter section-block">
-      <p class="brief-note">管理摘要已收起技术清单和关联情报。保存的 HTML 仍包含完整正文，打印可单独保留当前视图。</p>
+      <p class="brief-note">管理摘要已收起{{if .Audit}}文件位置和复核步骤{{else}}技术清单和关联情报{{end}}。保存的 HTML 仍包含完整正文，打印可单独保留当前视图。</p>
       <div class="section-head">
-        <h2><span>02</span>已验证发现</h2>
-        <span class="count">{{.Total}} 项 / 原始 {{.RawCount}} 条</span>
+        <h2><span>02</span>{{.Heading}}</h2>
+        <span class="count">{{.Total}} 项{{if not .Audit}} / 原始 {{.RawCount}} 条{{end}}</span>
         {{if .Total}}<button class="link only-js push" id="unfold">展开全部</button>{{end}}
       </div>
       <div class="filter-bar only-js" id="filter-bar" hidden>
         <span id="filter-label"></span><button class="link" id="reset-level">显示全部</button>
       </div>
+      {{if .Total}}
+      <div class="review-queue only-js" id="review-queue">
+        <div class="review-meter"><span>人工复核</span><strong id="review-rate">0 / {{.Total}}</strong>
+          <progress id="review-progress" max="{{.Total}}" value="0" aria-label="已完成复核"></progress>
+        </div>
+        <div id="dispositions" role="group" aria-label="按人工复核状态筛选">
+          <button data-review="all" aria-pressed="true">全部 <span>{{.Total}}</span></button>
+          <button data-review="pending" aria-pressed="false">待复核 <span>{{.Total}}</span></button>
+          <button data-review="need" aria-pressed="false">需补充 <span>0</span></button>
+          <button data-review="action" aria-pressed="false">待整改 <span>0</span></button>
+          <button data-review="checked" aria-pressed="false">已复核 <span>0</span></button>
+          <button data-review="excluded" aria-pressed="false">已排除 <span>0</span></button>
+        </div>
+      </div>
+      <div id="no-review-match" class="empty only-js" hidden>当前筛选下没有记录。<button class="link" id="clear-queue">查看全部</button></div>
+      {{end}}
       {{range $g, $group := .Sections}}
       <div class="finding-group">
         <h3>{{$group.Name}} <span>{{len $group.Items}}</span></h3>
@@ -142,24 +171,39 @@
             <summary>
               <span class="badge {{level .Severity}}">{{label .Severity}}</span>
               <span class="item-title">{{if .Title}}{{.Title}}{{else}}未命名发现{{end}}</span>
-              <span class="notes-indicator" hidden></span>
+              <span class="review-status" hidden></span><span class="notes-indicator" hidden></span>
               <svg aria-hidden="true" class="icon"><use href="#i-down"/></svg>
             </summary>
             <div class="finding-body">
-              <p class="item-meta">{{if .Source}}<span>来源 {{.Source}}</span>{{end}}<span>涉及位置 {{.Locations}}</span><span>证据记录 {{.Evidence}}</span></p>
+              {{if .Review}}
+              <p class="item-meta"><span class="origin">{{.Source}}</span><span>{{.Review.Kind}}</span><span class="technical mono review-location">{{.Review.Location}}</span></p>
+              {{else}}
+              <p class="item-meta">{{if .Source}}<span class="origin">来源 {{.Source}}</span>{{end}}<span>涉及位置 {{.Locations}}</span><span>证据记录 {{.Evidence}}</span></p>
+              {{end}}
+              <div class="review-chain">
+                <div><span>记录编号</span><strong class="record-key">{{printf "%.6s" $.ID}} · {{$g | inc}}.{{$r | inc}}</strong></div>
+                <div><span>{{if .Review}}复核依据{{else}}证据摘要{{end}}</span><strong class="basis-label">{{if .Review}}源码位置与建议{{else if .Evidence}}{{.Evidence}} 条记录，原文未随附{{else}}无附带记录{{end}}</strong></div>
+                <div><span>人工结论</span><strong class="decision-text">启用脚本后查看</strong></div>
+              </div>
               <h4>修复建议</h4>
               <p class="advice">{{if .Advice}}{{.Advice}}{{else}}此条记录未提供修复建议。{{end}}</p>
+              {{if .Review}}<div class="technical review-guidance">
+                {{if .Review.Steps}}<h4>人工处理步骤</h4>
+                <ol class="manual-steps">{{range .Review.Steps}}<li>{{.}}</li>{{end}}</ol>{{end}}
+                <h4>复核步骤</h4><p class="advice">{{.Review.Check}}</p>
+              </div>{{end}}
               <div class="row-notes"></div>
-              <button class="link add-note only-js" data-for="{{rowID $g $r}}"><svg class="icon"><use href="#i-note"/></svg>添加批注</button>
+              <button class="link add-note only-js" data-for="{{rowID $g $r}}"><svg class="icon"><use href="#i-note"/></svg>记录复核意见</button>
             </div>
           </details>
         </article>
         {{end}}
       </div>
-      {{else}}<p class="empty">当前记录没有已验证发现。</p>{{end}}
+      {{else}}<p class="empty">{{if .Audit}}当前记录没有审计线索。{{else}}当前记录没有已验证发现。{{end}}</p>{{end}}
       {{if .Total}}<button id="more-findings" class="button more only-js" hidden>显示更多</button>{{end}}
     </section>
 
+    {{if not .Audit}}
     <section class="chapter section-block technical" id="technology">
       <div class="section-head"><h2><span>03</span>技术清单</h2><span class="count">{{len .Technologies}} 项</span></div>
       {{if .Technologies}}
@@ -189,6 +233,7 @@
       <button class="button more only-js" hidden>显示更多</button>
       {{else}}<p class="empty">未记录关联情报。</p>{{end}}
     </section>
+    {{end}}
     {{else}}
       <section class="summary-only">
         <h2>无详细结果数据</h2>
@@ -198,11 +243,11 @@
 
     <section id="reviews" class="chapter section-block only-js">
       <div class="section-head">
-        <h2><span>{{if .HasDetails}}05{{else}}02{{end}}</span>复核批注</h2>
+        <h2><span>{{if .Audit}}03{{else if .HasDetails}}05{{else}}02{{end}}</span>复核批注</h2>
         <span id="note-count" class="count">0 条</span>
         <button class="link add-note push" data-for="overview"><svg class="icon"><use href="#i-note"/></svg>写批注</button>
       </div>
-      <p class="intro">记录复核意见或整改前后的变化。批注由阅读者填写，不会修改原始结果。</p>
+      <p class="intro">人工填写的意见与原始结果分别保存。每项以最近一次明确选择的状态为准，普通批注不改变状态。</p>
       <div id="review-scrub" hidden>
         <label for="scrub">按时间浏览</label>
         <input type="range" min="1" max="1" value="1" id="scrub" aria-describedby="scrub-position">
@@ -212,6 +257,7 @@
       <div class="review-tools">
         <button class="button" id="load-notes">导入批注</button>
         <button class="button" id="save-notes" disabled>导出批注</button>
+        {{if .Total}}<button class="button" id="review-ledger" title="导出全部条目的最近结论与依据，不包含源码">导出复核台账</button>{{end}}
         <input type="file" id="note-file" hidden accept="application/json,.json">
         <span class="saved-state" id="saved-state" role="status">在本机编辑，保存报告可带走批注。</span>
       </div>
@@ -227,6 +273,21 @@
 <dialog id="editor" aria-labelledby="editor-title">
   <div class="editor-head"><h2 id="editor-title">写批注</h2><button class="icon-button" id="close-note" aria-label="关闭批注"><svg class="icon"><use href="#i-close"/></svg></button></div>
   <p id="note-anchor"></p>
+  <div id="review-options" hidden>
+    <fieldset class="review-choices">
+      <legend>本次复核结论</legend>
+      <label><input type="radio" name="decision" value="" checked>仅批注</label>
+      <label><input type="radio" name="decision" value="need">需补充</label>
+      <label><input type="radio" name="decision" value="action">待整改</label>
+      <label><input type="radio" name="decision" value="checked">已复核</label>
+      <label><input type="radio" name="decision" value="excluded">已排除</label>
+      <label><input type="radio" name="decision" value="pending">重开复核</label>
+    </fieldset>
+    <div class="review-fields">
+      <label for="review-owner">复核人（选填）<input type="text" id="review-owner" maxlength="48" placeholder="姓名或角色" autocomplete="off"></label>
+      <label for="review-basis">依据（选填）<input type="text" id="review-basis" maxlength="160" placeholder="如工单号或回归记录编号" autocomplete="off"></label>
+    </div>
+  </div>
   <label for="note-text">复核意见</label>
   <textarea id="note-text" rows="5" maxlength="3000" placeholder="记录需确认的事项、复核结论或交付说明"></textarea>
   <details id="comparison">

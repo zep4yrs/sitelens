@@ -17,6 +17,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"cnb.cool/feng-qiao/sitelens/internal/autofix"
 	"cnb.cool/feng-qiao/sitelens/internal/config"
 	"cnb.cool/feng-qiao/sitelens/internal/model"
 )
@@ -123,9 +124,13 @@ type Report struct {
 	Sources  []string          `json:"sources,omitempty"`
 	Contents map[string]string `json:"contents,omitempty"`
 	// AU-02/03 additive 字段（指针 + omitempty：未启用时输出逐字节不变）。
-	BaselineIgnored *int        `json:"baseline_ignored,omitempty"` // --baseline 过滤条数
-	Diff            *DiffResult `json:"diff,omitempty"`             // --diff 与上次报告对比
-	SCA             *SCAReport  `json:"sca,omitempty"`              // --sca 依赖清单
+	BaselineIgnored *int                 `json:"baseline_ignored,omitempty"` // --baseline 过滤条数
+	Diff            *DiffResult          `json:"diff,omitempty"`             // --diff 与上次报告对比
+	SCA             *SCAReport           `json:"sca,omitempty"`              // --sca 依赖清单
+	Suggestions     []autofix.Suggestion `json:"suggestions,omitempty"`
+	AutoFix         *autofix.Summary     `json:"autofix,omitempty"`
+	// Only allow generated edits to reach SARIF, never those read from old JSON.
+	sarifFixes bool
 }
 
 // CollectSources 遍历审计目录，产出文本源码相对路径列表与内容映射（25A 源码预览）。

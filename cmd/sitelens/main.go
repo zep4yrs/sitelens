@@ -57,6 +57,8 @@ func main() {
   sitelens [flags] audit <dir> [--sarif <out.sarif>]
                                   [--baseline <file>] [--update-baseline <file>]
                                   [--diff <old.json>] [--sca]
+                                  [--fix-json] [--fix-out <review.diff>] [--fix-report <review.html>]
+                                  AutoFix 需先启用 autofix.enabled，只生成建议，不写回源码
                                   源码静态审计，JSON 输出；SARIF/基线/diff/SCA 可选
   sitelens [flags] correlate <blackbox.graph.jsonl> <whitebox.graph.jsonl>
                                  合并黑/白盒图并做证据关联，输出合并图 JSONL
