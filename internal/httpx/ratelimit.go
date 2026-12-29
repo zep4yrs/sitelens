@@ -11,7 +11,7 @@ package httpx
 //     wait() 的缺陷是「每个并发调用者各自睡 interval 后同时齐发」，N 个调用
 //     者把实际速率放大成 N/interval；令牌桶从机制上消除这种叠加。
 //  3. 硬上限 10 req/s/主机：间隔绝对硬下限 100ms，任何配置/加速/抖动都不能
-//     突破（MaxRPS 只能让上限更保守）。引擎默认 MaxRPS=8 → 125ms（8 req/s）。
+//     突破（MaxRPS 只能让上限更保守）。引擎默认 MaxRPS=10 → 100ms（10 req/s 硬顶）。
 //  4. polite（Adaptive=false）：固定间隔、无抖动、无自适应调速（WAF 只做
 //     标记不改节奏）；adaptive（balanced）：从 base 间隔起步，连续干净成功
 //     后逐级减半到下界，命中 WAF/限流/RTT 恶化时退避并锁定低速。
@@ -30,7 +30,7 @@ import (
 const (
 	// adaptiveMinInterval 自适应绝对硬下限 100ms ⇒ 每主机 ≤10 req/s。用户红线
 	// 「不能影响被扫描机器」的代码级硬上限，不受任何配置/加速逻辑突破；引擎
-	// 默认 MaxRPS=8 时实际下限 125ms（8 req/s），调低更保守、调高最多 10 rps。
+	// 引擎默认 MaxRPS=10 时取下限 100ms（10 req/s 硬顶），调低更保守。
 	adaptiveMinInterval = 100 * time.Millisecond
 
 	// adaptiveMaxInterval 退避上限 2s（WAF 锁定最高一级同值）。
@@ -90,7 +90,7 @@ type limiterConfig struct {
 
 // adaptiveFloor 计算自适应下限：100ms 与 1s/MaxRPS 取大——MaxRPS 小于 10 时
 // 按 1s/MaxRPS 收紧（更保守），大于 10（或 0=默认 5）时仍受 100ms 绝对硬下限
-// 约束，无法突破 10 req/s。引擎默认 MaxRPS=8 → 125ms（8 req/s）。
+// 约束，无法突破 10 req/s。引擎默认 MaxRPS=10 → 100ms（10 req/s 硬顶）。
 func adaptiveFloor(maxRPS int) time.Duration {
 	if maxRPS <= 0 {
 		maxRPS = 5
@@ -260,8 +260,8 @@ func (l *hostLimiter) currentInterval() time.Duration {
 
 // acquire 取得一次发送许可：容量 1 的令牌桶——先到先得、按间隔排队，
 // 任意时刻最多放行一个请求。polite 档 interval 原样使用（不夹下限、无抖动，
-// 与旧实现等价）；adaptive 档才使用硬下限与 ±20% 抖动（下限处只向上抖动，
-// 保证目标侧 1s 窗口不超过 5 req/s）。
+// 与旧实现等价）；adaptive 档才使用硬下限与 ±20% 抖动（下限处不抖动，
+// 保证目标侧 1s 窗口不超过 10 req/s）。
 func (l *hostLimiter) acquire(now func() time.Time, sleep func(time.Duration)) {
 	l.mu.Lock()
 	t := now()
@@ -287,11 +287,10 @@ func (l *hostLimiter) acquire(now func() time.Time, sleep func(time.Duration)) {
 
 // jitterInterval 对间隔做 ±20% 抖动并夹到 [下限, 2s]。
 //
-// 已经落在硬下限时**不再抖动**（固定 200ms）：若继续向上抖动，平均间隔会被抬到
-// ~210ms，有效速率从 5 rps 掉到 ~4.5 rps——实测让默认 balanced 档比旧实现还慢，
-// 与「提速」目标相悖。固定 200ms 时 1s 窗口最多 5 个令牌（第 6 个在 1000ms 边界
-// 之外），仍满足「≤5 req/s/主机」；只有间隔高于下限（有加速余量）时才抖动，
-// 且抖动后仍夹回下限，不会突破硬上限。
+// 已经落在硬下限时**不再抖动**（固定 100ms）：向下/向上抖动会让有效速率掉到
+// 硬顶之下——实测让默认 balanced 档比旧实现还慢，与「提速」目标相悖。固定
+// 100ms 时 1s 窗口最多 10 个令牌，仍满足「≤10 req/s/主机」；只有间隔高于下限
+// （有加速余量）时才抖动，且抖动后仍夹回下限，不会突破硬上限。
 func jitterInterval(base, floor time.Duration) time.Duration {
 	if base <= floor {
 		return floor

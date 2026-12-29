@@ -52,7 +52,7 @@ type Form struct {
 
 // DefaultMaxDepth 默认最大爬取深度（首页深度 0；首页直达链接为 1）。
 // Crawler.MaxDepth 为 0 时使用该值（additive：保持既有默认覆盖范围）。
-const DefaultMaxDepth = 2
+const DefaultMaxDepth = 4
 
 // Result 爬取汇总。
 type Result struct {
@@ -94,10 +94,10 @@ type Crawler struct {
 // New 创建爬取器；homeURL 用于确定同域边界。
 func New(client *httpx.Client, opts config.CrawlerConfig, homeURL string) *Crawler {
 	if opts.MaxPages <= 0 {
-		opts.MaxPages = 4
+		opts.MaxPages = 200
 	}
 	if opts.MaxLinksPerPage <= 0 {
-		opts.MaxLinksPerPage = 80
+		opts.MaxLinksPerPage = 300
 	}
 	host := ""
 	if u, err := url.Parse(homeURL); err == nil {

@@ -43,19 +43,18 @@ import (
 // authCrawlMaxPages 认证态扫描的爬取页数上限的缺省值（可由
 // crawler.auth_max_pages 覆盖，见 config.CrawlerConfig）。
 //
-// 匿名态默认 crawler.max_pages=4（保守，避免扫爆陌生站点）；但入口带认证态时
-// 爬到的是登录后的可达面，4 页连后台菜单都铺不开——Issue #107 靶场（高校
-// 学生信息管理系统）配 auth_login 后只报 3 条（admin.php 入口 + 两处 SQLi），
-// admin.php 的增删改表单与审计日志页一条都进不来。
-const authCrawlMaxPages = 24
+// 入口带认证态时爬到的是登录后的可达面，页数太少连后台菜单都铺不开——
+// Issue #107 靶场（高校学生信息管理系统）配 auth_login 后只报 3 条，
+// admin.php 的增删改表单与审计日志页一条都进不来（默认 crawler.max_pages
+// 已抬到 200，此常量是配置未设时的兜底下限）。
+const authCrawlMaxPages = 200
 
 // dastCrawlMaxPages DAST 扫描（匿名态）的爬取页数下限。
 //
-// 参数级注入的覆盖面完全取决于爬到的带参页面/表单数：匿名态默认
-// max_pages=4 在 sqli-labs 这类「索引页 + 关卡」结构上连第二层都进不去
-// （首页图片地图 → index-1/2/3.html → Less-N），DAST 有开等于没开。
-// 仅在显式开启 DAST 时抬到这个下限，非 DAST 扫描仍走配置的保守值。
-const dastCrawlMaxPages = 48
+// 参数级注入的覆盖面完全取决于爬到的带参页面/表单数：sqli-labs 这类
+// 「索引页 + 关卡」结构上页数太少连第二层都进不去（首页图片地图 →
+// index-1/2/3.html → Less-N）。仅在显式开启 DAST 时抬到这个下限。
+const dastCrawlMaxPages = 200
 
 // Options 每次扫描可单独指定的开关（对齐 /api/scan 平铺 payload）。
 type Options struct {
@@ -536,7 +535,7 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 		live.setPhase("jsmap", "JS 攻击面")
 		var jsFind []jsmap.Finding
 		// jsmap 走拦截隔离 fetcher：WAF 挑战页正文不参与 SourceMap/API 端点提取。
-		jsFind, jsEndpoints = jsmap.Run(blockedAwareFetcher{c: client, blocked: blocked, live: live}, baseURL, doc, 4)
+		jsFind, jsEndpoints = jsmap.Run(blockedAwareFetcher{c: client, blocked: blocked, live: live}, baseURL, doc, 20)
 		for _, f := range jsFind {
 			res.Verified = append(res.Verified, verifiedMap(map[string]any{
 				"check": f.Check, "title": f.Title, "severity": f.Severity,
@@ -1453,8 +1452,8 @@ func (e *Engine) newClient(opts Options) *httpx.Client {
 // newClientWith 用显式配置快照装配客户端（扫描内部调用，保证单次扫描
 // 前后段使用同一份限速/超时/UA 配置）。
 //
-// 限速档位（scan.rate_mode）：balanced = WAF-aware 自适应（400ms 起步，连续
-// 干净成功后加速到 200ms 硬下限；命中 429/503/WAF/挑战页后退避）；其余
+// 限速档位（scan.rate_mode）：balanced = WAF-aware 自适应（250ms 起步，连续
+// 干净成功后加速到 100ms 硬下限；命中 429/503/WAF/挑战页后退避）；其余
 // （polite / 未知值，config 已归一到 polite）= 固定间隔、逐字节保持旧语义。
 func (e *Engine) newClientWith(cfg *config.Config, opts Options) *httpx.Client {
 	if cfg == nil {
@@ -1739,7 +1738,7 @@ func (e *Engine) affectedCVEs(techs []Tech) map[string]bool {
 // 情报关联对一台指纹繁多的目标可能产出成百条 CVE，全量反查模板会把
 // 命中集撑到预算之外——封顶保证 CVE 通道是「精准提权」而非「换一种
 // 方式吃光预算」。
-const maxAffectedCVEs = 64
+const maxAffectedCVEs = 256
 
 // nucleiSubset 按已识别技术挑选 Nuclei 模板并转换为 check。
 // 独立入口用：取当前配置快照。

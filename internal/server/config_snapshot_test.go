@@ -52,7 +52,7 @@ func TestSettingsSnapshotSemantics(t *testing.T) {
 	if old == nil {
 		t.Fatal("New 后应能取到配置快照")
 	}
-	if old.Batch.MaxURLs != 50 || old.Crawler.MaxPages != 4 || old.Scan.TimeoutSec != 15 {
+	if old.Batch.MaxURLs != 200 || old.Crawler.MaxPages != 200 || old.Scan.TimeoutSec != 20 {
 		t.Fatalf("默认值前提不成立：batch=%d crawler=%d timeout=%d",
 			old.Batch.MaxURLs, old.Crawler.MaxPages, old.Scan.TimeoutSec)
 	}
@@ -63,7 +63,7 @@ func TestSettingsSnapshotSemantics(t *testing.T) {
 	}
 
 	// 1) 旧快照必须原封不动（进行中的扫描/请求全程读它）。
-	if old.Batch.MaxURLs != 50 || old.Crawler.MaxPages != 4 || old.Scan.TimeoutSec != 15 {
+	if old.Batch.MaxURLs != 200 || old.Crawler.MaxPages != 200 || old.Scan.TimeoutSec != 20 {
 		t.Fatalf("旧配置快照被原地修改（数据竞争的根因复发）：batch=%d crawler=%d timeout=%d",
 			old.Batch.MaxURLs, old.Crawler.MaxPages, old.Scan.TimeoutSec)
 	}

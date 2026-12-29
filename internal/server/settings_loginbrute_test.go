@@ -68,9 +68,9 @@ func TestSettingsExposeLoginBruteSection(t *testing.T) {
 	if !ok {
 		t.Fatalf("响应缺 loginbrute 段（设置页登录爆破配置无从回填）：%v", body)
 	}
-	// 默认值来自 config.Default()（max_tries 400 / max_users 8 / max_passwords 50 / interval 150）
-	if lb["max_tries"] != float64(400) || lb["max_users"] != float64(8) ||
-		lb["max_passwords"] != float64(50) || lb["interval_ms"] != float64(150) {
+	// 默认值来自 config.Default()（max_tries 1000 / max_users 20 / max_passwords 200 / interval 100）
+	if lb["max_tries"] != float64(1000) || lb["max_users"] != float64(20) ||
+		lb["max_passwords"] != float64(200) || lb["interval_ms"] != float64(100) {
 		t.Fatalf("loginbrute 默认值不符：%v", lb)
 	}
 	if _, ok := lb["captcha_replay"]; !ok {

@@ -99,7 +99,7 @@ func (r *Runner) uploadBypassProbe(ft FormTarget, fileField string, extra map[st
 
 	cap := r.opts.MaxProbesPerClass
 	if cap <= 0 {
-		cap = 12
+		cap = 40
 	}
 	n := 0
 	// 1) 危险扩展名 + 伪造图片 Content-Type（只查 MIME 的目标）——

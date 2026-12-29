@@ -104,7 +104,7 @@ func isValidSourceMap(data []byte) bool {
 // Run 扫描页面外链脚本主 bundle：返回 (发现, 端点列表)。
 func Run(f Fetcher, pageURL string, doc *htmlx.Doc, maxBundles int) ([]Finding, []Endpoint) {
 	if maxBundles <= 0 {
-		maxBundles = 4
+		maxBundles = 20
 	}
 	base, err := url.Parse(pageURL)
 	if err != nil {

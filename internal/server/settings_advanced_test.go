@@ -52,7 +52,7 @@ func TestSettingsExposeAdvancedFields(t *testing.T) {
 			t.Errorf("advanced 段缺 %s（该键设置页应可调）", key)
 		}
 	}
-	if adv["batch.workers"] != float64(3) || adv["scan.max_hops"] != float64(6) {
+	if adv["batch.workers"] != float64(8) || adv["scan.max_hops"] != float64(10) {
 		t.Errorf("高级设置默认值不符：workers=%v max_hops=%v", adv["batch.workers"], adv["scan.max_hops"])
 	}
 	// 字段元数据必须带 kind（前端按它选控件），且不含取值。
@@ -156,7 +156,7 @@ func TestSettingsAdvancedAllOrNothing(t *testing.T) {
 	if code != 400 {
 		t.Fatalf("混入越界值应整单 400，实际 %d", code)
 	}
-	if got := s.cfgSnap().Batch.Workers; got != 3 {
+	if got := s.cfgSnap().Batch.Workers; got != 8 {
 		t.Errorf("整单拒绝时合法项也不得生效：workers=%d", got)
 	}
 }

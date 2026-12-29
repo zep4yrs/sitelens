@@ -178,7 +178,7 @@ func BasicAuthBrute(client *httpx.Client, urls []string, users, passwords []stri
 		onProgress = func(int, int, string) {}
 	}
 	if maxTries <= 0 {
-		maxTries = 120
+		maxTries = 300
 	}
 	combos := []struct{ u, pw string }{}
 	for _, u := range users {
@@ -411,7 +411,7 @@ func Brute(p Poster, opts Options, onProgress func(done, total int, msg string))
 			"（python tools/ocr_server.py）并在配置 loginbrute.captcha_ocr_url 指向它")
 	}
 	if opts.MaxTries <= 0 {
-		opts.MaxTries = 300
+		opts.MaxTries = 1000
 	}
 	maxPerUser, maxFails := resolveGuard(&opts)
 	pageURL := opts.PageURL

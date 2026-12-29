@@ -4,18 +4,18 @@
 # 完整键位语义见 README「配置」节。
 
 scan:
-  rate_interval_ms: 400      # 请求最小间隔（限速）；0/负值 = 用默认 400（不支持 0=不限速）
+  rate_interval_ms: 250      # 请求最小间隔（限速）；0/负值 = 用默认 250（不支持 0=不限速）
   rate_mode: balanced        # 限速档位：balanced=自适应（默认，连续成功才提速、WAF/RTT 变差自动退避，
-                             #   默认 8 req/s/主机，绝对上限 10）；polite=固定 rate_interval_ms（兼容旧行为，最保守）
-  rate_max_rps: 8            # balanced 档硬上限（req/s/主机，默认 8≈125ms）；调低更保守、调高最多 10
+                             #   默认 10 req/s/主机，代码硬顶 10）；polite=固定 rate_interval_ms（兼容旧行为，最保守）
+  rate_max_rps: 10           # balanced 档硬上限（req/s/主机，默认 10=100ms 硬下限）；调低更保守
   preflight: true            # 输入目标后自动发 1 次只读预检（供建议卡；开始扫描时复用为首页，总请求不增加）；false = 完全关闭
   allow_hosts: []            # 授权白名单（空=不限制）：精确域名或 "*.example.com"；不在白名单的扫描/网络层检测直接拒绝
-  timeout_sec: 15            # 单请求超时
-  max_hops: 6                # 重定向跳数上限
-  max_body_mb: 3             # 正文留存上限
+  timeout_sec: 20            # 单请求超时
+  max_hops: 10               # 重定向跳数上限
+  max_body_mb: 5             # 正文留存上限
   deep: true                 # 默认同域浅爬取
   resolve: true              # SSRF DNS 校验（内网授权靶场可关）
-  max_concurrent: 3          # 并发扫描任务数
+  max_concurrent: 6          # 并发扫描任务数
 
 target:
   allow_private: false       # 允许扫描私网/本机地址（授权靶场才开，安全闸默认关）
@@ -25,32 +25,32 @@ target:
 checks:
   level: all                 # none | core | all
   plugin_dir: data/plugins   # 用户自定义 check（JSON 数组，热加载）
-  nuclei_cap: 300            # Nuclei 子集数量上限
+  nuclei_cap: 3000           # Nuclei 子集数量上限
   nuclei_dir: data/nuclei    # 模板库目录（不存在自动跳过）
 
 crawler:
-  max_pages: 40
-  max_depth: 2             # 最大爬取深度（首页=0；0=默认 2；超深不跟进但仍记录链接）
+  max_pages: 200
+  max_depth: 4             # 最大爬取深度（首页=0；0=默认 4；超深不跟进但仍记录链接）
   respect_robots: true    # 遵循 robots.txt（Allow/Disallow 最长匹配）。
                           # 注意：目标若设 `Disallow: /` 封禁整站，爬取会
                           # 塌缩到入口页（扫描时会有明确提示）。授权目标如需
                           # 完整爬取，置为 false。
-  max_links_per_page: 80
-  timeout_sec: 60             # 爬取阶段总时长上限；0/负值 = 用默认 60（不支持 0=不限）
+  max_links_per_page: 300
+  timeout_sec: 180            # 爬取阶段总时长上限；0/负值 = 用默认 180（不支持 0=不限）
 
   headless: false             # 无头渲染（SPA 支持；需本机 Chrome/Chromium，缺失自动降级）
   headless_all_pages: false   # 渲染扩展到全部已爬页（默认仅首页；页面多时显著变慢）
-  headless_timeout_sec: 20
-  auth_max_pages: 24          # 认证态扫描的爬取页数上限（匿名态默认 max_pages=4 太窄）
-  post_login_max_pages: 12    # 弱口令命中后带会话复扫的页数上限（追加面，不占主预算）
-  post_login_max_anon_checks: 10  # 「匿名 vs 登录后」逐页可达性差分的匿名探活上限
+  headless_timeout_sec: 30
+  auth_max_pages: 200         # 认证态扫描的爬取页数上限
+  post_login_max_pages: 100   # 弱口令命中后带会话复扫的页数上限（追加面，不占主预算）
+  post_login_max_anon_checks: 50  # 「匿名 vs 登录后」逐页可达性差分的匿名探活上限
 dast:
-  max_params: 48
+  max_params: 200
   time_blind: true
   bool_blind: true
   blind_threshold_ms: 3500
   sleep_seconds: 4
-  max_url_len: 2048
+  max_url_len: 4096
   # 深度探测面（默认全开）：SSTI / 命令注入 / CRLF / NoSQL / XPath /
   # LDAP / 表达式注入 / JNDI(Log4Shell) / XXE / 上传受理面 / Cookie-头注入
   deep_probes: true          # 总闸（关则只跑核心四类）
@@ -58,7 +58,7 @@ dast:
   crlf: true                 # CRLF 响应头注入
   error_status: true         # 报错状态差分（注入引号后 2xx→5xx 判定，
                              # 覆盖只回通用 500 页、无数据库报错回显的目标）
-  max_probes_per_class: 12   # 单类探针上限（防重类吃满预算）
+  max_probes_per_class: 40   # 单类探针上限（防重类吃满预算）
   random_diff: true          # 会话载体随机差分（同一 URL 两次取样，
                              # 时间戳/短整数形态的会话标识命中）
   stored_xss: true           # 存储型 XSS：写无害标记 → 跨请求读回
@@ -88,13 +88,13 @@ dast:
   upload: false              # 上传面探测计划；默认 dry-run 只生成计划，不发请求
   idor: false                # 多会话越权检测（需调用方在引擎 Options.Sessions
                              # 提供 ≥1 个 authn.Session，否则跳过）
-  max_requests: 20           # 上述进阶面单次请求硬上限（仅开关开启时生效）
+  max_requests: 100          # 上述进阶面单次请求硬上限（仅开关开启时生效）
 
 intel:
   dump_path: data/intel_dump.json.gz
   ranges_path: data/affected_ranges.json
   technologies_path: data/go/technologies.json
-  search_limit: 40
+  search_limit: 100
   update_hours: 24           # KEV 自动更新间隔；0/负值 = 用默认 24（不支持 0=关闭）
 
 netsec:
@@ -111,10 +111,10 @@ oob:                         # 出带回调（SSRF/盲 XSS/XXE 外发）——�
   max_probes: 12             # 单扫描探测参数上限
 
 loginbrute:                  # 仅限授权目标；前端需勾选授权确认
-  max_tries: 400
-  max_users: 8
-  max_passwords: 50
-  interval_ms: 150
+  max_tries: 1000
+  max_users: 20
+  max_passwords: 200
+  interval_ms: 100
   captcha_ocr_url: ""        # ddddocr sidecar（python tools/ocr_server.py），
                              # 空 = 验证码表单不做口令爆破（侧信道通道仍跑）
   captcha_type: digits       # 验证码形态 digits | calc（配了 OCR 才生效）
@@ -124,10 +124,10 @@ loginbrute:                  # 仅限授权目标；前端需勾选授权确认
   # max_concurrent 为保留键：爆破刻意顺序执行（降低触发账户锁定风险）
 
 audit:
-  max_archive_mb: 20
-  max_files: 800
-  max_file_kb: 512
-  max_findings_per_rule: 50
+  max_archive_mb: 100
+  max_files: 5000
+  max_file_kb: 8192
+  max_findings_per_rule: 500
   ast_enabled: true          # AST 污点分析（默认开；非 CGO 构建自动回退行级正则）
                              # 行级污点（TAINT-lite）覆盖 py/php/js/ts/java/go 并始终生效
   # 审计豁免（AU-04）：已确认的误报/已接受风险，命中即移出 findings 但留痕
@@ -147,8 +147,8 @@ autofix:
   sarif_fixes: true          # 仅输出已核对上下文的高置信补丁，仍需人工验证
 
 batch:
-  max_urls: 50
-  workers: 3
+  max_urls: 200
+  workers: 8
   webhook_url: ""            # 批量完成/取消后 POST JSON 通知（空 = 不推送）
   use_worker_pool: false     # 企业化：true = 批量走 MemoryQueue + WorkerPool（同 host 串行/重试/取消）
 
@@ -157,19 +157,19 @@ web:
   api_token: ""              # 非空则 /api/* 需 X-Token（也可用环境变量 SLENS_API_TOKEN）
   auth_mode: "none"          # none（默认，沿用 X-Token）| token（企业 RBAC：HMAC 令牌 + 租户）
   auth_secret: ""            # token 模式必填：HMAC-SHA256 密钥（为空启动报错）
-  history_limit: 50
-  history_cap: 200
+  history_limit: 200
+  history_cap: 1000
   shutdown_sec: 5
 
 store:
   data_dir: data/state       # history.json / kev_extra.json / nuclei 索引缓存
-  max_records: 500
+  max_records: 2000
   driver: "json"             # json（默认，文件式）| sqlite | postgres（企业化，自动迁移）
                              # 默认构建已编入 sqlite（modernc，纯 Go）与 postgres（pgx stdlib）驱动
   dsn: ""                    # driver != json 时必填，如 file:data/state/sitelens.db?_pragma=busy_timeout(5000)
 
 active:                      # 主动模块阈值（模块本身默认关，扫描请求内指定）
-  dir_max_paths: 300
+  dir_max_paths: 2000
   dir_bypass_403: false      # 403 绕过重试（伪造来源头）
   # 目录探测的端点扩展（扫描请求内 dir_full_words=true 开启，full/apocalypse
   # 档位默认开）：
@@ -177,14 +177,14 @@ active:                      # 主动模块阈值（模块本身默认关，扫�
   #     1887 条词表里 upload 端点一个都没有；
   #  ② 爬取到的同域链接并入候选集——词表猜不到的端点（自定义上传点/提交点/
   #     SPA 路由）只能从爬到的链接里来，命中会记录来源页供复核。
-  sub_max_words: 2000
-  sub_workers: 20
-  shell_max_paths: 200
-  fp_max_requests: 30
-  takeover_max: 50         # 子域名接管探测候选上限
+  sub_max_words: 10000
+  sub_workers: 40
+  shell_max_paths: 500
+  fp_max_requests: 120
+  takeover_max: 200        # 子域名接管探测候选上限
   probe_ports: []            # 空 = 内置常见端口集
   probe_timeout_ms: 2500
-  probe_workers: 10
+  probe_workers: 20
   wordlist_dir: data/wordlists
 
 ml:                          # 5.0 内嵌 ML 推理（cve-tech/cwe-type/sev-linear，先验参考不改变判定）

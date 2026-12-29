@@ -111,8 +111,8 @@ test("字典旋钮只随已选模块下发", () => {
     verify: { dir: true },
     strength: "full"
   });
-  assert.strictEqual(r.options.dir_max_paths, 300);
-  assert.strictEqual(r.options.sub_max_words, 2000);
+  assert.strictEqual(r.options.dir_max_paths, 2500);
+  assert.strictEqual(r.options.sub_max_words, 10000);
   assert.strictEqual(r.options.shell_max_paths, undefined, "WebShell 未选则无此旋钮");
 });
 

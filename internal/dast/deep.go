@@ -212,7 +212,7 @@ func (r *Runner) deepResidual(tgt Target, baseHeaders map[string]bool, done *int
 func (r *Runner) cmdEchoInject(tgt Target, label string, done *int, total int) *Finding {
 	budget := r.opts.MaxProbesPerClass
 	if budget <= 0 {
-		budget = 12
+		budget = 40
 	}
 	probes := cmdEchoProbes
 	if len(probes) > budget {
@@ -293,7 +293,7 @@ func (r *Runner) sessionDiff(tgt Target, label string, done *int, total int) *Fi
 func (r *Runner) cmdEchoForm(ft FormTarget, field, baseBody string, done *int, total int) *Finding {
 	budget := r.opts.MaxProbesPerClass
 	if budget <= 0 {
-		budget = 12
+		budget = 40
 	}
 	probes := cmdEchoProbes
 	if len(probes) > budget {
@@ -473,7 +473,7 @@ func (r *Runner) cmdInject(tgt Target, label string, done *int, total int) *Find
 	}
 	budget := r.opts.MaxProbesPerClass
 	if budget <= 0 {
-		budget = 12
+		budget = 40
 	}
 	probes := cmdProbes
 	if len(probes) > budget {

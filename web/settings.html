@@ -374,23 +374,23 @@
       <p class="note">仅对已获书面授权的目标使用；爆破刻意顺序执行，命中即停。保存后对下一次爆破 / 弱口令审计生效。</p>
       <div class="row">
         <label for="lb_max_tries">总尝试次数上限</label>
-        <input type="number" id="lb_max_tries" min="1" max="5000" value="400">
+        <input type="number" id="lb_max_tries" min="1" max="5000" value="1000">
         <span class="badge hot">立即生效</span>
         <span class="hint inline">一次爆破最多发出的登录请求数（1–5000）。</span>
       </div>
       <div class="row">
         <label for="lb_max_users">用户名截取上限</label>
-        <input type="number" id="lb_max_users" min="1" max="500" value="8">
+        <input type="number" id="lb_max_users" min="1" max="500" value="20">
         <span class="hint inline">从用户名（账号）字典里最多取多少条。</span>
       </div>
       <div class="row">
         <label for="lb_max_passwords">口令截取上限</label>
-        <input type="number" id="lb_max_passwords" min="1" max="5000" value="50">
+        <input type="number" id="lb_max_passwords" min="1" max="5000" value="200">
         <span class="hint inline">从密码字典里最多取多少条。</span>
       </div>
       <div class="row">
         <label for="lb_interval_ms">尝试间隔（毫秒）</label>
-        <input type="number" id="lb_interval_ms" min="1" max="60000" value="150">
+        <input type="number" id="lb_interval_ms" min="1" max="60000" value="100">
         <span class="hint inline">相邻两次尝试之间等待的毫秒数（降低触发账号锁定风险）。</span>
       </div>
       <div class="row">

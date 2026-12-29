@@ -230,10 +230,10 @@ func run(root string, cfg config.AuditConfig, opts RunOptions,
 		cfg.MaxFileKB = 8192 // 审计读入上限 8MB；CollectSources 预览为全量回传（不截断），总量由上传/解压 8MB 闸门把守
 	}
 	if cfg.MaxFiles <= 0 {
-		cfg.MaxFiles = 800
+		cfg.MaxFiles = 5000
 	}
 	if cfg.MaxFindingsPerRule <= 0 {
-		cfg.MaxFindingsPerRule = 50
+		cfg.MaxFindingsPerRule = 500
 	}
 	info, err := os.Stat(root)
 	if err != nil {

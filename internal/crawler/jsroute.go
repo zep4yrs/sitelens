@@ -17,11 +17,11 @@ import (
 
 const (
 	// MaxJSRoutes 单次爬取最多收集的 JS 路由候选数（去重后，additive 上限）。
-	MaxJSRoutes = 200
+	MaxJSRoutes = 600
 	// maxJSScriptFetches 单次爬取最多拉取的外链 JS 文件数（成本上限）。
-	maxJSScriptFetches = 8
+	maxJSScriptFetches = 24
 	// maxJSScriptBytes 单个外链 JS 的解析上限（超出部分截断，不整包读入）。
-	maxJSScriptBytes = 512 << 10
+	maxJSScriptBytes = 1 << 20
 )
 
 var (

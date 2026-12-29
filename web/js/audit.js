@@ -96,8 +96,8 @@
   var DIR_OK_EXT = ["py", "js", "php", "go", "java", "ts", "tsx", "jsx", "html", "htm",
     "css", "scss", "sql", "yml", "yaml", "json", "rb", "c", "h", "cpp", "cc", "cxx", "hpp", "cs", "csx", "vue", "svelte", "sh", "md", "txt", "env", "ini", "xml"];
   var DIR_SKIP_DIR = /(^|\/)(node_modules|\.git|vendor|dist|build|__pycache__|\.venv|venv|target|\.idea|\.vscode)(\/|$)/;
-  var MAX_DIR_FILES = 800;
-  var MAX_DIR_BYTES = 8 << 20;
+  var MAX_DIR_FILES = 5000;
+  var MAX_DIR_BYTES = 64 << 20;
 
   function dirKeep(relPath, size) {
     var ext = (/\.([a-z0-9]+)$/i.exec(relPath) || [])[1];

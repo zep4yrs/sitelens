@@ -8,9 +8,9 @@ package engine
 //	          关闭社区模板池/利用级验证——适合生产环境旁路观察；
 //	evasive   800ms/主机起步、≤4 req/s、固定间隔；
 //	balanced  默认：沿用 rate_mode（balanced 自适应 / polite 固定），行为与 5.2 一致；
-//	noisy     200ms/主机、≤8 req/s、固定间隔——仅授权压测环境使用，仍受 5 req/s 代码红线约束（上限 10）。
+//	noisy     200ms/主机、≤8 req/s、固定间隔——仅授权压测环境使用，仍受 10 req/s 代码硬顶约束。
 //
-// 所有档位都不突破 5 req/s 代码级红线（httpx 硬下限 200ms）。
+// 所有档位都不突破 10 req/s 代码级硬顶（httpx 硬下限 100ms）。
 
 import "time"
 

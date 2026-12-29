@@ -10,7 +10,7 @@ import (
 
 func TestDefaultSane(t *testing.T) {
 	c := Default()
-	if c.Scan.RateIntervalMS != 400 || c.Scan.MaxConcurrent != 3 {
+	if c.Scan.RateIntervalMS != 250 || c.Scan.MaxConcurrent != 6 {
 		t.Fatalf("Scan 默认值不符: %+v", c.Scan)
 	}
 	if c.Web.Listen == "" || c.Intel.DumpPath == "" {
@@ -26,8 +26,8 @@ func TestLoadMissingFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("文件不存在应静默用默认: %v", err)
 	}
-	if c.Scan.TimeoutSec != 15 {
-		t.Fatalf("默认 TimeoutSec 应为 15: %d", c.Scan.TimeoutSec)
+	if c.Scan.TimeoutSec != 20 {
+		t.Fatalf("默认 TimeoutSec 应为 20: %d", c.Scan.TimeoutSec)
 	}
 }
 
@@ -58,7 +58,7 @@ web:
 		t.Fatalf("listen 未生效: %s", c.Web.Listen)
 	}
 	// 未覆盖项回退默认（零值回退）
-	if c.Scan.TimeoutSec != 15 || c.Batch.Workers != 3 || c.DAST.SleepSeconds != 4 {
+	if c.Scan.TimeoutSec != 20 || c.Batch.Workers != 8 || c.DAST.SleepSeconds != 4 {
 		t.Fatalf("未覆盖项应回退默认: %+v", c)
 	}
 }
@@ -74,7 +74,7 @@ func TestNegativeFallsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Scan.TimeoutSec != 15 || c.Batch.Workers != 3 {
+	if c.Scan.TimeoutSec != 20 || c.Batch.Workers != 8 {
 		t.Fatalf("负值应回退默认: %d %d", c.Scan.TimeoutSec, c.Batch.Workers)
 	}
 }
@@ -263,7 +263,7 @@ func TestExplicitZeroSurvivesReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c2.Scan.RateIntervalMS != 400 || c2.Crawler.TimeoutSec != 60 {
+	if c2.Scan.RateIntervalMS != 250 || c2.Crawler.TimeoutSec != 180 {
 		t.Errorf("未设置的数值项应回退默认：rate=%d crawl=%d", c2.Scan.RateIntervalMS, c2.Crawler.TimeoutSec)
 	}
 	// 负值仍按非法处理（回退默认）。
@@ -275,15 +275,15 @@ func TestExplicitZeroSurvivesReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c3.Scan.RateIntervalMS != 400 {
-		t.Errorf("负值应回退默认 400，实得 %d", c3.Scan.RateIntervalMS)
+	if c3.Scan.RateIntervalMS != 250 {
+		t.Errorf("负值应回退默认 250，实得 %d", c3.Scan.RateIntervalMS)
 	}
 }
 
 // 新增的可调阈值（此前是引擎里的硬编码常量）必须有默认值且可被 yml 覆盖。
 func TestCrawlerAuthPostLoginDefaults(t *testing.T) {
 	d := Default()
-	if d.Crawler.AuthMaxPages != 24 || d.Crawler.PostLoginMaxPages != 12 || d.Crawler.PostLoginMaxAnonChecks != 10 {
+	if d.Crawler.AuthMaxPages != 200 || d.Crawler.PostLoginMaxPages != 100 || d.Crawler.PostLoginMaxAnonChecks != 50 {
 		t.Fatalf("默认值不符：%+v", d.Crawler)
 	}
 	dir := t.TempDir()
