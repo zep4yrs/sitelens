@@ -172,7 +172,7 @@ Go 引擎提供 REST API。MCP stdio server 可向兼容客户端提供能力查
 | internal/ | 扫描、审计、情报、存储和 API |
 | web/ | 工作台与报告界面 |
 | desktop-wails/ | 桌面外壳 |
-| desktop-setup/ | Windows 自有安装器 |
+| desktop-setup/ | Windows 自有安装器与删除器 |
 | tui/ | npm 终端工具 |
 | data/、packs/ | 情报和规则数据 |
 | docs/ | 产品、发行和开发说明 |

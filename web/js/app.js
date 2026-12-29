@@ -1623,7 +1623,7 @@ initHero();
   }
   bindMulti("dd-scope", "dd-scope-label", "扫描范围");
   bindMulti("dd-verify", "dd-verify-label", "验证方式");
-  bindMulti("dd-adv", "dd-adv-label", "高级检测（默认关）");
+  bindMulti("dd-adv", "dd-adv-label", "高级检测");
   if (window.__slAppMultiDocClick) document.removeEventListener("click", window.__slAppMultiDocClick);
   window.__slAppMultiDocClick = function (e) {
     if (!e.target.closest || e.target.closest(".cdd")) return;

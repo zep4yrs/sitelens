@@ -64,9 +64,14 @@ jobs:
           New-Item -ItemType Directory -Path (Split-Path -Parent $out) -Force | Out-Null
           Push-Location $repo
           try {
-            go build -trimpath -ldflags '-s -w -H windowsgui' -o "$repo/dist/wails/SiteLens/uninstall.exe" ./desktop-setup/uninstaller
+            dotnet publish desktop-setup/SiteLens.Uninstall/SiteLens.Uninstall.csproj -c Release -r win-x64 --self-contained true `
+              -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+              -o "$repo/dist/release/uninstall-publish"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            dotnet publish desktop-setup/SiteLens.Setup.csproj -c Release -r win-x64 --self-contained true `
+            Copy-Item -LiteralPath "$repo/dist/release/uninstall-publish/uninstall.exe" `
+              -Destination "$repo/dist/wails/SiteLens/uninstall.exe" -Force
+            if (-not (Test-Path -LiteralPath "$repo/dist/wails/SiteLens/uninstall.exe")) { throw 'Custom uninstaller was not produced.' }
+            dotnet publish desktop-setup/SiteLens.Setup/SiteLens.Setup.csproj -c Release -r win-x64 --self-contained true `
               -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
               -o "$repo/dist/release/setup-publish"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

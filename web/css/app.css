@@ -612,7 +612,6 @@ html:not(.dark) .badge.info { color: #075985; }
 .scan-auth-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 12px}
 .scan-auth-grid label{display:grid;gap:5px;min-width:0;color:var(--muted-fg);font-size:11.5px}
 .scan-auth-grid .tb{width:100%;min-width:0;height:36px;margin:0;padding-inline:10px;font-size:12px}
-.scan-auth-note{margin:10px 0 0;color:var(--muted-fg);font-size:11.5px;line-height:1.65}
 @media(max-width:560px){.scan-auth-grid{grid-template-columns:1fr}}
 .audit-empty-note{padding:16px 18px;border:1px solid var(--border);border-left:3px solid var(--warn);border-radius:10px;background:color-mix(in srgb,var(--warn) 5%,var(--card));color:var(--foreground);font-size:13px;line-height:1.75}
 .audit-empty-note b{font-weight:650}

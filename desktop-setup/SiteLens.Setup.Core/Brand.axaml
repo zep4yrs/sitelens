@@ -1,0 +1,92 @@
+<!-- 安装器与卸载器共用的品牌样式（按钮、主按钮、危险按钮、法律文本）。
+     放共享工程里，保证两个程序视觉完全一致，改一处两端同时生效。 -->
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <Style Selector="Button">
+    <Setter Property="CornerRadius" Value="9"/>
+    <Setter Property="Padding" Value="15,10"/>
+    <Setter Property="MinHeight" Value="38"/>
+    <Setter Property="Foreground" Value="#1C3459"/>
+    <Setter Property="Background" Value="#FFFFFF"/>
+    <Setter Property="BorderBrush" Value="#CED9E8"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="FontWeight" Value="Medium"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="Button /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Transitions"><Transitions>
+      <BrushTransition Property="Background" Duration="0:0:0.16"/>
+      <BrushTransition Property="BorderBrush" Duration="0:0:0.16"/>
+    </Transitions></Setter>
+  </Style>
+  <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#EFF5FF"/>
+    <Setter Property="BorderBrush" Value="#AAC1DE"/>
+    <Setter Property="Foreground" Value="#2050AE"/>
+  </Style>
+  <Style Selector="Button.flat">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="MinHeight" Value="30"/>
+    <Setter Property="Padding" Value="9,6"/>
+  </Style>
+  <Style Selector="Button.titleControl">
+    <Setter Property="Width" Value="37"/>
+    <Setter Property="Height" Value="31"/>
+    <Setter Property="MinHeight" Value="30"/>
+    <Setter Property="Padding" Value="0"/>
+  </Style>
+  <Style Selector="Button.danger">
+    <Setter Property="Foreground" Value="#AF382F"/>
+  </Style>
+  <Style Selector="Button.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#FCECEB"/>
+    <Setter Property="Foreground" Value="#99251D"/>
+  </Style>
+  <Style Selector="Button.primary">
+    <Setter Property="Background" Value="#225DE3"/>
+    <Setter Property="Foreground" Value="White"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Padding" Value="21,12"/>
+    <Setter Property="MinWidth" Value="122"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#174DCC"/>
+    <Setter Property="Foreground" Value="White"/>
+  </Style>
+  <Style Selector="Button.primary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#123BA8"/>
+    <Setter Property="Foreground" Value="White"/>
+  </Style>
+  <Style Selector="Button.primary.destructive /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#BC392B"/>
+    <Setter Property="Foreground" Value="White"/>
+  </Style>
+  <Style Selector="Button:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="#336DDD"/>
+  </Style>
+  <Style Selector="Button.traffic">
+    <Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="MinHeight" Value="13"/>
+    <Setter Property="Width" Value="13"/>
+    <Setter Property="Height" Value="13"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="BorderThickness" Value="0"/>
+  </Style>
+  <Style Selector="TextBlock.subtle">
+    <Setter Property="Foreground" Value="#576D88"/>
+    <Setter Property="FontSize" Value="13"/>
+  </Style>
+  <Style Selector="TextBlock.legalTitle"><Setter Property="FontWeight" Value="SemiBold"/></Style>
+  <Style Selector="TextBlock.legal">
+    <Setter Property="TextWrapping" Value="Wrap"/>
+    <Setter Property="Foreground" Value="#435772"/>
+    <Setter Property="LineHeight" Value="23"/>
+    <Setter Property="Margin" Value="0,0,0,7"/>
+  </Style>
+
+</Styles>
