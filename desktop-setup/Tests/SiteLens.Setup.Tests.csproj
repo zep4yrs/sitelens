@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <AssemblyName>SiteLens.Setup.Tests</AssemblyName>
+    <RootNamespace>SiteLens.Setup.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <PackageReference Include="Avalonia.Headless" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Skia" Version="11.3.24" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../SiteLens.Setup.Core/SiteLens.Setup.Core.csproj" />
+    <ProjectReference Include="../SiteLens.Uninstall/SiteLens.Uninstall.csproj" />
+  </ItemGroup>
+</Project>

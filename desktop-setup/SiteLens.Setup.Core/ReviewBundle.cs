@@ -3,25 +3,7 @@ using System.Security.Cryptography;
 
 namespace SiteLens.Setup;
 
-internal static class Product
-{
-    public const string Id = "top.feng-qiao.sitelens";
-    public const string Folder = "SiteLens";
-    public const string Entry = "sitelens.exe";
-    public const string ReceiptName = ".sitelens-install.json";
-    public static string Version => typeof(Product).Assembly.GetName().Version!.ToString(3);
-    public static Stream Asset(string name) => typeof(Product).Assembly.GetManifestResourceStream(name)
-        ?? throw new InvalidDataException("安装包资源不完整，请重新下载 SiteLens 安装器。");
-    public static string Platform => "Windows · x64";
-}
-
-internal record Receipt(string ProductId, string Version, Dictionary<string, string> Hashes);
-internal record Step(int Percent, string Title, string Detail);
-internal record Result(string Directory, int Preserved, bool CleanupPending = false);
-internal enum Existing { New, Installed, Other, Modified, Incomplete, Newer }
-internal record Location(string Directory, Existing State, string? Version = null, string? Explanation = null);
-
-internal sealed class ReviewBundle
+public sealed class ReviewBundle
 {
     private const long MaxSize = 2L * 1024 * 1024 * 1024;
     private const int MaxFiles = 8192;
@@ -149,7 +131,7 @@ internal sealed class ReviewBundle
         cancellation.ThrowIfCancellationRequested();
         var receipt = new Receipt(Product.Id, Product.Version, hashes);
         using var record = new FileStream(Path.Combine(staging, Product.ReceiptName), FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        System.Text.Json.JsonSerializer.Serialize(record, receipt);
+        Json.Write(record, receipt);
         record.Flush(true);
         progress.Report(new(82, "客户端校验通过", "准备安装到目标文件夹"));
         return receipt;

@@ -1,0 +1,92 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:SiteLens.Setup"
+        x:Class="SiteLens.Uninstall.UninstallWindow" Title="SiteLens"
+        Width="788" Height="530" MinWidth="650" MinHeight="470"
+        WindowStartupLocation="CenterScreen" CanResize="False"
+        SystemDecorations="None" Background="Transparent" TransparencyLevelHint="Transparent"
+        FontFamily="Segoe UI, Microsoft YaHei UI, PingFang SC, sans-serif"
+        Foreground="#132541" FontSize="14">
+  <Window.Styles>
+    <StyleInclude Source="avares://SiteLens.Setup.Core/Brand.axaml"/>
+  </Window.Styles>
+  <Border BorderBrush="#B7C7DD" BorderThickness="1" CornerRadius="16" ClipToBounds="True" Background="White">
+    <Grid RowDefinitions="54,*,86">
+      <Border Grid.RowSpan="2" IsHitTestVisible="False">
+        <Border.Background>
+          <LinearGradientBrush StartPoint="36%,72%" EndPoint="98%,6%">
+            <GradientStop Color="#FFFFFF" Offset="0"/>
+            <GradientStop Color="#F6FAFF" Offset="0.62"/>
+            <GradientStop Color="#EBF3FF" Offset="1"/>
+          </LinearGradientBrush>
+        </Border.Background>
+      </Border>
+      <Grid Grid.Row="0" x:Name="Caption" Background="Transparent" ColumnDefinitions="Auto,*,Auto" Margin="19,2,15,0">
+        <StackPanel Grid.Column="1" x:Name="Wordmark" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
+          <Image x:Name="Logo" Width="32" Height="32" Margin="0,-3,0,0" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+          <TextBlock Text="SiteLens" FontSize="18" FontWeight="Bold" VerticalAlignment="Center"/>
+          <TextBlock x:Name="VersionLabel" FontSize="12" Foreground="#5D7391" VerticalAlignment="Center" Margin="3,3,0,0"/>
+        </StackPanel>
+        <StackPanel x:Name="WinControls" Grid.Column="2" Orientation="Horizontal" Spacing="3">
+          <Button x:Name="MinBtn" Classes="flat titleControl" AutomationProperties.Name="最小化">
+            <Path Stroke="#3F5168" StrokeThickness="1.4" Data="M0,6 L12,6" Width="12" Height="12"/>
+          </Button>
+          <Button x:Name="CloseBtn" Classes="flat danger titleControl" AutomationProperties.Name="关闭">
+            <Path Stroke="#3F5168" StrokeThickness="1.45" Data="M1,1 L11,11 M11,1 L1,11" Width="12" Height="12"/>
+          </Button>
+        </StackPanel>
+      </Grid>
+
+      <Grid Grid.Row="1" x:Name="BodyPanel" RowDefinitions="*,142">
+        <local:OpticView x:Name="Artwork" Width="321" Height="237" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,-12,17,0" IsHitTestVisible="False"/>
+        <StackPanel VerticalAlignment="Center" Margin="42,-9,344,0" Spacing="11">
+          <TextBlock x:Name="Edition" Text="桌面客户端    /    Windows · x64" FontSize="13" Foreground="#245DD7" FontWeight="SemiBold"/>
+          <TextBlock x:Name="Heading" Text="移除 SiteLens" FontSize="35" FontWeight="Bold" LineHeight="49" TextWrapping="Wrap"/>
+          <TextBlock x:Name="Intro" FontSize="15" Foreground="#415875" LineHeight="25" TextWrapping="Wrap"/>
+        </StackPanel>
+        <Grid Grid.Row="1" Margin="42,0,42,0" RowDefinitions="1,*">
+          <Border Height="1" Background="#E0E8F3"/>
+          <Grid Grid.Row="1" x:Name="FolderPanel" RowDefinitions="Auto,Auto,Auto" RowSpacing="11" VerticalAlignment="Center">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock x:Name="FolderHeading" Text="将要移除的程序位置" FontSize="15" FontWeight="SemiBold"/>
+              <TextBlock x:Name="CountLabel" Grid.Column="1" Classes="subtle" VerticalAlignment="Center"/>
+            </Grid>
+            <Border Grid.Row="1" BorderThickness="1" BorderBrush="#CFDCEC" CornerRadius="9" Background="#FBFDFF" Padding="14,0" MinHeight="43">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                <Path Stroke="#3465BD" StrokeThickness="1.5" StrokeJoin="Round" VerticalAlignment="Center" Width="20" Height="16"
+                      Data="M1,14 L1,3 Q1,1 3,1 H7 L10,4 H17 Q19,4 19,6 V13 Q19,15 17,15 H3 Q1,15 1,13 M1,7 H19"/>
+                <TextBox Grid.Column="1" x:Name="Folder" IsReadOnly="True" IsTabStop="True" AutomationProperties.Name="将要移除的程序位置"
+                         VerticalContentAlignment="Center" FontSize="14" Padding="0" BorderThickness="0" Background="Transparent"
+                         HorizontalAlignment="Stretch" VerticalAlignment="Center" Foreground="#1B304B"/>
+              </Grid>
+            </Border>
+            <TextBlock Grid.Row="2" x:Name="Footnote" Classes="subtle" TextTrimming="CharacterEllipsis"/>
+          </Grid>
+          <StackPanel Grid.Row="1" x:Name="ProgressPanel" IsVisible="False" VerticalAlignment="Center" Spacing="13">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock x:Name="StepLabel" FontSize="15" FontWeight="SemiBold"/>
+              <TextBlock Grid.Column="1" x:Name="Percent" Foreground="#235CD5" FontWeight="SemiBold"/>
+            </Grid>
+            <ProgressBar x:Name="Meter" Minimum="0" Maximum="100" Height="5" Background="#DCE8FA" Foreground="#225DE3" CornerRadius="3"/>
+            <TextBlock x:Name="StepDetail" Classes="subtle" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+        </Grid>
+      </Grid>
+
+      <Border Grid.Row="2" Background="#F7FAFE" BorderBrush="#E3EBF5" BorderThickness="0,1,0,0" Padding="36,0">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <TextBlock x:Name="BottomHint" VerticalAlignment="Center" TextWrapping="Wrap" Classes="subtle"/>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="10">
+            <Button x:Name="Secondary" Content="取消"/>
+            <Button x:Name="Primary" Classes="primary">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <TextBlock x:Name="PrimaryText" Text="确认移除" VerticalAlignment="Center"/>
+                <Path x:Name="Arrow" VerticalAlignment="Center" Width="18" Height="14" Stroke="White" StrokeThickness="1.8" StrokeJoin="Round" Data="M0,7 H16 M10,1 L16,7 L10,13"/>
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Grid>
+  </Border>
+</Window>

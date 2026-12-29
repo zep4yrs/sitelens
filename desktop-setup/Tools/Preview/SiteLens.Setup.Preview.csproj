@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>SiteLens.Setup.Preview</AssemblyName>
+    <RootNamespace>SiteLens.Setup.Preview</RootNamespace>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Headless" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Skia" Version="11.3.24" />
+    <ProjectReference Include="../../SiteLens.Setup.Core/SiteLens.Setup.Core.csproj" />
+    <ProjectReference Include="../../SiteLens.Uninstall/SiteLens.Uninstall.csproj" />
+  </ItemGroup>
+</Project>
