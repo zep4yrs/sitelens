@@ -53,7 +53,7 @@ type PageHit struct {
 // loadWords 字典加载：去空行 + 截取上限。
 func loadWords(dir, name string, limit int) []string {
 	if limit <= 0 {
-		limit = 300
+		limit = 2000
 	}
 	data, err := os.ReadFile(filepath.Join(dir, name))
 	if err != nil {
@@ -790,7 +790,7 @@ func SubdomainEnumWith(domain string, cfg config.ActiveConfig,
 	progress = serializedProgress(progress) // B18：多 worker 并发调 progress
 	workers := cfg.SubWorkers
 	if workers <= 0 {
-		workers = 20
+		workers = 40
 	}
 	var mu sync.Mutex
 	found := []string{}
@@ -844,7 +844,7 @@ func ActiveFP(client *httpx.Client, baseURL string,
 	rows []intel.FingerDirRow, progress func(done, total int, msg string),
 	cancel func() bool, maxRequests int) []FPHit {
 	if maxRequests <= 0 {
-		maxRequests = 30
+		maxRequests = 120
 	}
 	base := strings.TrimRight(baseURL, "/")
 	total := 0

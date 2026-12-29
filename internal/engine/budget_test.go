@@ -87,9 +87,9 @@ func TestPagesRetainedCap(t *testing.T) {
 	}
 }
 
-// TestPagesRetainedDefault：默认驻留上限 2000 页（A8 基线）。
+// TestPagesRetainedDefault：默认驻留上限 5000 页（A8 基线）。
 func TestPagesRetainedDefault(t *testing.T) {
-	if n := config.Default().Scan.PagesRetained; n != 2000 {
-		t.Fatalf("PagesRetained 默认应为 2000，实得 %d", n)
+	if n := config.Default().Scan.PagesRetained; n != 5000 {
+		t.Fatalf("PagesRetained 默认应为 5000，实得 %d", n)
 	}
 }

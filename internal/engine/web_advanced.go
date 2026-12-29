@@ -30,13 +30,13 @@ import (
 
 const (
 	// webAdvancedDeserPageLimit deser 页面扫描上限（纯 CPU，无请求）。
-	webAdvancedDeserPageLimit = 200
+	webAdvancedDeserPageLimit = 500
 	// webAdvancedLogicFormLimit 业务逻辑计划的显式端点上限。
-	webAdvancedLogicFormLimit = 5
+	webAdvancedLogicFormLimit = 20
 	// webAdvancedIDORTemplateLimit IDOR 模板上限（防请求预算膨胀）。
-	webAdvancedIDORTemplateLimit = 5
+	webAdvancedIDORTemplateLimit = 20
 	// webAdvancedDefaultMaxRequests 进阶面请求硬上限默认值。
-	webAdvancedDefaultMaxRequests = 20
+	webAdvancedDefaultMaxRequests = 100
 )
 
 // protoCheckFn 协议面检查入口（仅测试可替换，生产= protochk.Check）。

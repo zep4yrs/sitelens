@@ -134,11 +134,11 @@ type ActiveConfig struct {
 
 // ScanConfig HTTP 采集与扫描全局阈值。
 type ScanConfig struct {
-	RateIntervalMS int    `yaml:"rate_interval_ms"` // 请求最小间隔（毫秒）——0/负值回退默认 400；polite 档固定间隔
+	RateIntervalMS int    `yaml:"rate_interval_ms"` // 请求最小间隔（毫秒）——0/负值回退默认 250；polite 档固定间隔
 	RateMode       string `yaml:"rate_mode"`        // 限速档位：balanced（自适应，默认）/ polite（固定 rate_interval_ms，兼容旧行为）
-	RateMaxRPS     int    `yaml:"rate_max_rps"`     // balanced 档硬上限（req/s/主机，默认 8≈125ms；调低更保守，调高最多 10）
+	RateMaxRPS     int    `yaml:"rate_max_rps"`     // balanced 档硬上限（req/s/主机，默认 10=100ms 代码硬下限；调低更保守）
 	// Opsec 噪声档位（5.3）：stealth/evasive/balanced/noisy；只调请求节奏与检测面，
-	// 不突破 5 req/s 代码红线。空/未知按 balanced。
+	// 不突破 10 req/s 代码硬顶。空/未知按 balanced。
 	Opsec     string `yaml:"opsec"`
 	Preflight bool   `yaml:"preflight"` // 输入目标后自动发 1 次只读预检（供建议卡；开始扫描时复用为首页）；false = 完全关闭
 	// AllowHosts 授权白名单（空 = 不限制）：精确域名或 "*.example.com" 后缀；
@@ -172,14 +172,14 @@ type ChecksConfig struct {
 	DisabledIDs []string `yaml:"disabled_ids"` // 禁用的 check id 列表
 	PluginDir   string   `yaml:"plugin_dir"`   // 用户自定义 check 插件目录
 	NucleiCap   int      `yaml:"nuclei_cap"`   // Nuclei 模板子集数量上限
-	Workers     int      `yaml:"workers"`      // check 组级并行 worker 数（0 = 默认 12）
+	Workers     int      `yaml:"workers"`      // check 组级并行 worker 数（0 = 默认 24）
 	NucleiDir   string   `yaml:"nuclei_dir"`   // Nuclei 模板库目录（空 = 不装载）
 }
 
 // CrawlerConfig 同域爬取。
 type CrawlerConfig struct {
 	MaxPages           int    `yaml:"max_pages"`            // 最多爬取的页面数
-	MaxDepth           int    `yaml:"max_depth"`            // 最大爬取深度（首页=0；0=默认 2；超深不跟进但仍记录链接）
+	MaxDepth           int    `yaml:"max_depth"`            // 最大爬取深度（首页=0；0=默认 4；超深不跟进但仍记录链接）
 	RespectRobots      bool   `yaml:"respect_robots"`       // 是否遵循 robots.txt
 	MaxLinksPerPage    int    `yaml:"max_links_per_page"`   // 每页最多提取的链接数
 	TimeoutSec         int    `yaml:"timeout_sec"`          // 爬取阶段总时长上限（秒）——0/负值回退默认 60，当前实现不支持 0=不限
@@ -187,17 +187,16 @@ type CrawlerConfig struct {
 	HeadlessAllPages   bool   `yaml:"headless_all_pages"`   // 无头渲染扩展到全部已爬页（默认仅首页；页面多时显著变慢）
 	HeadlessTimeoutSec int    `yaml:"headless_timeout_sec"` // 单页渲染超时（秒）
 	HeadlessExecPath   string `yaml:"headless_exec_path"`   // 浏览器可执行路径（空 = 自动探测；支持 Chrome/Edge/Tabbit 等 Chromium 系）
-	// AuthMaxPages 带认证态扫描的爬取页数上限（默认 24）。
+	// AuthMaxPages 带认证态扫描的爬取页数上限（默认 200）。
 	//
-	// 匿名态 crawler.max_pages 默认只有 4（保守），但入口带认证态时爬到的是
-	// 登录后可达面，4 页连后台菜单都铺不开（Issue #107 靶场实测只报 3 条）。
-	// 此前该值是引擎里的硬编码常量，设置页调不了。
+	// 入口带认证态时爬到的是登录后可达面，页面数不够连后台菜单都铺不开
+	// （Issue #107 靶场实测只报 3 条）。此前该值是引擎里的硬编码常量。
 	AuthMaxPages int `yaml:"auth_max_pages"`
-	// PostLoginMaxPages 弱口令命中后「带会话复扫」的爬取页数上限（默认 12）。
+	// PostLoginMaxPages 弱口令命中后「带会话复扫」的爬取页数上限（默认 100）。
 	// 复扫是追加面，不占主扫描预算；此前同样是硬编码常量。
 	PostLoginMaxPages int `yaml:"post_login_max_pages"`
 	// PostLoginMaxAnonChecks 「匿名 vs 登录后」逐页可达性差分的匿名探活上限
-	// （默认 10）。每多一页就多一次匿名请求，调大更准也更吵。
+	// （默认 50）。每多一页就多一次匿名请求，调大更准也更吵。
 	PostLoginMaxAnonChecks int `yaml:"post_login_max_anon_checks"`
 }
 
@@ -273,6 +272,15 @@ type LoginBruteConfig struct {
 	// 而是要求「验证码校验结果被跨步骤复用」——同一次提交在「通过校验」
 	// 与「未通过校验」两个步骤间重放同一凭证。此通道默认开（不需要 OCR）。
 	CaptchaReplay bool `yaml:"captcha_replay"` // 验证码重放（侧信道）探测
+	// MaxPerUser 每账号尝试上限（护栏）：同一用户名最多试的口令数，
+	// 0 = 默认 20。调大换覆盖面，代价是更容易把真实账号打锁；库层
+	// Options.MaxPerUser 传负值可关闭，配置层不支持关闭（负值回退默认）。
+	MaxPerUser int `yaml:"max_per_user"`
+	// MaxConsecutiveFails 连续失败阈值（护栏）：连续失败这么多次即停止并
+	// 给出原因，0 = 默认 1000（对齐默认上限下的最大组合池：
+	// max_users 50 × 每账号 20 次）。库层 Options.MaxConsecutiveFails 传负值可关闭；
+	// 命中锁号特征 / 429 / 403 时无论本阈值如何都立即停止。
+	MaxConsecutiveFails int `yaml:"max_consecutive_fails"`
 	// MaxConcurrent 为保留键：爆破刻意顺序执行（降低触发账户锁定的
 	// 风险），保留键位以兼容历史配置文件，当前版本不消费。
 	MaxConcurrent int `yaml:"max_concurrent"`
@@ -406,49 +414,51 @@ func Default() *Config {
 			AutoNormalize: true, // URL 输入自动修正默认开；要严格旧行为可置 false
 		},
 		Scan: ScanConfig{
-			RateIntervalMS: 400,
+			RateIntervalMS: 250,
 			RateMode:       "balanced",
 			Opsec:          "balanced",
-			RateMaxRPS:     8,
+			RateMaxRPS:     10,
 			Preflight:      true,
-			TimeoutSec:     15,
-			MaxHops:        6,
-			MaxBodyMB:      3,
+			TimeoutSec:     20,
+			MaxHops:        10,
+			MaxBodyMB:      5,
 			Deep:           true,
 			Resolve:        true,
-			MaxConcurrent:  3,
-			MaxMemoryMB:    768,
-			PagesRetained:  2000,
+			MaxConcurrent:  6,
+			MaxMemoryMB:    1536,
+			PagesRetained:  5000,
 		},
 		Checks: ChecksConfig{
 			Level:     "all",
 			PluginDir: "data/plugins",
-			NucleiCap: 300,
+			NucleiCap: 3000,
+			Workers:   24,
 			NucleiDir: "data/nuclei",
 		},
 		Crawler: CrawlerConfig{
-			MaxPages:               4,
+			MaxPages:               200,
+			MaxDepth:               4,
 			RespectRobots:          true,
-			MaxLinksPerPage:        80,
-			TimeoutSec:             60,
+			MaxLinksPerPage:        300,
+			TimeoutSec:             180,
 			Headless:               false, // 默认关：需要本机 Chrome/Chromium
-			HeadlessTimeoutSec:     20,
-			AuthMaxPages:           24,
-			PostLoginMaxPages:      12,
-			PostLoginMaxAnonChecks: 10,
+			HeadlessTimeoutSec:     30,
+			AuthMaxPages:           200,
+			PostLoginMaxPages:      100,
+			PostLoginMaxAnonChecks: 50,
 		},
 		DAST: DASTConfig{
-			MaxParams:         48,
+			MaxParams:         200,
 			TimeBlind:         true,
 			BoolBlind:         true,
 			BlindThresholdMS:  3500,
 			SleepSeconds:      4,
-			MaxURLLen:         2048,
+			MaxURLLen:         4096,
 			DeepProbes:        true, // 深度探测面默认开：覆盖面是评测的核心诉求
 			CmdInject:         true,
 			CRLF:              true,
 			ErrorStatus:       true,
-			MaxProbesPerClass: 12,
+			MaxProbesPerClass: 40,
 			RandomDiff:        true,
 			StoredXSS:         true,
 			CacheHygiene:      true,
@@ -459,7 +469,7 @@ func Default() *Config {
 			CryptoProbe:       true,
 			UploadBypass:      true,
 			// G09/G10 进阶面默认全关（零请求零行为变化）；max_requests 仅在开关开启时生效。
-			MaxRequests: 20,
+			MaxRequests: 100,
 		},
 		Exploit: ExploitConfig{
 			Enabled:          false, // 总闸默认关：设置页「利用级验证」可开
@@ -471,34 +481,35 @@ func Default() *Config {
 			NVDPath:          "data/nvd_cves.json.gz",
 			TplIntelPath:     "data/tpl_intel.json.gz",
 			TechnologiesPath: "data/go/technologies.json",
-			SearchLimit:      40,
+			SearchLimit:      100,
 			UpdateHours:      24,
 			OverridesPath:    "data/intel_overrides.json",
 		},
 		Netsec: NetsecConfig{TLSTimeoutSec: 8, MailCheck: true},
 		LoginBrute: LoginBruteConfig{
-			MaxTries: 400, MaxUsers: 8, MaxPasswords: 50,
-			IntervalMS: 150, MaxConcurrent: 2, CaptchaReplay: true,
+			MaxTries: 5000, MaxUsers: 50, MaxPasswords: 1000,
+			IntervalMS: 100, MaxPerUser: 20, MaxConsecutiveFails: 1000,
+			MaxConcurrent: 2, CaptchaReplay: true,
 		},
 		Audit: AuditConfig{
-			MaxArchiveMB: 20, MaxFiles: 800, MaxFileKB: 512,
+			MaxArchiveMB: 100, MaxFiles: 5000, MaxFileKB: 8192,
 			// AST 污点默认开（4.0 P3 起曾默认关）：AST 提供真实函数作用域与
 			// source→sink 步骤，行级正则/TAINT-lite 作为兜底始终并存。非 CGO
 			// 构建（astx.Available()=false）自动静默回退行级，零行为差异。
-			MaxFindingsPerRule: 50, ASTEnabled: true,
+			MaxFindingsPerRule: 500, ASTEnabled: true,
 		},
 		AutoFix: AutoFixConfig{MaxSuggestions: 200, SARIFFixes: true},
-		Batch:   BatchConfig{MaxURLs: 50, Workers: 3},
+		Batch:   BatchConfig{MaxURLs: 200, Workers: 8},
 		Web: WebConfig{
-			Listen: "127.0.0.1:5000", HistoryLimit: 50,
-			HistoryCap: 200, ShutdownSec: 5, AuthMode: "none",
+			Listen: "127.0.0.1:5000", HistoryLimit: 200,
+			HistoryCap: 1000, ShutdownSec: 5, AuthMode: "none",
 		},
 		Modules: ModulesConfig{},
-		Store:   StoreConfig{DataDir: "data/state", MaxRecords: 500, ArchiveKeep: 2000, Driver: "json"},
+		Store:   StoreConfig{DataDir: "data/state", MaxRecords: 2000, ArchiveKeep: 10000, Driver: "json"},
 		Active: ActiveConfig{
-			DirMaxPaths: 300, SubMaxWords: 2000, SubWorkers: 20,
-			ShellMaxPaths: 200, FPMaxRequests: 30, TakeoverMax: 50,
-			ProbeTimeoutMS: 2500, ProbeWorkers: 10,
+			DirMaxPaths: 2000, SubMaxWords: 10000, SubWorkers: 40,
+			ShellMaxPaths: 500, FPMaxRequests: 120, TakeoverMax: 200,
+			ProbeTimeoutMS: 2500, ProbeWorkers: 20,
 			WordlistDir: "data/wordlists",
 		},
 		ML: MLConfig{
@@ -681,6 +692,7 @@ func (c *Config) fillDefaults() {
 	}
 
 	fillInt(&c.Checks.NucleiCap, d.Checks.NucleiCap)
+	fillInt(&c.Checks.Workers, d.Checks.Workers)
 	if c.Checks.Level == "" {
 		c.Checks.Level = d.Checks.Level
 	}
@@ -692,6 +704,7 @@ func (c *Config) fillDefaults() {
 	}
 
 	fillInt(&c.Crawler.MaxPages, d.Crawler.MaxPages)
+	fillInt(&c.Crawler.MaxDepth, d.Crawler.MaxDepth)
 	fillInt(&c.Crawler.MaxLinksPerPage, d.Crawler.MaxLinksPerPage)
 	fillInt(&c.Crawler.TimeoutSec, d.Crawler.TimeoutSec)
 	fillInt(&c.Crawler.HeadlessTimeoutSec, d.Crawler.HeadlessTimeoutSec)
@@ -733,6 +746,8 @@ func (c *Config) fillDefaults() {
 	fillInt(&c.LoginBrute.MaxUsers, d.LoginBrute.MaxUsers)
 	fillInt(&c.LoginBrute.MaxPasswords, d.LoginBrute.MaxPasswords)
 	fillInt(&c.LoginBrute.IntervalMS, d.LoginBrute.IntervalMS)
+	fillInt(&c.LoginBrute.MaxPerUser, d.LoginBrute.MaxPerUser)
+	fillInt(&c.LoginBrute.MaxConsecutiveFails, d.LoginBrute.MaxConsecutiveFails)
 	fillInt(&c.LoginBrute.MaxConcurrent, d.LoginBrute.MaxConcurrent)
 
 	fillInt(&c.Audit.MaxArchiveMB, d.Audit.MaxArchiveMB)

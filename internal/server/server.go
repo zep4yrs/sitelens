@@ -1720,34 +1720,38 @@ func (s *Server) hLoginBrute(w http.ResponseWriter, r *http.Request) {
 		var err error
 		if strings.EqualFold(loginMode, "json") {
 			hits, err = loginbrute.JSONBrute(f, loginbrute.Options{
-				PageURL:         urlStr,
-				JSONEndpoint:    jsonEndpoint,
-				JSONTemplate:    jsonTemplate,
-				Users:           users,
-				Passwords:       pwds,
-				MaxTries:        cfg.LoginBrute.MaxTries,
-				IntervalMS:      cfg.LoginBrute.IntervalMS,
-				SuccessContains: successContains,
-				CaptchaField:    captchaField, // 用户显式指定优先于自动识别
-				MultiStep:       multiStep,
-				AllowHosts:      cfg.Scan.AllowHosts,
-				Cancel:          func() bool { return s.jobs.CancelRequested(jobID) },
-				AutoDiscover:    &autoDiscover,
-				OnDiscover:      discoverLog,
+				PageURL:             urlStr,
+				JSONEndpoint:        jsonEndpoint,
+				JSONTemplate:        jsonTemplate,
+				Users:               users,
+				Passwords:           pwds,
+				MaxTries:            cfg.LoginBrute.MaxTries,
+				IntervalMS:          cfg.LoginBrute.IntervalMS,
+				MaxPerUser:          cfg.LoginBrute.MaxPerUser,
+				MaxConsecutiveFails: cfg.LoginBrute.MaxConsecutiveFails,
+				SuccessContains:     successContains,
+				CaptchaField:        captchaField, // 用户显式指定优先于自动识别
+				MultiStep:           multiStep,
+				AllowHosts:          cfg.Scan.AllowHosts,
+				Cancel:              func() bool { return s.jobs.CancelRequested(jobID) },
+				AutoDiscover:        &autoDiscover,
+				OnDiscover:          discoverLog,
 			}, progress)
 		} else {
 			hits, err = loginbrute.Brute(f, loginbrute.Options{
-				PageURL:      urlStr,
-				Users:        users,
-				Passwords:    pwds,
-				MaxTries:     cfg.LoginBrute.MaxTries,
-				IntervalMS:   cfg.LoginBrute.IntervalMS,
-				CaptchaType:  captchaType,
-				CaptchaField: captchaField, // 用户显式指定优先（空 = 自动识别）
-				MultiStep:    multiStep,
-				OCRURL:       cfg.LoginBrute.CaptchaOCRURL,
-				AllowHosts:   cfg.Scan.AllowHosts,
-				Cancel:       func() bool { return s.jobs.CancelRequested(jobID) },
+				PageURL:             urlStr,
+				Users:               users,
+				Passwords:           pwds,
+				MaxTries:            cfg.LoginBrute.MaxTries,
+				IntervalMS:          cfg.LoginBrute.IntervalMS,
+				MaxPerUser:          cfg.LoginBrute.MaxPerUser,
+				MaxConsecutiveFails: cfg.LoginBrute.MaxConsecutiveFails,
+				CaptchaType:         captchaType,
+				CaptchaField:        captchaField, // 用户显式指定优先（空 = 自动识别）
+				MultiStep:           multiStep,
+				OCRURL:              cfg.LoginBrute.CaptchaOCRURL,
+				AllowHosts:          cfg.Scan.AllowHosts,
+				Cancel:              func() bool { return s.jobs.CancelRequested(jobID) },
 				FetchImage: func(rawURL string) ([]byte, error) {
 					rr, rerr := bruteClient.GetDirect(rawURL)
 					if rerr != nil || rr == nil {

@@ -29,7 +29,7 @@ func JSONBrute(p Poster, o Options, onProgress func(done, total int, msg string)
 		return nil, fmt.Errorf("JSON 模式需要提供 JSON 模板（含 {user}/{pass} 占位符）")
 	}
 	if o.MaxTries <= 0 {
-		o.MaxTries = 300
+		o.MaxTries = 5000
 	}
 	maxPerUser, maxFails := resolveGuard(&o)
 	endpoint := o.JSONEndpoint

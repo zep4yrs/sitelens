@@ -186,7 +186,7 @@ func TakeoverProbeWith(subdomains []string, cfg config.ActiveConfig,
 
 	max := cfg.TakeoverMax
 	if max <= 0 {
-		max = 50
+		max = 200
 	}
 	if len(subdomains) > max {
 		subdomains = subdomains[:max]

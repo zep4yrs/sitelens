@@ -10,16 +10,16 @@
   "use strict";
 
   var TIERS = {
-    fast:       { checks: "none", nuclei: false, nuclei_cap: 300,   dir_max_paths: 60,
-                  shell_max_paths: 40,  sub_max_words: 200,  probe_ports: "common" },
-    std:        { checks: "core", nuclei: false, nuclei_cap: 1500,  dir_max_paths: 150,
-                  shell_max_paths: 100, sub_max_words: 500,  probe_ports: "common" },
-    deep:       { checks: "core", nuclei: true,  nuclei_cap: 3000,  dir_max_paths: 220,
-                  shell_max_paths: 140, sub_max_words: 1000, probe_ports: "common" },
-    full:       { checks: "all",  nuclei: true,  nuclei_cap: 6000,  dir_max_paths: 300,
-                  shell_max_paths: 200, sub_max_words: 2000, probe_ports: "full" },
-    exhaustive: { checks: "all",  nuclei: true,  nuclei_cap: 12000, dir_max_paths: 500,
-                  shell_max_paths: 300, sub_max_words: 4000, probe_ports: "full" }
+    fast:       { checks: "none", nuclei: false, nuclei_cap: 500,    dir_max_paths: 300,
+                  shell_max_paths: 100, sub_max_words: 500,   probe_ports: "common" },
+    std:        { checks: "core", nuclei: false, nuclei_cap: 3000,   dir_max_paths: 800,
+                  shell_max_paths: 250, sub_max_words: 2000,  probe_ports: "common" },
+    deep:       { checks: "core", nuclei: true,  nuclei_cap: 6000,   dir_max_paths: 1500,
+                  shell_max_paths: 400, sub_max_words: 5000,  probe_ports: "common" },
+    full:       { checks: "all",  nuclei: true,  nuclei_cap: 12000,  dir_max_paths: 2500,
+                  shell_max_paths: 600, sub_max_words: 10000, probe_ports: "full" },
+    exhaustive: { checks: "all",  nuclei: true,  nuclei_cap: 24000,  dir_max_paths: 5000,
+                  shell_max_paths: 1000, sub_max_words: 20000, probe_ports: "full" }
   };
 
 
@@ -138,9 +138,9 @@
     if (!options) return t;
     if (options.deep) t += 8;
     if (options.active_fp) t += 12;
-    if (options.dir_scan) t += 40 + Math.round((options.dir_max_paths || 300) * 0.6);
-    if (options.webshell) t += 40 + Math.round((options.shell_max_paths || 200) * 0.2);
-    if (options.subdomain) t += 50 + Math.round((options.sub_max_words || 2000) * 0.012);
+    if (options.dir_scan) t += 40 + Math.round((options.dir_max_paths || 2000) * 0.6);
+    if (options.webshell) t += 40 + Math.round((options.shell_max_paths || 500) * 0.2);
+    if (options.subdomain) t += 50 + Math.round((options.sub_max_words || 10000) * 0.012);
     if (options.takeover) t += 15;
     if (options.service_probe) t += options.probe_ports === "full" ? 40 : 15;
     if (options.netproto) t += 10;
@@ -150,8 +150,8 @@
     if (options.exploit) t += 60;
     if (options.graph) t += 3; // 结构化事实收集：随扫描顺带，开销小
     if (options.dast && typeof options.dast === "object") t += 8; // 高级检测计划生成（默认 dry-run）
-    if (options.checks === "core") t += 40 + Math.round((options.nuclei_cap || 300) * 0.1);
-    if (options.checks === "all") t += 300 + Math.round((options.nuclei_cap || 300) * 0.35);
+    if (options.checks === "core") t += 40 + Math.round((options.nuclei_cap || 3000) * 0.1);
+    if (options.checks === "all") t += 300 + Math.round((options.nuclei_cap || 3000) * 0.35);
     return t;
   }
 

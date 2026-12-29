@@ -109,7 +109,7 @@ type Options struct {
 	DeepProbes        *bool         // 深度探测面总闸（nil = 默认开）
 	CmdInject         bool          // 命令注入时间差分（重类，默认开）
 	CRLF              bool          // CRLF 响应头注入
-	MaxProbesPerClass int           // 单类探针上限（防重类吃满预算，默认 12）
+	MaxProbesPerClass int           // 单类探针上限（防重类吃满预算，默认 40）
 	ErrorStatus       *bool         // 报错状态差分通道（nil = 默认开）
 	RandomDiff        bool          // 会话载体随机差分（两次取样比标识值，默认开）
 	StoredXSS         bool          // 存储型 XSS 探测（写无害标记，跨请求读回）
@@ -126,12 +126,12 @@ type Options struct {
 // DefaultOptions 最佳实践默认值。
 func DefaultOptions() Options {
 	return Options{
-		MaxParams:         48,
+		MaxParams:         200,
 		TimeBlind:         true,
 		BoolBlind:         true,
 		BlindThresholdMS:  3500,
 		SleepSeconds:      4,
-		MaxURLLen:         2048,
+		MaxURLLen:         4096,
 		CmdInject:         true,
 		CRLF:              true,
 		RandomDiff:        true,
@@ -143,7 +143,7 @@ func DefaultOptions() Options {
 		APIAudit:          true,
 		CryptoProbe:       true,
 		UploadBypass:      true,
-		MaxProbesPerClass: 12,
+		MaxProbesPerClass: 40,
 	}
 }
 
@@ -247,13 +247,13 @@ func (r *Runner) BaseCacheHits() int64 { return r.cacheHits }
 // New 创建 DAST 探测器。
 func New(f Fetcher, opts Options) *Runner {
 	if opts.MaxParams <= 0 {
-		opts.MaxParams = 48
+		opts.MaxParams = 200
 	}
 	if opts.MaxURLLen <= 0 {
-		opts.MaxURLLen = 2048
+		opts.MaxURLLen = 4096
 	}
 	if opts.MaxProbesPerClass <= 0 {
-		opts.MaxProbesPerClass = 12
+		opts.MaxProbesPerClass = 40
 	}
 	return &Runner{
 		fetch:       f,
@@ -828,7 +828,7 @@ func sleepFamilies(seconds int) []sleepFamily {
 // timeBlind 时间盲注：基线计时 → 逐方言注入延迟 → 超阈值再复测一次双确认。
 //
 // 基线只测一次（各族的"正常响应"是同一个请求），每族 2 次请求（注入 + 复测），
-// 命中即停。族数受 MaxProbesPerClass 约束（默认 12 → 4 族全跑）。
+// 命中即停。族数受 MaxProbesPerClass 约束（默认 40 → 4 族全跑）。
 func (r *Runner) timeBlind(tgt Target, done *int, total int) *Finding {
 	label := shortLabel(tgt)
 	sleep := r.opts.SleepSeconds

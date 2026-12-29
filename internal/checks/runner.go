@@ -255,10 +255,10 @@ func runList(client *httpx.Client, targetURL string, list []Check,
 	var outcomes []groupOutcome
 	done := 0
 	total := len(selected)
-	// 组级并行：路径组之间相互独立，worker 池并发执行（默认 12）。
+	// 组级并行：路径组之间相互独立，worker 池并发执行（默认 24）。
 	// 共享面仅 hits/done/onHit/进度，全部持锁；组内判定为纯函数。
 	if workers <= 0 {
-		workers = 12
+		workers = 24
 	}
 	var mu sync.Mutex
 	// recordOutcome 追加一条组执行证据（调用方须持 mu）。

@@ -22,18 +22,21 @@ import (
 // paramGuessCandidates 候选参数名（顺序即优先级：最常见的 id 最前）。
 var paramGuessCandidates = []string{
 	"id", "page", "p", "pid", "uid", "cid", "cat", "sort", "kw", "q", "name", "type",
+	"item", "no", "num", "key", "s", "search", "lang", "view", "action", "file", "path",
+	"user", "username", "pass", "passwd", "email", "code", "token", "order", "limit",
+	"offset", "start", "end", "from", "to", "cmd", "exec", "ip", "host", "url", "dir",
 }
 
-// 参数发现的资源上限：单次扫描最多 192 发探针、最多覆盖 48 个页面、
+// 参数发现的资源上限：单次扫描最多 1000 发探针、最多覆盖 200 个页面、
 // 单页只认第一个被服务端接受的参数名。
 //
-// 页数跟上 dastCrawlMaxPages（48）：此前只猜 24 页，爬到第 25 页之后的无参
+// 页数跟上 dastCrawlMaxPages（200）：此前只猜 24 页，爬到第 25 页之后的无参
 // 入口（sqli-labs 的 Less-25 往后）即使进了爬取队列也永远拿不到参数名，
 // 表现为「爬到了但 DAST 一条都不报」（Issue #107 复测：24 页 22 处 vs
-// 48 页 34 处）。探针预算 = 首轮 48 页 + 命中页的对照探针 + 后续候选名。
+// 48 页 34 处）。探针预算 = 首轮 200 页 + 命中页的对照探针 + 后续候选名。
 const (
-	paramGuessMaxProbes = 192
-	paramGuessMaxPages  = 48
+	paramGuessMaxProbes = 1000
+	paramGuessMaxPages  = 200
 	paramGuessPerPage   = 1
 )
 

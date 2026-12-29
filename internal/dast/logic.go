@@ -39,7 +39,7 @@ const (
 	// hardLogicMaxPerClass 每类硬上限（不可被配置突破）。
 	hardLogicMaxPerClass = 2
 	// defaultLogicMaxProbes 单端点计划总上限。
-	defaultLogicMaxProbes = 8
+	defaultLogicMaxProbes = 32
 )
 
 // 业务逻辑异常值（每类至多两个）。
@@ -77,7 +77,7 @@ type LogicOptions struct {
 	AllowWrites bool
 	// MaxPerClass 每类探针上限（默认 2，硬上限 2；>2 按 2 处理）。
 	MaxPerClass int
-	// MaxProbes 单端点计划总上限（默认 8）。
+	// MaxProbes 单端点计划总上限（默认 32）。
 	MaxProbes int
 	// OnHit 命中即时回调（nil = 不回调）。
 	OnHit func(Finding)

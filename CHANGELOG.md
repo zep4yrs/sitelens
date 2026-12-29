@@ -32,7 +32,43 @@
   `desktop-setup` 版本号统一从 `desktop-wails/version.go` 读（此前安装器写死 5.3.4，与产品版本漂移）。
 - **修回滚时留下空目录**：安装中途失败回滚后会把新建的空目录骨架清干净。
 
-## 未发布
+### 扫描预算默认值整体放开（#107 后续）
+
+#107 几轮复测反复撞到同一件事：**能力都有，默认值把它们锁在旧上限上**（爬取 4 页、探测点 24 个、
+字典 300 条、单规则 50 条）。本次把「保守默认」整体上调一档，安全闸（`target.allow_private` /
+`exploit.enabled` / `oob` / `netsec.port_scan` / `modules.*` 默认关闭）与代码级硬上限
+（限速 10 req/s 硬顶、利用级探针默认关）**一个没动**：
+
+- **爬取**：`crawler.max_pages` 4→200、`max_depth` 2→4、`max_links_per_page` 80→300、
+  `timeout_sec` 60→180、`auth_max_pages` 24→200、`post_login_max_pages` 12→100、
+  `post_login_max_anon_checks` 10→50；JS 路由候选 200→600、外链脚本 8→24（单脚本 1MB）。
+- **DAST 探测面**：`dast.max_params` 48→200、`max_probes_per_class` 12→40、`max_url_len` 2048→4096、
+  进阶面 `max_requests` 20→100；参数名猜测页 48→200、探针 192→1000、候选名 12→48；
+  引擎侧 `dastCrawlMaxPages` 48→200、`authCrawlMaxPages` 24→200；
+  IDOR 模板 5→20 / ID 50→200 / 请求 200→500、业务逻辑计划上限 8→32。
+- **扫描与限速**：`rate_interval_ms` 400→250、`rate_max_rps` 8→10（100ms 硬下限，仍 ≤10 req/s）、
+  `timeout_sec` 15→20、`max_hops` 6→10、`max_body_mb` 3→5、`max_concurrent` 3→6、
+  `max_memory_mb` 768→1536、`pages_retained` 2000→5000、`checks.workers` 12→24。
+- **字典与校验**：`checks.nuclei_cap` 300→3000、`active.dir_max_paths` 300→2000、
+  `sub_max_words` 2000→10000（`sub_workers` 20→40）、`shell_max_paths` 200→500、
+  `fp_max_requests` 30→120、`takeover_max` 50→200、`probe_workers` 10→20；
+  前端强度档位（fast/std/deep/full/exhaustive）同步放大一档。
+- **源码审计**：`audit.max_files` 800→5000、`max_file_kb` 512→8192、`max_archive_mb` 20→100、
+  `max_findings_per_rule` 50→500（前几轮白盒 SQL 发现被 50 条截断过）。
+- **登录爆破**：`max_tries` 400→5000、`max_users` 8→50、`max_passwords` 50→1000、`interval_ms` 150→100
+  （100ms 已是 httpx 客户端「100ms / 10 req/s」代码硬下限，再低发不出去）；
+  两个护栏默认值同步放开一档并**变成可配置**：每账号尝试上限 3→20（`loginbrute.max_per_user`）、
+  连续失败阈值 5→1000（`loginbrute.max_consecutive_fails`），设置页「登录爆破」段可读可写、热生效。
+  护栏仍在生效（超限即停并给原因），**锁号特征 / 429 / 403 信号照旧一次尝试后就停**，
+  与这两个数字无关；配置层不支持关闭（负值/0 回退默认），库层 `Options` 的负值语义保留给调用方。
+- **其它**：`batch.max_urls` 50→200、`batch.workers` 3→8、`store.max_records` 500→2000、
+  `store.archive_keep` 2000→10000、`intel.search_limit` 40→100、`web.history_limit` 50→200、
+  `web.history_cap` 200→1000、`crawler.headless_timeout_sec` 20→30、`cvechan` 关联封顶 64→256、
+  JS 资产包扫描 4→20（`jsmap`）。前端源码审计目录打包上限 800 个文件 / 8MB → 5000 / 64MB。
+
+默认值随 `Default()` 与各处兜底常量（`crawler`/`dast`/`modules`/`audit`/`loginbrute`/`engine`）
+同步上调，`.sitelens.example.yml` 与设置页提示/高级设置白名单的取值范围跟着改（否则新默认值会
+高于白名单上界，`GET → 原样回传` 直接 400）；回归用例里的旧值断言一并更新。
 
 ### 设置页补齐引擎配置入口（#113）
 

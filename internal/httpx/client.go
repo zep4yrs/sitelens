@@ -69,7 +69,7 @@ const (
 
 // ClientOptions 客户端参数（全部来自 config.ScanConfig 的装配）。
 type ClientOptions struct {
-	Interval     time.Duration // 每主机请求最小间隔（令牌桶速率）：polite 原样使用（0=不限速）；Adaptive 时作为自适应起点并受 200ms 硬下限约束
+	Interval     time.Duration // 每主机请求最小间隔（令牌桶速率）：polite 原样使用（0=不限速）；Adaptive 时作为自适应起点并受 100ms 硬下限约束
 	Timeout      time.Duration // 单请求超时，0=20s
 	MaxHops      int           // 重定向最大跳数，0=6
 	MaxBodyBytes int           // 正文留存上限，0=3MB
@@ -80,13 +80,13 @@ type ClientOptions struct {
 	// 本地/内网靶场矩阵设 false（不做 DNS 级拦截）。
 	Resolve bool
 	// Adaptive=true 启用 WAF-aware 自适应限速（balanced 档）：起点为 Interval
-	// （默认 400ms，polite 档），连续干净成功后逐级减半，硬下限 200ms
-	// （≤5 req/s/主机；令牌桶按 host:port 全进程共享，多个 Client 叠加也不
+	// （默认 250ms，polite 档），连续干净成功后逐级减半
+	// （≤10 req/s/主机硬顶；令牌桶按 host:port 全进程共享，多个 Client 叠加也不
 	// 超速）；命中 429/503/WAF 特征/挑战页/RTT 恶化时退避，检出拦截后锁定
 	// 低速（400ms→1s→2s）不再加速。false=polite：固定间隔、无抖动、无调速。
 	Adaptive bool
 	// MaxRPS 每主机硬上限（0=默认 5）。只能让上限更保守（更小）——间隔硬下限
-	// 200ms（5 req/s 代码级红线）不因 MaxRPS 变大而突破。
+	// 100ms（10 req/s 代码级硬顶）不因 MaxRPS 变大而突破。
 	MaxRPS int
 	// AllowedHosts 授权白名单（来自 scan.allow_hosts；空 = 不限制）。拨号层
 	// fail-closed：重定向逐跳、DNS 解析后的最终连接都必须命中白名单，

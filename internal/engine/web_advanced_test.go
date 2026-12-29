@@ -234,7 +234,7 @@ func TestWebAdvancedIDORSkipsWithoutSessions(t *testing.T) {
 	}
 }
 
-// TestIDORTemplatesFromLinks 纯函数：同域数字 ID 链接 → {id} 模板、去重、限 5 条。
+// TestIDORTemplatesFromLinks 纯函数：同域数字 ID 链接 → {id} 模板、去重（上限 20 条）。
 func TestIDORTemplatesFromLinks(t *testing.T) {
 	links := []string{
 		"http://t.example/user/1", "http://t.example/user/2",
@@ -243,8 +243,8 @@ func TestIDORTemplatesFromLinks(t *testing.T) {
 		"http://t.example/c/3", "http://t.example/d/4",
 	}
 	got := idorTemplatesFromLinks(links, "http://t.example/")
-	if len(got) != 5 {
-		t.Fatalf("模板数 = %d，期望 5：%v", len(got), got)
+	if len(got) != 6 {
+		t.Fatalf("模板数 = %d，期望 6：%v", len(got), got)
 	}
 	if got[0] != "/user/{id}" || got[1] != "/order/{id}/edit" {
 		t.Fatalf("模板推导异常：%v", got)
