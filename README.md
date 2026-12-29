@@ -1,294 +1,213 @@
 <div align="center">
-  <img src="docs/assets/logo.png" width="96" alt="SiteLens 站点透视标志">
+  <img src="docs/assets/logo.png" width="88" alt="SiteLens 站点透视">
   <h1>SiteLens · 站点透视</h1>
-  <p><strong>从攻击面线索，到可复核的安全结论。</strong></p>
-  <p>面向授权安全测试的 Web 安全验证平台，覆盖资产发现、风险验证、源码审计、证据复核与整改回归。</p>
+  <p><strong>看见攻击面，验证风险，把证据带回去。</strong></p>
+  <p>面向授权安全测试的 Web 安全验证平台，提供桌面工作台、扫描引擎与源码审计。</p>
   <p>
-    <a href="https://github.com/zep4yrs/sitelens/releases/tag/v5.3.4"><img alt="桌面版 5.3.4" src="https://img.shields.io/badge/desktop-v5.3.4-2455d6"></a>
+    <a href="https://github.com/zep4yrs/sitelens/releases/tag/v5.3.4"><img alt="Desktop 5.3.4" src="https://img.shields.io/badge/desktop-v5.3.4-2455d6"></a>
     <a href="LICENSE"><img alt="GPL v3" src="https://img.shields.io/badge/license-GPL--3.0-777"></a>
-    <img alt="Windows x64 · Linux x64 · macOS Apple Silicon" src="https://img.shields.io/badge/platform-Windows%20x64%20%7C%20Linux%20x64%20%7C%20macOS%20arm64-14804a">
+    <img alt="Windows x64, Linux x64, macOS arm64" src="https://img.shields.io/badge/platform-Windows%20x64%20%7C%20Linux%20x64%20%7C%20macOS%20arm64-14804a">
   </p>
   <p>
-    <a href="https://github.com/zep4yrs/sitelens/releases/tag/v5.3.4">下载 SiteLens 5.3.4</a> ·
-    <a href="https://cnb.cool/feng-qiao/sitelens/-/releases/tag/v5.3.4">CNB 镜像</a> ·
-    <a href="CHANGELOG.md">更新记录</a> ·
-    <a href="docs/产品说明.md">产品说明</a> ·
+    <a href="https://github.com/zep4yrs/sitelens/releases/tag/v5.3.4">下载</a> ·
+    <a href="docs/release-5.3.4/release-body-5.3.4.md">5.3.4 更新说明</a> ·
+    <a href="docs/产品说明.md">产品能力</a> ·
     <a href="docs/开发文档.md">开发文档</a>
   </p>
 </div>
 
 ---
 
-SiteLens 把目标发现、风险判断、证据记录、人工复核与整改回归连成一条工作流，让安全人员能回答：**目标是什么、检查了什么、为什么形成这个判断、下一步如何复核和整改。**
+## 先看它怎么工作
 
-它由 Go 扫描引擎、Wails 桌面端、Web 工作台、命令行工具和 MCP 接口组成。桌面扫描在本机引擎执行；自托管 Web 工作台由运行服务的机器执行任务。
+![SiteLens 5.3.4 工作台：选择检查方式并查看一次本机示例扫描结果](docs/assets/readme-demo-scan.gif)
 
-> 仅对你拥有或明确获准测试的目标使用 SiteLens。自动化结果是复核依据，不是完整安全审计或“没有漏洞”的证明。
+*动图使用本机示例站点演示工作台设置和报告结果；没有访问第三方目标。*
 
-## 目录
+**SiteLens 把发现、验证、复核和回归放进同一条工作流。** 目标范围和检查动作由操作者选择；扫描结果保留实际覆盖范围与判定依据，供人工复核和整改交接。
 
-- [5.3.4 版本重点](#534-版本重点)
-- [下载安装](#下载安装)
-- [SiteLens 能做什么](#sitelens-能做什么)
-- [从第一次扫描到复核交付](#从第一次扫描到复核交付)
-- [如何理解扫描结果](#如何理解扫描结果)
-- [源码审计与整改对照](#源码审计与整改对照)
-- [命令行、API 与 MCP](#命令行api-与-mcp)
-- [安全控制与数据处理](#安全控制与数据处理)
-- [架构与开发](#架构与开发)
-- [当前边界](#当前边界)
-- [文档与支持](#文档与支持)
-- [许可证](#许可证)
+> 只对你拥有或明确获准测试的目标运行。自动扫描不能证明目标不存在其他风险。
 
-## 5.3.4 版本重点
+## 下载与快速开始
 
-5.3.4 是当前桌面版。此版本在 Windows、Linux 和 macOS 提供桌面安装包，并包含以下已交付内容：
+| 平台 | 安装包 | 安装 |
+| --- | --- | --- |
+| Windows x64 | [SiteLens-Setup-5.3.4.exe](https://github.com/zep4yrs/sitelens/releases/download/v5.3.4/SiteLens-Setup-5.3.4.exe) | 运行 SiteLens 自有安装程序 |
+| Linux x64 · Debian / Ubuntu | [SiteLens_5.3.4_amd64.deb](https://github.com/zep4yrs/sitelens/releases/download/v5.3.4/SiteLens_5.3.4_amd64.deb) | <code>sudo apt install ./SiteLens_5.3.4_amd64.deb</code> |
+| macOS · Apple Silicon | [SiteLens_5.3.4_arm64.dmg](https://github.com/zep4yrs/sitelens/releases/download/v5.3.4/SiteLens_5.3.4_arm64.dmg) | 打开 DMG，把 SiteLens.app 拖入“应用程序” |
+| SHA-256 | [SHA256SUMS.txt](https://github.com/zep4yrs/sitelens/releases/download/v5.3.4/SHA256SUMS.txt) | 按系统工具核对下载文件 |
 
-- **桌面启动与品牌**：恢复 SiteLens 放大镜标志；启动动画与工作台加载并行，页面就绪后结束，不再固定延时等待；系统开启“减少动态效果”时跳过动画。
-- **Windows 自有安装器**：安装前核验客户端压缩包，安装和更新时校验落盘文件，支持同目录升级、修复、卸载与桌面 / 开始菜单快捷方式。
-- **登录后检查**：识别常见表单和部分 SPA/JSON 登录流程；登录成功后复用会话检查受保护页面，并对发现的新页面补跑参数检测。不同站点的认证实现差异很大，自动识别不保证覆盖所有登录框架。
-- **源码审计增强**：Python、PHP、JavaScript/TypeScript、Java、Go 的规则与污点线索；可用时启用 AST 分析，无 CGO 环境自动退回行级规则分析。SCA 检查常用依赖锁定文件。
-- **交互式离线报告**：扫描 HTML 报告可离线搜索、筛选、批注和导出复核台账；原始扫描结论与人工意见分开保存。
-- **AutoFix 建议**：对少数上下文明确的源码记录生成差异建议和复核步骤。功能默认关闭，不执行代码，不把补丁写回项目，也不把源码发给模型服务。
-- **扫描数据更新**：发行记录包含 133,640 条可运行模板、435,138 条 NVD CVE 快照及随程序提供的 OSV 漏洞区间数据。
-- **模型资产不随包发布**：桌面安装包不含 ML/ONNX 权重、词表或运行库。模型补充预测会跳过；扫描、模板检查和 NVD/OSV 数据能力仍可用。
+1. 启动桌面版，在左侧输入授权目标。
+2. 检查扫描范围、验证动作和强度。默认选择包含主动探测的检查项。
+3. 开始任务，查看覆盖范围和结果证据；需要交接时导出交互式离线报告。
 
-完整内容见 [5.3.4 发行说明](docs/release-5.3.4/release-body-5.3.4.md)。
+标准强度运行核心验证集，不运行社区模板池。深度、完整和穷尽逐档增加模板与字典预算；穷尽档最耗时、请求量最高。
 
-## 下载安装
+## 能力一览
 
-| 平台 | 安装包 | 安装方法 | 获取 |
-| --- | --- | --- | --- |
-| Windows x64 | SiteLens-Setup-5.3.4.exe | 运行项目自有安装程序；升级沿用已有安装位置，卸载保留用户数据 | [GitHub Release](https://github.com/zep4yrs/sitelens/releases/download/v5.3.4/SiteLens-Setup-5.3.4.exe) |
-| Linux x64（Debian / Ubuntu） | SiteLens_5.3.4_amd64.deb | <code>sudo apt install ./SiteLens_5.3.4_amd64.deb</code> | [GitHub Release](https://github.com/zep4yrs/sitelens/releases/download/v5.3.4/SiteLens_5.3.4_amd64.deb) |
-| macOS Apple Silicon | SiteLens_5.3.4_arm64.dmg | 打开 DMG，将 SiteLens.app 拖入“应用程序”文件夹 | [GitHub Release](https://github.com/zep4yrs/sitelens/releases/download/v5.3.4/SiteLens_5.3.4_arm64.dmg) |
-| 文件校验 | SHA256SUMS.txt | 下载后按系统工具核对 SHA-256 | [GitHub Release](https://github.com/zep4yrs/sitelens/releases/download/v5.3.4/SHA256SUMS.txt) |
-
-### 第一次扫描
-
-1. 启动桌面版，只输入你拥有或获准测试的目标。
-2. 在开始前核对范围和验证动作。工作台默认选择 Web、主动指纹、目录探测、WebShell、参数注入和标准强度；这些选项可能向目标发出探测请求。
-3. 需要检查登录后的页面时，先配置授权账号并确认登录状态；再开始任务。
-4. 扫描完成后先读判定信号和覆盖范围，再导出结果或离线交互报告。
-
-标准强度不运行社区模板池。想增加模板和目录覆盖时再选择深度、完整或穷尽档；穷尽档请求量和耗时最高。详细差异见[扫描范围与强度说明](#从第一次扫描到复核交付)。
-
-Windows 安装器由仓库内的 Avalonia/C# 项目实现界面、文件校验、安装更新、快捷方式和卸载流程。它尚未使用公开 Authenticode 证书。macOS 安装包尚未使用 Developer ID 签名与公证，首次打开可能需要在“隐私与安全性”中允许运行。Linux 和 macOS 需要手动安装后续版本；桌面自动更新当前由 Windows 安装器处理。
-
-如果你更习惯终端，可使用单独发布的 npm 包 [@fengqiao666/sitelens-cli](tui/README.md)。它与桌面安装包分别维护版本号、安装方式和命令参数；终端包的 --level 档位与桌面工作台的范围、验证动作、强度选择器各自独立。
-
-## SiteLens 能做什么
-
-### 发现 Web 应用和服务资产
-
-- HTTP 采集、同域爬取、页面和表单发现，以及部分 JavaScript / SPA 路由线索。
-- 从 OpenAPI / Swagger、HAR 和页面脚本中扩展端点线索；GraphQL introspection 为只读检查。
-- 多通道 Web 技术指纹识别，结合响应头、Cookie、页面内容、脚本等信号。
-- 可选的子域、目录与敏感路径、服务端口、TCP / DNS / TLS 协议模板、WebShell 路径和敏感信息检查。
-
-这些能力受 DNS、网络权限、目标响应、登录状态、爬取深度和所选范围影响。发现一个入口不代表已经检查了整个应用。
-
-### 验证常见 Web 风险
-
-参数级动态应用安全测试（DAST）与验证模板覆盖常见注入和配置问题，包括 XSS、SQL 注入与盲注、开放重定向、路径穿越、模板或表达式注入、CRLF、XXE 等检查方向。具体探针由选择的验证项、模板预算和安全设置决定。
-
-对于命中项，结果会尽可能记录判定信号、目标位置、请求与响应差异等材料。不同检查能提供的证据不同；模板或技术栈关联不自动等于漏洞已确认。
-
-### 检查认证态页面
-
-可配置认证信息，也可识别部分常见表单及 SPA/JSON 登录请求。登录成功后，扫描可复用会话继续爬取和检查受保护页面。登录失败、验证码、多因素认证、复杂单点登录和自定义签名流程仍可能需要人工配置或专门验证。
-
-认证凭据只应输入授权测试环境。远端 Web 服务运行时，凭据和扫描任务由该服务所在机器处理。
-
-### 审计源码和依赖
-
-| 检查内容 | 当前支持 |
+| 工作环节 | 能力 |
 | --- | --- |
-| 语言 | Python、PHP、JavaScript / TypeScript、Java、Go |
-| 静态分析 | 规则匹配、污点线索；构建条件满足时启用 AST，非 CGO 构建退回行级分析 |
-| 依赖检查 | go.mod、package-lock.json、requirements*.txt、composer.lock |
-| 情报来源 | 随包的 OSV 公开漏洞区间数据，以及 NVD / 其他已配置情报数据 |
-| 结果交付 | JSON、SARIF、基线、差异和源码复核报告 |
+| 发现资产 | HTTP 采集与同域爬取、JS / SPA 路由线索、技术指纹、子域、目录、端口与协议探测 |
+| 验证风险 | 参数级 DAST、验证模板、登录态复用、被动检查；可选高级 Web 检查 |
+| 审计源码 | Python、PHP、JavaScript / TypeScript、Java、Go 规则与污点分析；支持的依赖清单 SCA |
+| 复核交付 | 历史与差异、证据记录、离线交互报告、JSON / CSV / Markdown / SARIF / HAR |
+| 自动化 | REST API、批量任务、结构化事实图、MCP stdio 接口、部分发现回归重放 |
 
-静态分析会受语法、框架、动态调用和项目上下文影响。审计结果需要开发者结合调用链和运行配置确认。
+### 一次任务的路径
 
-### 把发现串成可追踪记录
+```mermaid
+flowchart LR
+    A[授权目标] --> B[发现页面与端点]
+    B --> C[运行所选检查]
+    C --> D[按证据复核结果]
+    D --> E[整改与记录]
+    E --> F[对照或回归复测]
+```
 
-扫描历史和差异视图帮助对照不同运行结果；批量扫描可在授权目标范围内执行同一套任务。结构化事实图支持黑盒与白盒证据关联，并为复核和回归保留可读取的数据。
+## 详细说明
 
-部分验证结果可通过 <code>sitelens regression</code> 重放历史发现。重放是否成立取决于原始记录、目标当前状态和检查是否仍受支持。
+<details>
+<summary>扫描范围、强度与安全控制</summary>
 
-### 导出与复核
+### 三个选择维度
 
-SiteLens 支持 JSON、CSV、Markdown、HTML、SARIF 2.1.0 和 HAR 等结果格式；另有合规评估报告及源码审计报告。
+| 维度 | 选项 |
+| --- | --- |
+| 范围 | Web 站点、子域资产、端口服务、协议模板、JS 端点、敏感信息 |
+| 验证动作 | 被动、主动指纹、目录探测、WebShell、参数注入、403 绕过、利用级验证 |
+| 强度 | 快速、标准、深度、完整、穷尽 |
 
-扫描交互 HTML 是单文件离线报告，支持搜索、状态筛选、填写复核意见和导出 JSON / CSV 台账。它不会把原始请求、响应正文、证据文本和复现命令完整复制进去；分享前仍要检查站点标题、建议和人工批注。
+强度只调整已选中的检查；它不会自动打开未勾选模块。
 
-源码复核报告会保留相对文件名、行号和检查步骤，不附上完整源码。若在报告里输入了人员、工单或项目说明，这些内容会进入保存的报告或批注文件，交付前请自行检查。
+| 档位 | 实际执行 |
+| --- | --- |
+| 快速 | 不运行内置验证集和社区模板池；缩小字典与端口范围 |
+| 标准 | 核心验证集和标准字典；默认不运行社区模板池 |
+| 深度 | 核心验证集、社区模板池（预算上限 3,000）和扩大后的字典 |
+| 完整 | 全量验证集、社区模板池（预算上限 6,000）、完整字典与端口集 |
+| 穷尽 | 全量验证集、社区模板池（预算上限 12,000）和最大字典 |
 
-## 从第一次扫描到复核交付
+被动 Web 检查不发送主动验证探针，也不使用强度档位。若同时选择子域、端口或协议范围，这些资产检查仍会发出相应网络请求。
 
-桌面工作台将扫描拆成三个维度，便于知道本次任务会覆盖什么：
+高级 Web 检查默认关闭：
 
-| 维度 | 选择内容 | 示例 |
-| --- | --- | --- |
-| 范围 | Web 站点、子域资产、端口服务、协议模板、JS 端点、敏感信息 | 只扫 Web，或加上授权范围内的子域与服务 |
-| 验证动作 | 被动、主动指纹、目录探测、WebShell、参数注入、403 绕过、利用级验证 | 按本次目标和授权选中需要的检查 |
-| 强度 | 快速、标准、深度、完整、穷尽 | 模板数量、验证集、字典规模和端口范围逐档增加 |
+- 越权矩阵需要操作者提供多个角色的会话。
+- 业务逻辑和上传类检查默认只生成计划或以 dry-run 运行。
+- 反序列化检查可识别入口，不等于执行利用。
+- 利用级无害验证需要额外开启总闸。
 
-五档强度在工作台中的实际差异如下。强度只调节已选中的检查范围；没有勾选的模块不会因为选了高档位而自动运行。
+私网和本机目标默认拒绝。授权靶场可在 **设置 → 引擎配置 → 目标安全** 开启 <code>target.allow_private</code>；可用 <code>scan.allow_hosts</code> 固定扫描白名单。gov.cn 和云厂商元数据地址仍受代码保护。
 
-| 强度 | 实际工作量 | 常见用途 |
-| --- | --- | --- |
-| 快速 | 不运行内置验证集和社区模板池，缩小目录、子域字典与端口范围 | 快速摸底、批量初筛 |
-| 标准 | 运行核心验证集，使用标准字典；默认不运行社区模板池 | 日常授权检查 |
-| 深度 | 核心验证集，加社区模板池，模板预算最高 3,000，并扩大字典范围 | 需要增加模板覆盖时 |
-| 完整 | 全量验证集，模板预算最高 6,000，使用完整字典与端口集 | 授权范围内的全面检查 |
-| 穷尽 | 全量验证集，模板预算最高 12,000，使用最大字典 | 最耗时、请求量最高的最终验证 |
+</details>
 
-另有一组默认关闭的高级 Web 检查：越权矩阵、业务逻辑、上传绕过、反序列化入口和 WebSocket / HTTP/2 协议面。越权矩阵需要调用方提供多角色会话；业务逻辑和上传检查默认只生成计划或 dry-run；反序列化检查识别入口，不执行利用。需要实际发送进阶探测时，应先确认设置项、目标范围和测试授权。
+<details>
+<summary>源码审计、AutoFix 与离线报告</summary>
 
-建议按下面的顺序使用：
+### 源码审计
 
-1. **确认授权范围。** 明确域名、IP、测试窗口、账号和禁止动作。需要固定边界时，在配置中设置 <code>scan.allow_hosts</code>。
-2. **选择扫描范围。** 先从 Web 站点开始；再按授权增加子域、服务、协议、JS 端点或敏感信息范围。
-3. **选择验证动作和强度。** 标准档不会运行社区模板池；深度及以上增加模板覆盖与探测预算。穷尽档请求量和耗时最高，适合经授权的最终验证。
-4. **查看执行事件。** 关注登录识别、页面发现、检查阶段和跳过原因。能力因依赖缺失或目标限制跳过时，结果应结合状态提示阅读。
-5. **复核并交付。** 区分已验证发现、待确认线索和情报关联，再选择完整结果格式或适合分享的离线报告。
+当前支持 Python、PHP、JavaScript / TypeScript、Java、Go。构建条件允许时启用 AST 分析；不支持 CGO 的构建退回行级规则分析。SCA 检查 go.mod、package-lock.json、requirements*.txt 和 composer.lock。
 
-被动模式不发送 Web 主动验证探针，也不消费强度档位；如果同时选择了子域、端口或协议范围，相应资产探测仍可能产生网络请求。利用级验证需要额外开启总闸；业务逻辑和上传类高级检查默认以计划 / dry-run 方式运行。
+AutoFix 默认关闭，只对一部分上下文明确的记录生成补丁建议。当前覆盖包括部分 Go TLS / 弱随机数 / 摘要、Java 弱随机数、浏览器端 TypeScript 弱随机数、部分 JavaScript / TypeScript eval 调用和符合条件的 PyYAML 读取。建议标记为未验证；不会执行项目代码或写回源码，需要开发者审核并运行项目自己的检查。
 
-## 如何理解扫描结果
+基线和差异用于比较两次审计。文件移动、行号改变或审计范围变化都可能影响匹配，差异不能单独证明问题已修复。
 
-SiteLens 将结果按证据性质区分。阅读时可按以下顺序判断：
+### 离线交接
 
-1. **已验证发现**：检查得到符合该检查判据的信号。打开记录，查看目标、严重度、判定依据和本次能提供的证据。
-2. **待人工确认线索**：技术特征、配置卫生或不完整的检测结果提示进一步检查方向，不能直接当作漏洞定论。
-3. **漏洞情报关联**：产品、版本或模板与公开漏洞数据相关联。只有落入已知受影响区间且满足判定条件时，证据才更强；同名关联不能单独证明受影响。
-4. **复测结果**：基线和差异用于比较扫描范围内的变化。一次扫描里“没再出现”不能自动证明问题已修复，范围、认证和检测设置需要一致。
+扫描 HTML 导出为单文件交互报告，可搜索、筛选和填写人工复核意见，并导出批注 JSON 或 CSV。源码复核报告可记录审计意见和整改状态。人工意见与扫描原始结论分开。
 
-结果也可能漏掉 SiteLens 未覆盖、未访问或未成功认证的部分。对高风险发现，建议结合目标日志、源码和独立复测确认。
+扫描报告省略原始请求、响应正文、证据文本和复现命令。报告中的人工批注仍可能含项目名、工单号或人员信息，分享前请检查内容。
 
-## 源码审计与整改对照
+完整步骤和支持场景见 [AutoFix 与离线复核指南](docs/release-5.3.4/AutoFix与离线复核.md)。
 
-在工作台进入“源码审计”，选择有权审计的目录或保留结构的压缩包。审计会分析所选文件，并对支持的清单执行软件成分分析（SCA）。
+</details>
 
-AutoFix 默认关闭。启用后，系统对少数明确代码形态生成补丁差异、定位信息和复核步骤：
+<details>
+<summary>命令行、API 与 MCP</summary>
 
-- 建议标记为“未验证”，需要开发者审核并在工作副本中应用。
-- 读取源码、生成建议和下载补丁不会改写项目文件，也不执行项目代码。
-- 代码不会发送到模型服务。
-- 不确定上下文、原文已变化或规则不适用时，可能没有补丁建议。
-- 支持保存基线、对照再次审计结果，并生成离线源码复核报告。
+### Go 引擎命令
 
-目前可生成建议的形态包括 Go TLS 证书校验、弱随机数与部分摘要构造器，Java 弱随机数，浏览器端 TypeScript 弱随机数，JavaScript / TypeScript 的部分 eval 调用，以及符合条件的 PyYAML 配置读取。SQL 拼接、Java 对象反序列化、PHP 文件加载等需要业务上下文的记录会提供人工处理步骤，不会强行套用通用补丁。每种建议的条件和例外见操作指南。
+在仓库根目录安装 Go 1.26.12 工具链后：
 
-详细操作、支持的改写场景和报告字段见 [AutoFix 与离线复核指南](docs/release-5.3.4/AutoFix与离线复核.md)。
+```bash
+go run ./cmd/sitelens serve
+go run ./cmd/sitelens scan https://authorized.example
+go run ./cmd/sitelens audit ./src --sca
+```
 
-## 命令行、API 与 MCP
-
-### Go 源码命令行
-
-在仓库根目录安装 Go 1.26.12 工具链后，可直接运行 Go 命令：
-
-    go run ./cmd/sitelens serve
-    go run ./cmd/sitelens scan https://authorized.example
-    go run ./cmd/sitelens audit ./src --sca
-
-serve 默认监听 127.0.0.1:5000。命令行配置默认读取当前目录的 .sitelens.yml；可以复制 [配置示例](.sitelens.example.yml) 后按授权范围调整。桌面发行包面向图形界面，不包含完整的 Go 子命令入口。
+Web 服务默认监听 127.0.0.1:5000。CLI 配置读取当前目录的 .sitelens.yml；可以从 [配置示例](.sitelens.example.yml) 开始。
 
 ### npm 终端工具
 
-终端交互工具由 npm 包独立分发：
+```bash
+npm install -g @fengqiao666/sitelens-cli
+sitelens
+sitelens scan https://authorized.example --level standard
+```
 
-    npm install -g @fengqiao666/sitelens-cli
-    sitelens
-    sitelens scan https://authorized.example --level standard
+TUI 是独立的 npm 发布线，版本和 --level 参数与桌面工作台分别维护。详见 [TUI README](tui/README.md)。
 
-完整命令和该工具自己的限制见 [TUI 使用说明](tui/README.md)。npm 终端包版本独立于桌面版维护。
+### API / MCP
 
-### REST API 与 MCP
+Go 引擎提供 REST API。MCP stdio server 可向兼容客户端提供能力查询、扫描状态、结果、历史和复核相关工具。主动 MCP 工具默认关闭；开启后仍受一次性确认和目标白名单约束。
 
-Go 引擎提供 REST API。自托管工作台和自动化客户端通过 API 提交、查询和导出任务。SiteLens 另有 MCP stdio server，可供兼容智能体读取能力、扫描状态、结果、历史、事实图与复核信息。
+</details>
 
-MCP 默认不开放主动工具。启用主动工具需要显式配置；扫描类危险操作还要完成一次性确认并设置目标白名单。不要把远端、无令牌的 SiteLens API 暴露到不可信网络。
+<details>
+<summary>架构、部署和数据处理</summary>
 
-## 安全控制与数据处理
+桌面版由 Wails 外壳启动本机 Go 引擎；浏览器工作台由引擎服务托管。npm 终端包独立分发命令行交互工具与相应平台的引擎。
 
-### 目标范围
+    desktop / web / npm TUI / MCP
+                  ↓
+       Go engine + REST API
+       ├─ discovery / DAST / audit
+       ├─ templates / fingerprints / intel
+       └─ history / graph / reports
 
-- target.allow_private 默认关闭。本机靶场或授权内网需要在“设置 → 引擎配置 → 目标安全”显式开启。
-- gov.cn 目标与云厂商元数据地址受代码级保护，不受私网开关影响。
-- 端口探测、利用级验证和 OOB 回连具有独立的启用条件。业务逻辑和上传类高级检查默认只生成计划或保持关闭。
-- 扫描会向目标发送所选探测请求。即使是“无害验证”，也可能留下日志、触发防护或影响脆弱服务；按目标许可和维护窗口控制范围。
+主要目录：
 
-### 运行与数据
-
-- 桌面版在本机启动引擎，历史和设置与程序安装目录分离。Windows 数据目录为 %APPDATA%\SiteLens-Wails，卸载程序不会自动删除用户数据。
-- 自托管 Web 版在服务端处理扫描任务。通过远端服务审计源码时，所选源码会发送到该服务；不要上传到不受信任的实例。
-- 默认没有自动提交反馈数据或使用遥测。反馈需由用户主动生成并提交诊断包。
-- Web 字体通过公共 CDN 加载；网络不可达时使用系统字体回退。字体加载不影响扫描引擎。
-- 默认配置下，扫描记录、源码和目标信息仍应按敏感数据管理；分享报告前先确认其内容与接收方。
-
-### 监听非本机地址
-
-Web 服务默认监听 127.0.0.1:5000。若配置成非回环地址，必须设置 web.api_token 或环境变量 SLENS_API_TOKEN，并在网络层限制访问。当前服务在缺少令牌时会输出警告后继续监听，**警告不等于阻止启动**；不要把无令牌实例直接暴露到公网或不可信局域网。
-
-## 架构与开发
-
-### 运行结构
-
-    桌面版 / 浏览器工作台 / CLI / MCP
-                    │
-                    ▼
-        Go 扫描引擎与 REST API
-         ├─ 目标校验、爬取、验证与审计
-         ├─ 指纹、漏洞情报与模板数据
-         ├─ 任务、历史、事实图与报告
-         └─ 配置、安全边界与授权检查
-
-桌面壳负责启动和管理本机引擎；Web 工作台由 Go 服务托管；TUI npm 包单独携带相应平台的引擎二进制。前端资源随 Go 服务发布。源码树的主要职责如下：
-
-| 路径 | 职责 |
+| 路径 | 内容 |
 | --- | --- |
-| cmd/sitelens/ | Go CLI 与引擎命令 |
-| internal/ | 扫描、DAST、源码审计、情报、事实图、存储和服务端实现 |
-| web/ | 工作台与离线报告前端资源 |
-| desktop-wails/ | Wails 桌面外壳 |
-| desktop-setup/ | SiteLens 自有 Windows 安装器与卸载器 |
+| cmd/sitelens/ | Go 命令入口 |
+| internal/ | 扫描、审计、情报、存储和 API |
+| web/ | 工作台与报告界面 |
+| desktop-wails/ | 桌面外壳 |
+| desktop-setup/ | Windows 自有安装器 |
 | tui/ | npm 终端工具 |
-| data/、packs/ | 运行数据、情报和模板来源 |
-| docs/ | 产品、开发和发行说明 |
+| data/、packs/ | 情报和规则数据 |
+| docs/ | 产品、发行和开发说明 |
 
-桌面构建、平台依赖和发布流程见 [开发文档](docs/开发文档.md) 与 [桌面版说明](desktop-wails/README.md)。主引擎使用 Go 1.26.12 工具链；构建 Windows 自有安装器还需要 .NET 8 SDK。桌面壳是独立 Go module，构建命令和各平台要求以桌面版说明及发布工作流为准。
+桌面版默认在本机运行。Windows 用户数据位于 %APPDATA%\SiteLens-Wails，卸载程序不会自动删除用户数据。自托管 Web 服务在服务端处理扫描；远程源码审计会把所选源码发给当前服务。
 
-### 部署能力的验证状态
+服务默认只监听 127.0.0.1:5000。改为非回环地址时应配置 web.api_token 或 SLENS_API_TOKEN 并限制网络访问。服务在未配置令牌时会告警但继续监听，告警不是访问控制。
 
-SiteLens 包含本地文件存储、SQLite 和 PostgreSQL 存储实现，以及 Token/RBAC、租户字段和 Worker Pool 等自托管能力。默认使用文件式存储。SQLite 有本地实测记录；PostgreSQL 尚未用真实实例完成验证。仓库没有对 SSO、高可用、多节点或大规模资产吞吐作出已经验收的承诺。部署这些能力前请先阅读产品说明和开发文档，并在自己的环境完成验证。
+默认反馈地址为空，不会自动向项目提交反馈或使用遥测。扫描会向目标发送你选中的探测请求；更新情报会访问对应数据源。网页字体通过公共 CDN 加载，失败时退回系统字体。
 
-## 当前边界
+</details>
 
-- 登录识别覆盖常见表单及部分 SPA/JSON 模式，不保证适配所有单点登录、多因素认证、验证码或签名协议。
-- Web 扫描覆盖取决于网络可达性、授权白名单、爬取深度、会话和选择的检查项；动态页面和复杂业务流程可能需要补充配置。
-- 静态审计会有语言、框架和数据流上下文边界；SCA 只分析当前支持的依赖清单。
-- 自动发现不能取代人工安全评估，也不能证明目标不存在其他风险。
-- 桌面发行包不含 ML/ONNX 模型。macOS 仅提供 Apple Silicon DMG；Linux 当前提供 x64 Debian 包。
-- Windows 安装器没有公开 Authenticode 签名，macOS DMG 未公证；Linux 与 macOS 没有桌面自动更新。
+<details>
+<summary>限制与发行注意事项</summary>
 
-## 文档与支持
+- 扫描覆盖受目标可达性、登录流程、爬取深度和检查选择影响；复杂 SPA、MFA、验证码和自定义认证可能需要额外配置。
+- 静态分析受语言语法、框架与调用上下文影响；支持的依赖清单以当前实现为准。
+- 发现或关联结果不代表已经完成完整安全审计；没有命中也不能证明不存在漏洞。
+- 5.3.4 桌面包不含 ML / ONNX 模型资源；依赖模型资产的补充预测会跳过。
+- macOS DMG 未做 Developer ID 签名与公证；Windows 安装器没有公开 Authenticode 证书。
+- Linux 仅发布 x64 Debian 包；macOS 仅发布 Apple Silicon DMG。Linux 与 macOS 需要手动更新。
 
-| 内容 | 文档 |
-| --- | --- |
-| 用户功能与版本差异 | [产品说明](docs/产品说明.md) |
-| 5.3.4 更新与修复 | [发行说明](docs/release-5.3.4/release-body-5.3.4.md) |
-| 源码 AutoFix 与离线复核 | [操作指南](docs/release-5.3.4/AutoFix与离线复核.md) |
-| Go / Web / 桌面开发 | [开发文档](docs/开发文档.md) |
-| Wails 桌面壳 | [桌面版 README](desktop-wails/README.md) |
-| npm 终端工具 | [TUI README](tui/README.md) |
-| 变更历史 | [CHANGELOG](CHANGELOG.md) |
+</details>
 
-问题和功能建议请到 [GitHub Issues](https://github.com/zep4yrs/sitelens/issues)。提交问题时请删除账号、Token、私网地址、原始请求和未公开目标数据。
+## 文档与社区
+
+- [产品说明与安装包区别](docs/产品说明.md)
+- [5.3.4 发行说明](docs/release-5.3.4/release-body-5.3.4.md)
+- [AutoFix 与离线复核](docs/release-5.3.4/AutoFix与离线复核.md)
+- [开发文档](docs/开发文档.md)
+- [桌面端说明](desktop-wails/README.md)
+- [问题反馈](https://github.com/zep4yrs/sitelens/issues)
+
+提交问题前，请移除 Token、账号、真实目标、私网信息和扫描证据。
 
 ## 许可证
 
-SiteLens 依照 [GNU General Public License v3](LICENSE) 发布。使用、修改和再分发时，请遵守许可证全文及第三方依赖各自的许可条款。
+SiteLens 采用 [GNU GPL v3](LICENSE)。第三方依赖遵循各自的许可证。
