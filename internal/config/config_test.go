@@ -206,3 +206,29 @@ func TestLoadMissingFileAppliesEnvOverridesAndFillDefaults(t *testing.T) {
 			cfg.Intel.OverridesPath, wantOverrides)
 	}
 }
+
+// Issue #113：登录爆破字典路径解析——自定义词典优先，空则回退 wordlist_dir。
+func TestLoginBruteWordlistResolve(t *testing.T) {
+	c := Default()
+	if got := c.LoginBruteWordlist(WordlistKindUsers); got != filepath.Join("data/wordlists", "weak_users.txt") {
+		t.Errorf("默认用户名字典解析不符：%q", got)
+	}
+	if got := c.LoginBruteWordlist(WordlistKindPasswords); got != filepath.Join("data/wordlists", "weak_passwords.txt") {
+		t.Errorf("默认密码字典解析不符：%q", got)
+	}
+	if got := c.LoginBruteWordlist("bogus"); got != "" {
+		t.Errorf("未知 kind 应返回空路径，实际 %q", got)
+	}
+	c.LoginBrute.PasswordsFile = "/data/state/wordlists/weak_passwords.txt"
+	if got := c.LoginBruteWordlist("passwords"); got != c.LoginBrute.PasswordsFile {
+		t.Errorf("自定义字典未生效：%q", got)
+	}
+	// 自定义 passwords 不影响 users
+	if got := c.LoginBruteWordlist("users"); got == c.LoginBrute.PasswordsFile {
+		t.Errorf("两种字典不得串位：%q", got)
+	}
+	// kind 别名归一（设置页/接口可能带复数或大写）
+	if WordlistKindName("Users") != WordlistKindUsers || WordlistKindName("passwd") != WordlistKindPasswords {
+		t.Errorf("kind 别名归一失败")
+	}
+}

@@ -142,6 +142,12 @@ func TestOriginGuardPostContentType(t *testing.T) {
 	if code, reached := guardReq(s, req); code != 200 || !reached {
 		t.Fatalf("/api/audit multipart 应放行，实际 code=%d reached=%v", code, reached)
 	}
+	// multipart 白名单：登录爆破字典上传（设置页上传词表）
+	req = newReq(http.MethodPost, "http://127.0.0.1:5000/api/loginbrute/wordlist")
+	req.Header.Set("Content-Type", "multipart/form-data; boundary=x")
+	if code, reached := guardReq(s, req); code != 200 || !reached {
+		t.Fatalf("/api/loginbrute/wordlist multipart 应放行，实际 code=%d reached=%v", code, reached)
+	}
 	// 其他路径的 multipart 不放行
 	req = newReq(http.MethodPost, "http://127.0.0.1:5000/api/batch")
 	req.Header.Set("Content-Type", "multipart/form-data; boundary=x")

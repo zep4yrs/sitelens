@@ -1174,9 +1174,9 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 					}
 				}()
 				users := loginbrute.LoadList(
-					wordlistPath(cfg, "weak_users.txt"), cfg.LoginBrute.MaxUsers)
+					cfg.LoginBruteWordlist(config.WordlistKindUsers), cfg.LoginBrute.MaxUsers)
 				pwds := loginbrute.LoadList(
-					wordlistPath(cfg, "weak_passwords.txt"), cfg.LoginBrute.MaxPasswords)
+					cfg.LoginBruteWordlist(config.WordlistKindPasswords), cfg.LoginBrute.MaxPasswords)
 				// 表单弱口令：爬取阶段发现的登录表单（DVWA/pikachu 这类弱口令
 				// 靶场的入口就在表单里）。此前只做 HTTP Basic 401 审计，
 				// 表单口令完全没覆盖——这是「登录爆破未识别 DVWA 表单」的根因。
@@ -1463,11 +1463,6 @@ func lookupIP(host string) string {
 }
 
 func normalizeKey(u string) string { return strings.TrimSuffix(u, "/") }
-
-// wordlistPath 字典文件路径（wordlist_dir 下）。
-func wordlistPath(cfg *config.Config, name string) string {
-	return filepath.Join(cfg.Active.WordlistDir, name)
-}
 
 // chromeRenderer 把 headless.Chrome 适配为 crawler.Renderer。
 type chromeRenderer struct{ c *headless.Chrome }

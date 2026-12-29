@@ -88,6 +88,11 @@ type settingsConfig struct {
 		RespectRobots   bool `json:"respect_robots"`
 		MaxLinksPerPage int  `json:"max_links_per_page"`
 		TimeoutSec      int  `json:"timeout_sec"`
+		// Headless 无头浏览器渲染（SPA 页面 / 动态登录框，登录爆破同样受益）。
+		// 用指针：老缓存的前端不提交该键 → 不改动（D-04 缺省不修改契约）。
+		Headless *bool `json:"headless,omitempty"`
+		// HeadlessTimeoutSec 单页渲染超时（秒；0 = 不修改）。
+		HeadlessTimeoutSec int `json:"headless_timeout_sec"`
 	} `json:"crawler"`
 	Scan struct {
 		RateIntervalMS int `json:"rate_interval_ms"`
@@ -105,6 +110,10 @@ type settingsConfig struct {
 	Intel struct {
 		OverridesPath string `json:"overrides_path"`
 	} `json:"intel"`
+	// Netsec 网络层检测（port_scan 默认关：会额外发 TCP connect）。
+	Netsec struct {
+		PortScan *bool `json:"port_scan,omitempty"`
+	} `json:"netsec"`
 	Batch struct {
 		MaxURLs int `json:"max_urls"`
 	} `json:"batch"`
@@ -113,6 +122,9 @@ type settingsConfig struct {
 		SevLinear bool `json:"sev_linear"` // 线性严重度兜底（NVD 查表优先，5.2 默认开）
 		SevONNX   bool `json:"sev_onnx"`   // ONNX 严重度（需可选高级包构建）
 	} `json:"ml"`
+	// LoginBrute 登录爆破参数（Issue #113：此前只能手改 yml）。
+	// 字典文件本身走 /api/loginbrute/wordlist 上传接口，不在这里提交。
+	LoginBrute *loginbrutePatch `json:"loginbrute,omitempty"`
 }
 
 func (s *Server) settingsCfg() settingsConfig {
@@ -127,6 +139,9 @@ func (s *Server) settingsCfg() settingsConfig {
 		v.Crawler.RespectRobots = cfg.Crawler.RespectRobots
 		v.Crawler.MaxLinksPerPage = cfg.Crawler.MaxLinksPerPage
 		v.Crawler.TimeoutSec = cfg.Crawler.TimeoutSec
+		v.Crawler.Headless = boolPtr(cfg.Crawler.Headless)
+		v.Crawler.HeadlessTimeoutSec = cfg.Crawler.HeadlessTimeoutSec
+		v.Netsec.PortScan = boolPtr(cfg.Netsec.PortScan)
 		v.Scan.RateIntervalMS = cfg.Scan.RateIntervalMS
 		v.Scan.TimeoutSec = cfg.Scan.TimeoutSec
 		ap := cfg.Target.AllowPrivate
@@ -138,6 +153,15 @@ func (s *Server) settingsCfg() settingsConfig {
 		v.ML.Predict = cfg.ML.Predict
 		v.ML.SevLinear = cfg.ML.SevLinear
 		v.ML.SevONNX = cfg.ML.SevONNX
+		v.LoginBrute = &loginbrutePatch{
+			MaxTries:      cfg.LoginBrute.MaxTries,
+			MaxUsers:      cfg.LoginBrute.MaxUsers,
+			MaxPasswords:  cfg.LoginBrute.MaxPasswords,
+			IntervalMS:    cfg.LoginBrute.IntervalMS,
+			CaptchaOCRURL: cfg.LoginBrute.CaptchaOCRURL,
+			CaptchaType:   cfg.LoginBrute.CaptchaType,
+			CaptchaReplay: boolPtr(cfg.LoginBrute.CaptchaReplay),
+		}
 	}
 	// 内部视图带真实 token（供 hSettingsGet 判 api_token_set 与日志）；
 	// HTTP 响应里 hSettingsGet 会把它清成 nil（V-11 不回明文）。
@@ -191,6 +215,15 @@ func (s *Server) applySettings(v settingsConfig) {
 	if v.Checks.NucleiCap > 0 {
 		newCfg.Checks.NucleiCap = v.Checks.NucleiCap
 	}
+	if v.Crawler.Headless != nil {
+		newCfg.Crawler.Headless = *v.Crawler.Headless
+	}
+	if v.Crawler.HeadlessTimeoutSec > 0 {
+		newCfg.Crawler.HeadlessTimeoutSec = v.Crawler.HeadlessTimeoutSec
+	}
+	if v.Netsec.PortScan != nil {
+		newCfg.Netsec.PortScan = *v.Netsec.PortScan
+	}
 	newCfg.Exploit.Enabled = v.Exploit.Enabled
 	newCfg.Intel.OverridesPath = v.Intel.OverridesPath
 	if v.Batch.MaxURLs > 0 {
@@ -209,6 +242,9 @@ func (s *Server) applySettings(v settingsConfig) {
 	newCfg.ML.Predict = v.ML.Predict
 	newCfg.ML.SevLinear = v.ML.SevLinear
 	newCfg.ML.SevONNX = v.ML.SevONNX
+	// 登录爆破段：下一次爆破/弱口令审计热生效（字典路径由上传接口单独维护，
+	// 这里只写参数，不动 users_file / passwords_file）。
+	applyLoginBrute(newCfg, v.LoginBrute)
 
 	// 原子换枪：此后新请求/新扫描读到新快照；旧快照（含进行中的扫描）
 	// 保持不变，不会被后续写入污染。
@@ -257,6 +293,18 @@ func (s *Server) persistSettings(v settingsConfig) error {
 	if v.AutoFix != nil {
 		updates["autofix"] = map[string]any{"enabled": v.AutoFix.Enabled, "max_suggestions": v.AutoFix.MaxSuggestions, "sarif_fixes": v.AutoFix.SARIFFixes}
 	}
+	if v.LoginBrute != nil {
+		updates["loginbrute"] = loginbruteYAML(v.LoginBrute, nil)
+	}
+	if v.Crawler.Headless != nil {
+		updates["crawler"]["headless"] = *v.Crawler.Headless
+	}
+	if v.Crawler.HeadlessTimeoutSec > 0 {
+		updates["crawler"]["headless_timeout_sec"] = v.Crawler.HeadlessTimeoutSec
+	}
+	if v.Netsec.PortScan != nil {
+		updates["netsec"] = map[string]any{"port_scan": *v.Netsec.PortScan}
+	}
 	out, err := config.UpsertYAMLSections(data, updates)
 	if err != nil {
 		return err
@@ -281,8 +329,10 @@ func (s *Server) hSettingsGet(w http.ResponseWriter, r *http.Request) {
 	resp := map[string]any{
 		"web": c.Web, "crawler": c.Crawler, "scan": c.Scan, "checks": c.Checks,
 		"exploit": c.Exploit, "intel": c.Intel, "batch": c.Batch, "ml": c.ML,
+		"netsec":        c.Netsec,
 		"api_token_set": tokenSet,
 		"autofix":       c.AutoFix,
+		"loginbrute":    s.loginbruteStateOf(s.cfgSnap()),
 		"target":        c.Target,
 		"note":          "保存后：扫描/爬取/内网扫描开关/Token 立即生效；监听地址需重启服务",
 	}
@@ -313,6 +363,10 @@ func (s *Server) hSettingsPut(w http.ResponseWriter, r *http.Request) {
 	}
 	if v.AutoFix != nil && (v.AutoFix.MaxSuggestions < 1 || v.AutoFix.MaxSuggestions > 500) {
 		writeJSON(w, 400, map[string]any{"error": "AutoFix 建议数量上限应为 1 到 500 的整数"})
+		return
+	}
+	if err := validateLoginBrute(v); err != nil {
+		writeJSON(w, 400, map[string]any{"error": err.Error()})
 		return
 	}
 	// BUG-006：overrides_path 会被 OSV 同步当落盘路径使用，必须限定在

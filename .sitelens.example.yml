@@ -116,6 +116,8 @@ loginbrute:                  # 仅限授权目标；前端需勾选授权确认
                              # 空 = 验证码表单不做口令爆破（侧信道通道仍跑）
   captcha_type: digits       # 验证码形态 digits | calc（配了 OCR 才生效）
   captcha_replay: true       # 验证码重放/校验缺失（侧信道，独立于 OCR）
+  users_file: ""             # 自定义用户名/账号字典（设置页可上传；空 = 用
+  passwords_file: ""         #   active.wordlist_dir 下的 weak_users.txt / weak_passwords.txt）
   # max_concurrent 为保留键：爆破刻意顺序执行（降低触发账户锁定风险）
 
 audit:

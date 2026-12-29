@@ -245,6 +245,15 @@
     </div>
 
     <div class="sec">
+      <div class="sec-title">网络层检测（netsec）</div>
+      <div class="row">
+        <label for="netsec_port_scan">端口探测</label>
+        <input type="checkbox" id="netsec_port_scan">
+        <span class="hint inline">额外发 TCP connect 探测常见端口；仅限已授权目标（默认关）。</span>
+      </div>
+    </div>
+
+    <div class="sec">
       <div class="sec-title">爬取</div>
       <div class="row">
         <label>max_pages</label>
@@ -267,6 +276,17 @@
         <input type="checkbox" id="respect_robots">
         <span class="badge hot">立即生效</span>
         <span class="hint inline">本地/靶场（robots 禁爬）需关闭</span>
+      </div>
+      <div class="row">
+        <label for="headless">无头浏览器渲染</label>
+        <input type="checkbox" id="headless">
+        <span class="badge hot">立即生效</span>
+        <span class="hint inline">用本机 Chrome/Edge 渲染 SPA 页面（动态登录框、指纹更准）；未装浏览器自动降级。</span>
+      </div>
+      <div class="row">
+        <label for="headless_timeout_sec">渲染超时（秒）</label>
+        <input type="number" id="headless_timeout_sec" min="1" max="120" value="20">
+        <span class="hint inline">单页渲染等待上限（1–120）。</span>
       </div>
     </div>
 
@@ -318,6 +338,63 @@
         <span class="badge hot">立即生效</span>
         <span class="hint inline">Nuclei 模板子集上限</span>
       </div>
+    </div>
+
+    <div class="sec">
+      <div class="sec-title" id="loginbrute-settings">登录爆破（loginbrute）</div>
+      <p class="note">仅对已获书面授权的目标使用；爆破刻意顺序执行，命中即停。保存后对下一次爆破 / 弱口令审计生效。</p>
+      <div class="row">
+        <label for="lb_max_tries">总尝试次数上限</label>
+        <input type="number" id="lb_max_tries" min="1" max="5000" value="400">
+        <span class="badge hot">立即生效</span>
+        <span class="hint inline">一次爆破最多发出的登录请求数（1–5000）。</span>
+      </div>
+      <div class="row">
+        <label for="lb_max_users">用户名截取上限</label>
+        <input type="number" id="lb_max_users" min="1" max="500" value="8">
+        <span class="hint inline">从用户名（账号）字典里最多取多少条。</span>
+      </div>
+      <div class="row">
+        <label for="lb_max_passwords">口令截取上限</label>
+        <input type="number" id="lb_max_passwords" min="1" max="5000" value="50">
+        <span class="hint inline">从密码字典里最多取多少条。</span>
+      </div>
+      <div class="row">
+        <label for="lb_interval_ms">尝试间隔（毫秒）</label>
+        <input type="number" id="lb_interval_ms" min="1" max="60000" value="150">
+        <span class="hint inline">相邻两次尝试之间等待的毫秒数（降低触发账号锁定风险）。</span>
+      </div>
+      <div class="row">
+        <label for="lb_captcha_type">验证码形态</label>
+        <select class="sel" id="lb_captcha_type">
+          <option value="digits">数字 / 字母识别（digits）</option>
+          <option value="calc">算术计算（calc）</option>
+        </select>
+        <span class="hint inline">仅在配置了 OCR 地址时生效；未配置则遇到验证码表单即跳过。</span>
+      </div>
+      <div class="row">
+        <label for="lb_captcha_ocr_url">验证码 OCR 地址</label>
+        <input type="text" id="lb_captcha_ocr_url" placeholder="http://127.0.0.1:9898" style="width:320px">
+        <span class="hint inline">ddddocr sidecar 地址（python tools/ocr_server.py）；留空 = 不做 OCR。</span>
+      </div>
+      <div class="row">
+        <label for="lb_captcha_replay">验证码重放探测</label>
+        <input type="checkbox" id="lb_captcha_replay">
+        <span class="hint inline">侧信道探测「验证码校验结果被跨步骤复用」，不需要 OCR。</span>
+      </div>
+      <div class="row">
+        <label for="lb_wl_users">用户名字典</label>
+        <input type="file" id="lb_wl_users" accept=".txt,.lst,.dic,.conf,text/plain">
+        <button class="btn ghost small" type="button" id="lb_wl_users_clear">恢复内置</button>
+        <span class="hint inline" id="lb_wl_users_note">每行一个用户名；上传后保存到数据目录，覆盖内置词表。</span>
+      </div>
+      <div class="row">
+        <label for="lb_wl_passwords">密码字典</label>
+        <input type="file" id="lb_wl_passwords" accept=".txt,.lst,.dic,.conf,text/plain">
+        <button class="btn ghost small" type="button" id="lb_wl_passwords_clear">恢复内置</button>
+        <span class="hint inline" id="lb_wl_passwords_note">每行一个口令；上传后保存到数据目录，覆盖内置词表。</span>
+      </div>
+      <p class="note" id="lb_wl_msg" role="status"></p>
     </div>
 
     <div class="sec">
@@ -1125,6 +1202,9 @@
     ui.setv("max_links_per_page", crawler.max_links_per_page);
     ui.setv("crawl_timeout", crawler.timeout_sec);
     ui.setChecked("respect_robots", crawler.respect_robots);
+    ui.setChecked("headless", crawler.headless === true);
+    ui.setv("headless_timeout_sec", crawler.headless_timeout_sec);
+    ui.setChecked("netsec_port_scan", sec("netsec").port_scan === true);
     ui.setChecked("allow_private", target.allow_private === true);
     ui.setv("rate_interval_ms", scan.rate_interval_ms);
     ui.setv("scan_timeout", scan.timeout_sec);
@@ -1137,6 +1217,15 @@
     ui.setChecked("ml_predict", ml.predict);
     ui.setChecked("ml_sev_linear", ml.sev_linear);
     ui.setChecked("ml_sev_onnx", ml.sev_onnx);
+    var lb = sec("loginbrute");
+    var lbv = function (v) { return v == null || v === 0 ? "" : v; };
+    ui.setv("lb_max_tries", lbv(lb.max_tries));
+    ui.setv("lb_max_users", lbv(lb.max_users));
+    ui.setv("lb_max_passwords", lbv(lb.max_passwords));
+    ui.setv("lb_interval_ms", lbv(lb.interval_ms));
+    ui.setv("lb_captcha_ocr_url", lb.captcha_ocr_url || "");
+    ui.setv("lb_captcha_type", lb.captcha_type || "digits");
+    ui.setChecked("lb_captcha_replay", lb.captcha_replay !== false);
     ui.setv("overrides_path", intel.overrides_path);
     return {
       tokenSet: c.api_token_set === true ||
@@ -1153,6 +1242,7 @@
     tokenState.set = st.tokenSet;
     tokenState.legacy = st.tokenLegacy;
     paintTokenState();
+    lbPaintWordlists(c.loginbrute);
   }).catch(function (e) {
     /* 401 = 本机存的 Token 与服务端不一致（旧配置/换端口）：给出可恢复入口，
        否则设置页永远打不开、用户无从自救。 */
@@ -1198,8 +1288,11 @@
         max_pages: num("max_pages"),
         respect_robots: $("respect_robots").checked,
         max_links_per_page: num("max_links_per_page"),
-        timeout_sec: num("crawl_timeout")
+        timeout_sec: num("crawl_timeout"),
+        headless: $("headless").checked,
+        headless_timeout_sec: num("headless_timeout_sec")
       },
+      netsec: { port_scan: $("netsec_port_scan").checked },
       scan: { rate_interval_ms: num("rate_interval_ms"), timeout_sec: num("scan_timeout") },
       target: { allow_private: $("allow_private").checked },
       checks: { nuclei_cap: num("nuclei_cap") },
@@ -1209,6 +1302,15 @@
         predict: $("ml_predict").checked,
         sev_linear: $("ml_sev_linear").checked,
         sev_onnx: $("ml_sev_onnx").checked
+      },
+      loginbrute: {
+        max_tries: num("lb_max_tries"),
+        max_users: num("lb_max_users"),
+        max_passwords: num("lb_max_passwords"),
+        interval_ms: num("lb_interval_ms"),
+        captcha_ocr_url: getv("lb_captcha_ocr_url"),
+        captcha_type: getv("lb_captcha_type"),
+        captcha_replay: $("lb_captcha_replay").checked
       },
       intel: { overrides_path: getv("overrides_path") }
     }).then(function (resp) {
@@ -1227,6 +1329,10 @@
       var clr = $("api_token_clear");
       if (clr) clr.checked = false;
       paintTokenState();
+      // 字典提示里的「最多取 N 条」随 max_users / max_passwords 变化，保存后刷新
+      window.api.get("/api/settings").then(function (c2) {
+        lbPaintWordlists(c2 && c2.loginbrute);
+      }).catch(function () {});
       m.className = "ok";
       m.textContent = clearTok || (resp && resp.token_cleared) ? "已保存：鉴权已关闭"
         : (typed ? "已保存：Token 已写入本机浏览器；其它已打开的页面刷新后继续可用"
@@ -1253,6 +1359,79 @@
     }).catch(function (e) {
       b.disabled = false; m.className = "err"; m.textContent = e.message;
     });
+  });
+
+  /* ---- 登录爆破字典（上传 / 恢复内置） ---- */
+  var LB_WL = {
+    users: { input: "lb_wl_users", clear: "lb_wl_users_clear", note: "lb_wl_users_note", label: "用户名字典" },
+    passwords: { input: "lb_wl_passwords", clear: "lb_wl_passwords_clear", note: "lb_wl_passwords_note", label: "密码字典" }
+  };
+  function lbWordlistNote(kind, wl) {
+    var el = $(LB_WL[kind].note);
+    if (!el) return;
+    if (!wl || !wl.count) {
+      el.textContent = "未找到内置词表（每行一个词条）。";
+      return;
+    }
+    el.textContent = (wl.source === "custom" ? "当前为自定义字典：" : "当前为内置词表：") +
+      wl.count + " 条（本次爆破最多取 " + wl.limit + " 条）";
+  }
+  function lbPaintWordlists(st) {
+    var wls = (st && st.wordlists) || [];
+    wls.forEach(function (wl) {
+      if (LB_WL[wl.kind]) lbWordlistNote(wl.kind, wl);
+    });
+  }
+  function lbWordlistMsg(text, cls) {
+    var m = $("lb_wl_msg");
+    if (!m) return;
+    m.className = cls || "";
+    m.textContent = text || "";
+  }
+  Object.keys(LB_WL).forEach(function (kind) {
+    var cfg = LB_WL[kind];
+    var inp = $(cfg.input);
+    if (inp) {
+      inp.addEventListener("change", function () {
+        var f = this.files && this.files[0];
+        if (!f) return;
+        if (f.size > 1024 * 1024) {
+          lbWordlistMsg("字典超过 1MB 上限，请裁剪后再上传", "err");
+          this.value = "";
+          return;
+        }
+        var fd = new FormData();
+        fd.append("file", f, f.name);
+        lbWordlistMsg("上传中…", "");
+        fetch("/api/loginbrute/wordlist?kind=" + encodeURIComponent(kind), {
+          method: "POST",
+          headers: window.apiTok ? window.apiTok() : {},
+          body: fd
+        }).then(function (r) {
+          return r.json().then(function (j) { return { ok: r.ok, j: j }; });
+        }).then(function (res) {
+          inp.value = "";
+          if (!res.ok) throw new Error((res.j && res.j.error) || "上传失败");
+          lbWordlistMsg((res.j.note || "已保存") + "（" + cfg.label + "）", "ok");
+          if (res.j.state) lbWordlistNote(kind, res.j.state);
+        }).catch(function (e) {
+          inp.value = "";
+          lbWordlistMsg("上传失败：" + (e && e.message ? e.message : e), "err");
+        });
+      });
+    }
+    var clr = $(cfg.clear);
+    if (clr) {
+      clr.addEventListener("click", function () {
+        lbWordlistMsg("恢复中…", "");
+        window.api.del("/api/loginbrute/wordlist?kind=" + encodeURIComponent(kind)).then(function (r) {
+          lbWordlistMsg((r && r.note) || "已恢复内置词表", "ok");
+          if (r && r.state) lbWordlistNote(kind, r.state);
+        }).catch(function (e) {
+          lbWordlistMsg("恢复失败：" + (e && e.message ? e.message : e), "err");
+        });
+      });
+    }
   });
 
   /* ---- 关于与更新 ---- */

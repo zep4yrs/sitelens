@@ -264,6 +264,59 @@ type LoginBruteConfig struct {
 	// MaxConcurrent 为保留键：爆破刻意顺序执行（降低触发账户锁定的
 	// 风险），保留键位以兼容历史配置文件，当前版本不消费。
 	MaxConcurrent int `yaml:"max_concurrent"`
+	// UsersFile / PasswordsFile 自定义字典文件（设置页上传后写入）。
+	// 空 = 用 wordlist_dir 下的内置词表 weak_users.txt / weak_passwords.txt。
+	// 需要独立键位的原因：桌面端安装目录只读，上传件只能落在可写数据目录，
+	// 不能覆写随包的 data/wordlists。
+	UsersFile     string `yaml:"users_file"`
+	PasswordsFile string `yaml:"passwords_file"`
+}
+
+// 登录爆破字典种类（设置页上传 / 重置接口的 kind 取值）。
+const (
+	WordlistKindUsers     = "users"
+	WordlistKindPasswords = "passwords"
+)
+
+// WordlistKindName 归一字典种类（未知值返回空串）。
+func WordlistKindName(kind string) string {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case WordlistKindUsers, "user", "usernames":
+		return WordlistKindUsers
+	case WordlistKindPasswords, "password", "passwd":
+		return WordlistKindPasswords
+	}
+	return ""
+}
+
+// LoginBruteWordlistName 字典种类 → 内置词表文件名。
+func LoginBruteWordlistName(kind string) string {
+	if WordlistKindName(kind) == WordlistKindUsers {
+		return "weak_users.txt"
+	}
+	return "weak_passwords.txt"
+}
+
+// LoginBruteWordlist 登录爆破字典的解析路径（kind: users | passwords）。
+// 显式配置优先（设置页上传的自定义字典），否则回退 wordlist_dir 下的内置词表。
+func (c *Config) LoginBruteWordlist(kind string) string {
+	if c == nil {
+		return ""
+	}
+	k := WordlistKindName(kind)
+	p := ""
+	switch k {
+	case WordlistKindUsers:
+		p = strings.TrimSpace(c.LoginBrute.UsersFile)
+	case WordlistKindPasswords:
+		p = strings.TrimSpace(c.LoginBrute.PasswordsFile)
+	default:
+		return ""
+	}
+	if p != "" {
+		return p
+	}
+	return filepath.Join(c.Active.WordlistDir, LoginBruteWordlistName(k))
 }
 
 // AuditConfig 源码审计。

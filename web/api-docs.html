@@ -98,6 +98,26 @@
   </div>
 
   <div class="sec">
+    <div class="sec-title"><span class="method get">GET</span>/api/loginbrute/wordlist?kind=users|passwords</div>
+    <p>查看登录爆破字典的生效状态与前 200 条预览：
+      { "state": {"kind","name","source":"builtin|custom|missing","count","limit"}, "items": ["…"] }。</p>
+  </div>
+
+  <div class="sec">
+    <div class="sec-title"><span class="method post">POST</span>/api/loginbrute/wordlist?kind=users|passwords</div>
+    <p>上传自定义字典（multipart/form-data，字段 <code>file</code>，纯文本每行一个词条，≤1MB）。
+      服务端去空行/去重/排序保持原序，写入数据目录 <code>wordlists/</code> 并把
+      <code>loginbrute.users_file</code> / <code>passwords_file</code> 指向它；
+      下一次爆破与弱口令审计即用新词表。超出 5000 条截断。</p>
+    <pre class="code">→ { "ok": true, "kind": "users", "entries": 3, "state": {…}, "note": "已保存 3 条词条…" }</pre>
+  </div>
+
+  <div class="sec">
+    <div class="sec-title"><span class="method del">DELETE</span>/api/loginbrute/wordlist?kind=users|passwords</div>
+    <p>清除自定义字典并删除数据目录里的副本，回退 <code>active.wordlist_dir</code> 下的内置词表。</p>
+  </div>
+
+  <div class="sec">
     <div class="sec-title"><span class="method get">GET</span>/api/captcha/capability</div>
     <p>登录爆破验证码识别能力探测：
       { "available": bool, "ocr": bool, "click": bool, "slider": bool, "reason": string }。

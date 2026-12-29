@@ -128,6 +128,52 @@ test("config_path 不进入任何表单字段（非 admin 不得泄漏主机路�
   assert.ok(!dumped.includes("/home/u/.config"), "config_path 不得出现在任何控件值里");
 });
 
+// Issue #113：无头渲染与网络层端口探测此前也只有 yml 入口。
+test("爬取 headless / netsec.port_scan 回填（缺省即关）", () => {
+  const r = recorder();
+  applySettings({
+    ...FLAT,
+    crawler: { ...FLAT.crawler, headless: true, headless_timeout_sec: 35 },
+    netsec: { port_scan: true },
+  }, r.ui);
+  assert.equal(r.checked.headless, true);
+  assert.equal(r.values.headless_timeout_sec, 35);
+  assert.equal(r.checked.netsec_port_scan, true);
+
+  const off = recorder();
+  applySettings({ listen: "127.0.0.1:1" }, off.ui);
+  assert.equal(off.checked.headless, false, "缺省应为关（无头渲染需本机有浏览器）");
+  assert.equal(off.checked.netsec_port_scan, false, "缺省应为关（端口探测额外 TCP connect）");
+});
+
+// Issue #113：登录爆破段（loginbrute.*）此前在设置页里完全没有入口，
+// 现在必须能正确回填到表单（尝试上限 / 字典截取上限 / 验证码参数）。
+test("登录爆破段（loginbrute）回填到对应控件", () => {
+  const r = recorder();
+  applySettings({
+    ...FLAT,
+    loginbrute: {
+      max_tries: 400, max_users: 8, max_passwords: 50, interval_ms: 150,
+      captcha_ocr_url: "http://127.0.0.1:9898", captcha_type: "calc", captcha_replay: false,
+    },
+  }, r.ui);
+  assert.equal(r.values.lb_max_tries, 400);
+  assert.equal(r.values.lb_max_users, 8);
+  assert.equal(r.values.lb_max_passwords, 50);
+  assert.equal(r.values.lb_interval_ms, 150);
+  assert.equal(r.values.lb_captcha_ocr_url, "http://127.0.0.1:9898");
+  assert.equal(r.values.lb_captcha_type, "calc");
+  assert.equal(r.checked.lb_captcha_replay, false);
+});
+
+test("登录爆破段缺省：验证码形态兜底 digits、重放默认开、数值留空", () => {
+  const r = recorder();
+  applySettings({ listen: "127.0.0.1:1" }, r.ui);
+  assert.equal(r.values.lb_captcha_type, "digits");
+  assert.equal(r.checked.lb_captcha_replay, true);
+  assert.equal(r.values.lb_max_tries, "");
+});
+
 test("缺字段/空响应不抛异常（旧引擎/部分字段缺失时页面仍可用）", () => {
   for (const resp of [null, undefined, {}, { web: {} }, { listen: null }]) {
     const r = recorder();

@@ -1,5 +1,13 @@
 # 更新日志
 
+## 未发布
+
+### 设置页补齐引擎配置入口（#113）
+
+- **登录爆破配置进设置页**：`loginbrute.*`（总尝试次数上限、用户名/口令字截取上限、尝试间隔、验证码形态与 OCR 地址、验证码重放探测）此前只能手改 `.sitelens.yml`。现于「设置 → 引擎配置 → 登录爆破」可读可写，保存热生效并写回 yml；非法值（越界、`captcha_type` 未知、OCR 地址非 http(s)）整单 400 拒绝。
+- **登录爆破字典可上传**：新增 `GET/POST/DELETE /api/loginbrute/wordlist?kind=users|passwords`。上传纯文本（每行一个词条，≤1MB）后服务端去空行、去重、保序、上限 5000 条，落到数据目录 `wordlists/`（桌面端安装目录只读，不能覆写随包词表），写 `loginbrute.users_file` / `passwords_file` 指向它并热生效；「恢复内置」删除副本并回退 `active.wordlist_dir` 下词表。multipart 上传与 `/api/audit` 同策略加入来源闸白名单。
+- **顺带补上两个同样只有 yml 入口的开关**：`crawler.headless` / `crawler.headless_timeout_sec`（无头渲染，登录爆破的动态登录框也吃这个开关）与 `netsec.port_scan`（网络层端口探测，默认关）。两个布尔项用「缺省不修改」语义，老缓存前端不回传也不会把它们改回 false。
+
 ## v5.3.5（2026-12-29）
 
 > 5.3.4 之后的累计更新：引擎与指纹可靠性、桌面壳与工作台加固、登录与弱口令审计、白盒/黑盒纵深，

@@ -38,6 +38,9 @@ const (
 	jsonMediaType = "application/json"
 	// formUploadPath 仅此端点接受 multipart/form-data（源码审计上传）。
 	formUploadPath = "/api/audit"
+	// wordlistUploadPath 登录爆破字典上传（multipart 纯文本，设置页用）。
+	// 与 /api/audit 同一策略：仅此端点接受 multipart。
+	wordlistUploadPath = "/api/loginbrute/wordlist"
 	// devSPATargetLoginPath 内置 SPA 靶页登录端点（配置开关打开时才注册）。
 	devSPATargetLoginPath = "/dev/spa-target/login"
 )
@@ -226,7 +229,7 @@ func (s *Server) postBodyAllowed(r *http.Request) bool {
 		return false
 	}
 	path := r.URL.Path
-	if path == formUploadPath {
+	if path == formUploadPath || path == wordlistUploadPath {
 		return true
 	}
 	return path == devSPATargetLoginPath && devSPATargetEnabled()
