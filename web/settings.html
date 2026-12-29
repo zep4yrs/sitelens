@@ -122,13 +122,13 @@
     <div class="tw-modes tabs" id="tw-modeslot"></div>
     <label class="sl-search-settings" for="set-search">
       <svg class="sl-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
-      <input type="search" id="set-search" placeholder="搜索设置项" aria-label="搜索设置项" autocomplete="off">
+      <input type="search" id="set-search" placeholder="搜索设置项" aria-label="搜索设置项" data-i18n-placeholder="set_search" data-i18n-aria-label="set_search" autocomplete="off">
     </label>
     <nav class="settings-nav" id="settings-nav" aria-label="设置分组"></nav>
   </aside>
   <div class="tw-right">
     <div class="tw-toolbar">
-      <span class="tw-pagetitle">设置</span>
+      <span class="tw-pagetitle" data-i18n="nav_settings">设置</span>
       <div class="tw-topslot" id="tw-topslot"></div>
     </div>
     <div class="tw-canvas">
@@ -139,53 +139,55 @@
   </header>
   <div class="sl-no-settings" id="sl-no-settings" hidden>
     <span class="sl-mini-stack" aria-hidden="true"></span>
-    <strong>没有匹配的设置</strong><button type="button" class="btn ghost small" id="sl-clear-search">清除搜索</button>
+    <strong data-i18n="set_no_match">没有匹配的设置</strong><button type="button" class="btn ghost small" id="sl-clear-search" data-i18n="set_clear_search">清除搜索</button>
   </div>
 
   <!-- ================ 外观与个性化（首屏默认可见：即使 JS 异常也不白屏） ================ -->
   <div class="tabpanel active" data-tab="look">
     <div class="sec">
-      <div class="sec-title">主题模式</div>
+      <div class="sec-title" data-i18n="set_look_theme">主题模式</div>
       <div class="seg" id="segTheme">
-        <button type="button" data-v="light"><span class="sl-thumb" aria-hidden="true"><i></i><i></i><i></i></span><span>浅色</span></button>
-        <button type="button" data-v="dark"><span class="sl-thumb" aria-hidden="true"><i></i><i></i><i></i></span><span>深色</span></button>
-        <button type="button" data-v="auto"><span class="sl-thumb" aria-hidden="true"><i></i><i></i><i></i></span><span>跟随系统</span></button>
+        <button type="button" data-v="light"><span class="sl-thumb" aria-hidden="true"><i></i><i></i><i></i></span><span data-i18n="set_look_light">浅色</span></button>
+        <button type="button" data-v="dark"><span class="sl-thumb" aria-hidden="true"><i></i><i></i><i></i></span><span data-i18n="set_look_dark">深色</span></button>
+        <button type="button" data-v="auto"><span class="sl-thumb" aria-hidden="true"><i></i><i></i><i></i></span><span data-i18n="set_look_auto">跟随系统</span></button>
       </div>
     </div>
 
     <div class="sec">
-      <div class="sec-title">主题色</div>
+      <div class="sec-title" data-i18n="set_look_accent">主题色</div>
       <div class="swatches" id="swatches"></div>
     </div>
 
     <div class="sec">
-      <div class="sec-title">字体大小</div>
+      <div class="sec-title" data-i18n="set_look_font">字体大小</div>
       <div class="seg" id="segFont">
-        <button data-v="sm">小</button>
-        <button data-v="md">标准</button>
-        <button data-v="lg">大</button>
-        <button data-v="xl">特大</button>
+        <button type="button" data-v="sm" data-i18n="set_font_sm">小</button>
+        <button type="button" data-v="md" data-i18n="set_font_md">标准</button>
+        <button type="button" data-v="lg" data-i18n="set_font_lg">大</button>
+        <button type="button" data-v="xl" data-i18n="set_font_xl">特大</button>
       </div>
     </div>
 
     <div class="sec">
-      <div class="sec-title">语言</div>
+      <div class="sec-title" data-i18n="set_look_lang">语言</div>
       <div class="seg" id="segLang">
-        <button data-v="zh-CN">简体中文</button>
-        <button data-v="en-US">English</button>
+        <button type="button" data-v="zh-CN">简体中文</button>
+        <button type="button" data-v="en-US">English</button>
+        <!-- 其余受支持语言（日/韩/德/法/西/俄）由 i18n.js 的 langs() 在页面就绪后补齐：
+             静态只留两门，字典脚本没到时也不会空按钮。 -->
       </div>
     </div>
 
     <div class="sec sl-motion-row">
-      <div><label class="sec-title" for="sl-reduce">减少动态效果</label><p class="hint">关闭视差、自动演示和页面转场。始终尊重系统的减少动态效果设置。</p></div>
+      <div><label class="sec-title" for="sl-reduce" data-i18n="set_look_motion">减少动态效果</label><p class="hint" data-i18n="set_look_motion_hint">关闭视差、自动演示和页面转场。始终尊重系统的减少动态效果设置。</p></div>
       <input type="checkbox" role="switch" class="sl-toggle" id="sl-reduce">
     </div>
     <div class="sec sl-skin-row">
-      <div class="sec-title">外观配置</div>
+      <div class="sec-title" data-i18n="set_look_skin">外观配置</div>
       <div class="actions">
-        <button type="button" class="btn ghost small" id="skinShow" aria-expanded="false" aria-controls="skinEditor">导入</button>
-        <button class="btn ghost small" id="skinExport">导出</button>
-        <button class="btn ghost small" id="skinReset">恢复默认外观</button>
+        <button type="button" class="btn ghost small" id="skinShow" aria-expanded="false" aria-controls="skinEditor" data-i18n="set_skin_import">导入</button>
+        <button class="btn ghost small" id="skinExport" data-i18n="set_skin_export">导出</button>
+        <button class="btn ghost small" id="skinReset" data-i18n="set_skin_reset">恢复默认外观</button>
         <span id="skinMsg" role="status"></span>
       </div>
       <div id="skinEditor" hidden>
@@ -808,6 +810,11 @@
   }
 
   /* ---- 页签 ---- */
+  /* 页签：label 走 i18n（set_tab_* 键）；字典脚本晚到，sl:i18n-ready 后 renderTabs 重绘 */
+  function tabLabel(key, fallback) {
+    var v = window.slT ? window.slT("set_tab_" + key) : null;
+    return v || fallback;
+  }
   var TABS = [
     ["look", "外观与个性化"], ["data", "数据管理"], ["engine", "引擎配置"],
     ["about", "关于与更新"], ["legal", "协议与声明"]
@@ -829,7 +836,7 @@
   if (window.slOnCleanup) window.slOnCleanup(clearSettingsResources);
   function titleFor(key) {
     var item = TABS.find(function (t) { return key === t[0]; }) || TABS[0];
-    sectionName.textContent = item[1];
+    sectionName.textContent = tabLabel(item[0], item[1]);
   }
 
   var noMatch = $("sl-no-settings");
@@ -867,7 +874,7 @@
       if (item.getAttribute("role") === "tab") item.setAttribute("aria-selected", "false");
     });
     noMatch.hidden = count > 0;
-    sectionName.textContent = "搜索结果";
+    sectionName.textContent = window.slT ? (window.slT("set_search_title") || "搜索结果") : "搜索结果";
   }
   search.addEventListener("input", filterSettings);
   $("sl-clear-search").addEventListener("click", function () {
@@ -913,7 +920,7 @@
     TABS.forEach(function (t) {
       var b = document.createElement("button");
       b.className = "tab";
-      b.textContent = t[1];
+      b.textContent = tabLabel(t[0], t[1]);
       b.setAttribute("data-key", t[0]);
       b.setAttribute("role", "tab");
       b.addEventListener("click", function () { activateTab(t[0]); });
@@ -922,7 +929,7 @@
         var s = document.createElement("button");
         s.type = "button";
         s.className = "sn-item";
-        s.textContent = t[1];
+        s.textContent = tabLabel(t[0], t[1]);
         s.setAttribute("data-key", t[0]);
         s.addEventListener("click", function () {
           activateTab(t[0]);
@@ -1003,12 +1010,42 @@
     function (v) { window.slPrefs.set({ theme: v }); });
   seg($("segFont"), function () { return window.slPrefs.get().fontScale; },
     function (v) { window.slPrefs.set({ fontScale: v }); });
-  seg($("segLang"), function () { return window.slPrefs.get().lang; },
-    function (v) {
+  /* 语言分段器：选项来自 i18n.js 的 langs()（单一来源，新增语言只改字典文件）。
+     字典脚本按需加载，故先绑静态两门，sl:i18n-ready 到了再补齐其余语言并重绑。 */
+  function bindLangSeg() {
+    var el = $("segLang");
+    if (!el) return;
+    var list = (window.slI18n && typeof window.slI18n.langs === "function")
+      ? window.slI18n.langs()
+      : [{ code: "zh-CN", name: "简体中文" }, { code: "en-US", name: "English" }];
+    var cur = window.slPrefs.get().lang;
+    el.innerHTML = "";
+    list.forEach(function (l) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("data-v", l.code);
+      b.textContent = l.name;
+      b.lang = l.code; // 选项名用该语言的本地写法，字体栈随 lang 走
+      el.appendChild(b);
+    });
+    seg(el, function () { return window.slPrefs.get().lang; }, function (v) {
       if (v === window.slPrefs.get().lang) return;
       window.slPrefs.set({ lang: v });
       location.reload(); // 语言切换重载页面以重绘导航与文案
     });
+    if (cur) segPaintAll();
+  }
+  bindLangSeg();
+  document.addEventListener("sl:i18n-ready", bindLangSeg, { signal: managed.signal });
+  /* 字典脚本是 common.js 异步插入的：就绪后页签/标题/标签要按当前语言重绘一次
+     （renderTabs 内部会按 hash 重新激活当前页签）。 */
+  document.addEventListener("sl:i18n-ready", function () {
+    if (!pageRoot.isConnected) return;
+    var cur = activeSettingsTab;
+    try { window.slI18n.apply(document); } catch (e) {}
+    renderTabs();
+    if (cur) activateTab(cur, false);
+  }, { signal: managed.signal });
 
   var PRESETS = [
     ["默认", ""], ["墨青", "#0f766e"], ["黛蓝", "#2563eb"], ["松绿", "#16a34a"],
@@ -1096,7 +1133,8 @@
       if (["light", "dark", "auto"].indexOf(j.theme) >= 0) patch.theme = j.theme;
       if (j.accent === "" || /^#[0-9a-fA-F]{6}$/.test(j.accent)) patch.accent = j.accent;
       if (["sm", "md", "lg", "xl"].indexOf(j.fontScale) >= 0) patch.fontScale = j.fontScale;
-      if (["zh-CN", "en-US"].indexOf(j.lang) >= 0) patch.lang = j.lang;
+      var supported = (window.slI18n && window.slI18n.supported) || ["zh-CN", "en-US"];
+      if (supported.indexOf(j.lang) >= 0) patch.lang = j.lang;
       if (typeof j.reduceMotion === "boolean") patch.reduceMotion = j.reduceMotion;
       if (!Object.keys(patch).length) throw new Error("empty");
       window.slPrefs.set(patch);

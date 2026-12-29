@@ -24,6 +24,12 @@
     intel:sectionIcons.data,
     chain:"M8 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm0 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm13-6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM8 7l8 4m0 2-8 4"
   };
+  /* 非中文界面（5.3.5 起含日/韩/德/法/西/俄）：本文件的壳级 aria-label 只备了中英两版，
+     外语一律退回英文，别再按「只有 en-US 才算外语」漏掉新语言。 */
+  function foreignUI() {
+    const lang = (document.documentElement.lang || "zh-CN").toLowerCase();
+    return !/^zh/.test(lang);
+  }
   function decorateShell() {
     const body = document.body;
     if (!body || !body.dataset.slPage) return;
@@ -32,7 +38,7 @@
       const home = document.createElement("a");
       home.href = "/app";
       home.className = "sl-sig";
-      home.setAttribute("aria-label",document.documentElement.lang === "en-US" ? "SiteLens home" : "返回 SiteLens 工作台");
+      home.setAttribute("aria-label",foreignUI() ? "SiteLens home" : "返回 SiteLens 工作台");
       home.innerHTML = '<span class="sl-sig-icon">' + symbol + '</span><span class="sl-sig-word">SiteLens</span>' + glyph("M4 12h16m-5-5 5 5-5 5");
       side.append(home);
     }
@@ -173,7 +179,7 @@
       }
     }
     function syncLabel() {
-      const english = document.documentElement.lang === "en-US";
+      const english = foreignUI();
       button.classList.toggle("detail",open);
       button.setAttribute("aria-pressed",String(open || detail));
       const action = compact ? (english ? "Expand the SiteLens mark" : "展开 SiteLens 标志")

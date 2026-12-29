@@ -68,6 +68,12 @@
   /* ---- 字体 ---- */
   --font-sans: "LXGW WenKai", "Noto Sans SC", "Source Han Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Consolas, "Liberation Mono", Menlo, "Cascadia Code", "LXGW WenKai Mono", "LXGW WenKai", monospace;
+  /* 界面语言字体栈（5.3.5 外语适配）：共用日韩文字时按语言选字形，
+     否则日文汉字/谚文会被中文字体顶成中文写法或落到系统缺字回退。
+     锚点：common.js 切语言时同步 <html lang>，样式按 lang 挂对应栈。 */
+  --font-sans-ja: "LXGW WenKai", "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Yu Gothic", "Meiryo", "Noto Sans CJK JP", sans-serif;
+  --font-sans-ko: "LXGW WenKai", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", "NanumGothic", "Noto Sans CJK KR", sans-serif;
+  --font-sans-latin: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", "DejaVu Sans", sans-serif;
   --fw-normal: 400;
   --fw-strong: 600;
 

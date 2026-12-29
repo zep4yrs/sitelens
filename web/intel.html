@@ -29,7 +29,7 @@
   <aside class="tw-left"><div class="tw-modes tabs" id="tw-modeslot"></div></aside>
   <div class="tw-right">
     <div class="tw-toolbar">
-      <span class="tw-pagetitle">漏洞情报库</span>
+      <span class="tw-pagetitle" data-i18n="page_title_intel">漏洞情报库</span>
       <div class="tw-topslot" id="tw-topslot"></div>
     </div>
     <div class="tw-canvas">
@@ -66,25 +66,25 @@
 <script>
 api.get("/api/stats").then(function (s) {
   document.getElementById("kb-stats").style.display = "flex";
-  document.getElementById("kb-vulns").textContent = (s.vulns || 0).toLocaleString();
-  document.getElementById("kb-nvd").textContent = (s.nvd || 0).toLocaleString();
+  document.getElementById("kb-vulns").textContent = (s.vulns || 0).toLocaleString(window.slLocale ? window.slLocale() : undefined);
+  document.getElementById("kb-nvd").textContent = (s.nvd || 0).toLocaleString(window.slLocale ? window.slLocale() : undefined);
   var bySev = s.vuln_by_severity || {};
   var high = 0;
   Object.keys(bySev).forEach(function (k) {
     if (k === "high" || k === "critical") high += bySev[k] || 0;
   });
-  document.getElementById("kb-high").textContent = high ? high.toLocaleString() : "—";
-  document.getElementById("kb-tech").textContent = (s.technologies || 0).toLocaleString();
+  document.getElementById("kb-high").textContent = high ? high.toLocaleString(window.slLocale ? window.slLocale() : undefined) : "—";
+  document.getElementById("kb-tech").textContent = (s.technologies || 0).toLocaleString(window.slLocale ? window.slLocale() : undefined);
   document.getElementById("kb-ranges").textContent =
-    s.intel_with_ranges != null ? Number(s.intel_with_ranges).toLocaleString() : "—";
+    s.intel_with_ranges != null ? Number(s.intel_with_ranges).toLocaleString(window.slLocale ? window.slLocale() : undefined) : "—";
   document.getElementById("kb-cvss").textContent =
-    s.intel_with_cvss != null ? Number(s.intel_with_cvss).toLocaleString() : "—";
+    s.intel_with_cvss != null ? Number(s.intel_with_cvss).toLocaleString(window.slLocale ? window.slLocale() : undefined) : "—";
   var chips = document.getElementById("kb-src-chips");
   var names = { tscan: "TscanPlus", afrog: "afrog", xray: "xray", osv: "OSV",
                 ghsa: "GHSA", nvd: "NVD" };
   chips.innerHTML = Object.keys(s.intel_sources || {}).map(function (k) {
     return '<span class="badge">' + esc(names[k] || k) + " " +
-      Number(s.intel_sources[k]).toLocaleString() + "</span>";
+      Number(s.intel_sources[k]).toLocaleString(window.slLocale ? window.slLocale() : undefined) + "</span>";
   }).join("");
 }).catch(function (e) { window.slReportError(e, { quiet: true }); });
 
