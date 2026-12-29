@@ -45,7 +45,7 @@ crawler:
   post_login_max_pages: 12    # 弱口令命中后带会话复扫的页数上限（追加面，不占主预算）
   post_login_max_anon_checks: 10  # 「匿名 vs 登录后」逐页可达性差分的匿名探活上限
 dast:
-  max_params: 24
+  max_params: 48
   time_blind: true
   bool_blind: true
   blind_threshold_ms: 3500

@@ -132,3 +132,68 @@ func TestFormSQLiStatusDiff(t *testing.T) {
 	}
 	t.Fatalf("表单字段注入引号触发 500 应报 sqli-error，实际 0 条：%+v", res.Verified)
 }
+
+// TestDASTParamGuessBeyondOldBudget 「爬到 48 页 × 每页一个无参入口」时
+// 尾部入口也要探到：三个预算都往上抬后才成立（Issue #107 复测，sqli-labs
+// 形态：Less-25 往后全部爬到但一条不报）。
+//
+//  1. dastCrawlMaxPages 24 → 48（爬取页数下限）
+//  2. paramGuessMaxPages 24 → 48、paramGuessMaxProbes 48 → 192（参数名猜测覆盖面）
+//  3. dast.max_params 默认 24 → 48（探测点预算，先到先得会挤掉队尾）
+//
+// 任一未抬，第 30 个入口都拿不到 DAST 发现 —— 改动前本用例红。
+func TestDASTParamGuessBeyondOldBudget(t *testing.T) {
+	const pages = 34
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		var b strings.Builder
+		b.WriteString("<html><body>")
+		for i := 1; i <= pages; i++ {
+			fmt.Fprintf(&b, `<a href="/item-%d">item-%d</a>`, i, i)
+		}
+		b.WriteString("</body></html>")
+		_, _ = w.Write([]byte(b.String()))
+	})
+	for i := 1; i <= pages; i++ {
+		i := i
+		mux.HandleFunc(fmt.Sprintf("/item-%d", i), func(w http.ResponseWriter, r *http.Request) {
+			id := r.URL.Query().Get("id")
+			if id == "" {
+				_, _ = w.Write([]byte("<html><body>Please input the ID as parameter</body></html>"))
+				return
+			}
+			if strings.ContainsAny(id, `'"`) {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			_, _ = w.Write([]byte("<html><body>Your Login name:Dumb id=" + id + "</body></html>"))
+		})
+	}
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
+	cfg.Scan.Resolve = false
+	cfg.Scan.RateIntervalMS = 0
+	cfg.Checks.Level = "none"
+	cfg.Crawler.MaxPages = 4 // 匿名态默认；DAST 开启时应被抬到 dastCrawlMaxPages
+	cfg.DAST.TimeBlind = false
+	cfg.DAST.BoolBlind = false
+	cfg.DAST.DeepProbes = false
+	cfg.DAST.MaxProbesPerClass = 1
+
+	res := New(cfg, nil, nil).Scan(srv.URL+"/", Options{Deep: true, DAST: true, Checks: "none"}, nil, nil)
+	if res.Error != "" {
+		t.Fatalf("扫描不应报错：%s", res.Error)
+	}
+	last := fmt.Sprintf("/item-%d", pages)
+	for _, v := range res.Verified {
+		u, _ := v["url"].(string)
+		if v["check"] == "sqli-error" && strings.Contains(u, last) {
+			return
+		}
+	}
+	t.Fatalf("尾部无参入口 %s 应报 sqli-error（页数 %d，参数猜测页上限 %d，max_params %d）：%d 条发现",
+		last, len(res.Pages), paramGuessMaxPages, cfg.DAST.MaxParams, len(res.Verified))
+}
