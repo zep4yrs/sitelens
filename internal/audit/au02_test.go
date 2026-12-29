@@ -364,3 +364,72 @@ func TestAllAuditRulesHaveCWE(t *testing.T) {
 		}
 	}
 }
+
+// TestGoWeakRandOnlyForMathRand 回归：GO-WEAKRAND 只对导入 math/rand 的 Go
+// 文件生效。同一行 `rand.Read(b)` 在 crypto/rand 文件里是正确写法——只按
+// 正则匹配会把本仓「已用 crypto/rand」的 6 处代码报成弱随机。
+func TestGoWeakRandOnlyForMathRand(t *testing.T) {
+	dir := t.TempDir()
+	// crypto/rand：不应命中
+	writeAuditFile(t, dir, "secure.go", `package m
+
+import "crypto/rand"
+
+func fill(b []byte) { _, _ = rand.Read(b) }
+`)
+	// math/rand：必须命中
+	writeAuditFile(t, dir, "weak.go", `package m
+
+import "math/rand"
+
+func weak() int { return rand.Intn(10) }
+`)
+	rep, err := Run(dir, config.AuditConfig{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var secureHit, weakHit bool
+	for _, f := range rep.Findings {
+		if f.Rule != "GO-WEAKRAND" {
+			continue
+		}
+		switch f.File {
+		case "secure.go":
+			secureHit = true
+		case "weak.go":
+			weakHit = true
+		}
+	}
+	if secureHit {
+		t.Fatalf("crypto/rand 文件不应报 GO-WEAKRAND：%+v", rep.Findings)
+	}
+	if !weakHit {
+		t.Fatalf("math/rand 文件应报 GO-WEAKRAND：%+v", rep.Findings)
+	}
+}
+
+// TestPyEvalIgnoresMethodCall 回归：`model.eval()`（PyTorch 的推理模式切换）
+// 不是 Python 内置 eval 的调用。`\beval\s*\(` 会把 ml/ 下 11 处 model.eval()
+// 全报成 high 级代码执行。
+func TestPyEvalIgnoresMethodCall(t *testing.T) {
+	dir := t.TempDir()
+	writeAuditFile(t, dir, "infer.py", "import torch\n\nmodel.eval()\ny = eval(user_expr)\n")
+	rep, err := Run(dir, config.AuditConfig{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range rep.Findings {
+		if f.Rule == "PY-EVAL" && f.Line == 3 {
+			t.Fatalf("model.eval() 是方法调用，不应报 PY-EVAL：%+v", f)
+		}
+	}
+	found := false
+	for _, f := range rep.Findings {
+		if f.Rule == "PY-EVAL" && f.Line == 4 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("内置 eval(user_expr) 仍应报 PY-EVAL：%+v", rep.Findings)
+	}
+}

@@ -209,3 +209,30 @@ func TestLangTaintAssignedSinksAndMultiLHS(t *testing.T) {
 		}
 	}
 }
+
+// TestLangTaintGoQueryIsNotSQLSink 回归：`r.URL.Query()` / `u.Query()` 是
+// url.Values 的取值方法（零参数），不是 SQL sink。此前 `\.Query\(` 把每个
+// 读查询参数的 Go handler 都报成「污点流入 sql」（本仓自扫 41 条误报，
+// 全是 `q := r.URL.Query().Get("q")` 这类）。
+func TestLangTaintGoQueryIsNotSQLSink(t *testing.T) {
+	src := []string{
+		`q := strings.TrimSpace(r.URL.Query().Get("q"))`,
+		`_ = q`,
+		`vals := r.URL.Query()`,
+		`if got := u.Query().Get(field); got != value {`,
+		`	_ = got`,
+		`}`,
+		`db.Query("select 1")`,
+	}
+	if fs := langTaintFile("a.go", src, "go"); len(fs) != 0 {
+		t.Fatalf("零参数 Query() 不应被当作 SQL sink：%+v", fs)
+	}
+	// 真正带参数的 SQL 调用仍必须命中（不能为了压误报把 sink 削没）。
+	src2 := []string{
+		`id := r.URL.Query().Get("id")`,
+		`db.Query("select " + id)`,
+	}
+	if fs := langTaintFile("a.go", src2, "go"); len(fs) != 1 || fs[0].Rule != "GO-TAINT-sql" {
+		t.Fatalf("带参数的 SQL 调用仍应命中 GO-TAINT-sql：%+v", fs)
+	}
+}
