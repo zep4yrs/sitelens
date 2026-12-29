@@ -13,6 +13,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"cnb.cool/feng-qiao/sitelens/internal/target"
 )
 
 // h2cSettings h2c Upgrade 的 HTTP2-Settings 头值：RFC 7540 §3.2.1 要求为
@@ -45,8 +47,8 @@ func checkH2TLS(ctx context.Context, u *url.URL, opts Options) ([]Finding, error
 	if u.Port() == "" {
 		addr = net.JoinHostPort(u.Hostname(), "443")
 	}
-	d := &net.Dialer{Timeout: opts.timeout()}
-	raw, err := d.DialContext(ctx, "tcp", addr)
+	safeDial := target.SafeDialContext(opts.timeout())
+	raw, err := safeDial(ctx, "tcp", addr)
 	if err != nil {
 		return nil, err
 	}
@@ -73,6 +75,7 @@ func checkH2TLS(ctx context.Context, u *url.URL, opts Options) ([]Finding, error
 	client := &http.Client{
 		Timeout: opts.timeout(),
 		Transport: &http.Transport{
+			DialContext: safeDial,
 			TLSClientConfig: &tls.Config{
 				ServerName:         u.Hostname(),
 				InsecureSkipVerify: opts.Insecure,
@@ -82,6 +85,7 @@ func checkH2TLS(ctx context.Context, u *url.URL, opts Options) ([]Finding, error
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
+	defer client.CloseIdleConnections()
 	if resp, gerr := client.Get(u.String()); gerr == nil {
 		proto2 := resp.ProtoMajor == 2
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))

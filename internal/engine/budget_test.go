@@ -16,6 +16,7 @@ func TestBudgetDegradesOnTinyLimit(t *testing.T) {
 	defer func() { _ = ballast }()
 	srv := graphSite(t)
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false
 	cfg.Scan.RateIntervalMS = 0
 	cfg.Scan.MaxMemoryMB = 1
@@ -67,6 +68,7 @@ func TestPagesRetainedCap(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false
 	cfg.Scan.RateIntervalMS = 0
 	cfg.Crawler.MaxPages = 6

@@ -34,18 +34,61 @@ var alwaysBlockedHosts = map[string]bool{
 // （169.254.169.254 等）落在 isBlockedIP 里、随 allow_private 一起被跳过
 // ——授权内网扫描时就能把云凭证抓回本地（BUG-003）。
 var alwaysBlockedIPs = []netip.Prefix{
-	netip.MustParsePrefix("169.254.169.254/32"), // AWS / GCP / Azure / 阿里云
+	netip.MustParsePrefix("169.254.169.254/32"), // AWS / GCP / Azure / 阿里云 IMDS
+	netip.MustParsePrefix("169.254.170.2/32"),   // AWS ECS Task Metadata
+	netip.MustParsePrefix("169.254.170.23/32"),  // AWS EKS Pod Identity
+	netip.MustParsePrefix("168.63.129.16/32"),   // Azure WireServer
 	netip.MustParsePrefix("100.100.100.200/32"), // 阿里云 ECS 元数据
-	netip.MustParsePrefix("fd00:ec2::254/128"),  // AWS IPv6
+	netip.MustParsePrefix("fd00:ec2::254/128"),  // AWS IPv6 IMDS
 }
 
+var (
+	nat64Prefix = netip.MustParsePrefix("64:ff9b::/96")
+	sixToFour   = netip.MustParsePrefix("2002::/16")
+)
+
 // isAlwaysBlockedIP 判断地址是否落在永久阻断段（不受 allow_private 影响）。
+// 必须先去除 IPv6 Zone ID 再 Unmap：netip.Prefix.Contains 对带 zone 的地址恒返回 false。
+// 同时解包 NAT64（64:ff9b::/96）与 6to4（2002::/16）内嵌的 IPv4 做元数据复检。
 func isAlwaysBlockedIP(addr netip.Addr) bool {
 	if !addr.IsValid() {
 		return false
 	}
-	a := addr.Unmap()
+	a := addr.WithZone("").Unmap()
 	for _, p := range alwaysBlockedIPs {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	if a.Is6() {
+		raw := a.As16()
+		if nat64Prefix.Contains(a) {
+			v4 := netip.AddrFrom4([4]byte{raw[12], raw[13], raw[14], raw[15]})
+			for _, p := range alwaysBlockedIPs {
+				if p.Contains(v4) {
+					return true
+				}
+			}
+		}
+		if sixToFour.Contains(a) {
+			v4 := netip.AddrFrom4([4]byte{raw[2], raw[3], raw[4], raw[5]})
+			for _, p := range alwaysBlockedIPs {
+				if p.Contains(v4) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// isReservedIP 判断地址是否落在永久拒绝的特殊保留/过渡段（NAT64/6to4/文档/基准等）。
+func isReservedIP(addr netip.Addr) bool {
+	if !addr.IsValid() {
+		return false
+	}
+	a := addr.WithZone("").Unmap()
+	for _, p := range reservedPrefixes {
 		if p.Contains(a) {
 			return true
 		}
@@ -125,12 +168,6 @@ func Validate(rawURL string, resolve bool) (string, string, int, error) {
 	if hostBlocked(host) {
 		return "", "", 0, &Error{"不允许扫描内网或保留主机名"}
 	}
-	// 云元数据端点：永久阻断，**不受 resolve / allow_private 任何开关影响**。
-	// 字面 IP 必须在此处单独判——下方的 IP 校验只在 resolve=true 时才走
-	// （ensurePublicHost），resolve=false 时元数据地址会整个漏过去（BUG-003）。
-	if addr, aerr := netip.ParseAddr(host); aerr == nil && isAlwaysBlockedIP(addr) {
-		return "", "", 0, &Error{"云厂商元数据端点受代码级保护，SiteLens 拒绝探测（不可通过配置关闭）"}
-	}
 	if isGovCn(host) {
 		return "", "", 0, &Error{"gov.cn 政府网站受代码级保护，SiteLens 拒绝扫描（不可通过配置关闭）"}
 	}
@@ -141,6 +178,14 @@ func Validate(rawURL string, resolve bool) (string, string, int, error) {
 		} else {
 			port = n
 		}
+	}
+	// 字面 IP 无条件走完整 ValidateIP（不受 resolve 开关影响）：
+	// 云元数据、IPv6 Zone ID、特殊保留段永久阻断；私网/本机随 allow_private 判定。
+	if addr, aerr := netip.ParseAddr(host); aerr == nil {
+		if verr := ValidateIP(addr); verr != nil {
+			return "", "", 0, verr
+		}
+		return scheme, host, port, nil
 	}
 	if resolve {
 		if verr := ensurePublicHost(host); verr != nil {
@@ -178,17 +223,9 @@ func ValidateHostPort(scheme, host string, port int, resolve bool) error {
 			return &Error{"端口号不合法"}
 		}
 	}
-	// 字面 IP 无条件校验（零成本）；域名才受 resolve 开关控制。
-	// allow_private 开启时放宽私网/保留地址（本机靶场/授权内网），
-	// 但云元数据端点永久阻断（不受任何开关影响）。
+	// 字面 IP 无条件走完整 ValidateIP（零成本）；域名才受 resolve 开关控制。
 	if addr, aerr := netip.ParseAddr(host); aerr == nil {
-		if isAlwaysBlockedIP(addr) {
-			return &Error{"云厂商元数据端点受代码级保护，SiteLens 拒绝探测（不可通过配置关闭）"}
-		}
-		if !allowPrivate.Load() && isBlockedIP(addr) {
-			return &Error{"目标是内网/保留地址，已拦截"}
-		}
-		return nil
+		return ValidateIP(addr)
 	}
 	if resolve {
 		if verr := ensurePublicHost(host); verr != nil {
@@ -235,11 +272,23 @@ func ResolveHostIPs(ctx context.Context, host string) ([]netip.Addr, error) {
 	return out, nil
 }
 
-// ValidateIP 校验单个 IP 是否允许连接：云厂商元数据端点**永久**阻断
-// （不受 allow_private 影响）；allow_private 关闭时拒绝私网/保留地址。
+// ValidateIP 校验单个 IP 是否允许连接：
+//   - 无效地址 / 带 IPv6 Zone ID 地址 → 永久拒绝；
+//   - 云厂商元数据端点（含 NAT64/6to4 内嵌）→ 永久阻断（不受 allow_private 影响）；
+//   - 特殊用途/过渡保留段（reservedPrefixes）→ 永久阻断（不受 allow_private 影响）；
+//   - allow_private 关闭时拒绝私网/回环/链路本地/未指定/组播/CGNAT 地址。
 func ValidateIP(addr netip.Addr) error {
+	if !addr.IsValid() {
+		return &Error{"目标 IP 地址无效"}
+	}
 	if isAlwaysBlockedIP(addr) {
 		return &Error{"云厂商元数据端点受代码级保护，SiteLens 拒绝探测（不可通过配置关闭）"}
+	}
+	if addr.Zone() != "" {
+		return &Error{"不允许扫描带 IPv6 Zone ID 的地址"}
+	}
+	if isReservedIP(addr) {
+		return &Error{"目标是特殊保留地址段（NAT64/6to4/保留段），已拦截"}
 	}
 	if !allowPrivate.Load() && isBlockedIP(addr) {
 		return &Error{"目标解析到内网/保留地址，已拦截"}
@@ -293,8 +342,9 @@ func isBlockedIP(addr netip.Addr) bool {
 	if !addr.IsValid() {
 		return true
 	}
-	if addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() ||
-		addr.IsLinkLocalMulticast() || addr.IsUnspecified() || addr.IsMulticast() {
+	unmapped := addr.WithZone("").Unmap()
+	if unmapped.IsLoopback() || unmapped.IsPrivate() || unmapped.IsLinkLocalUnicast() ||
+		unmapped.IsLinkLocalMulticast() || unmapped.IsUnspecified() || unmapped.IsMulticast() {
 		return true
 	}
 	// 100.64.0.0/10 运营商级 NAT
@@ -302,7 +352,6 @@ func isBlockedIP(addr netip.Addr) bool {
 	if err != nil {
 		return true // 兜底拒绝：解析失败属编程错误，不放行
 	}
-	unmapped := addr.Unmap()
 	if prefix.Contains(unmapped) {
 		return true
 	}

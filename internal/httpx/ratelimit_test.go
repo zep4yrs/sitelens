@@ -16,6 +16,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"cnb.cool/feng-qiao/sitelens/internal/target"
 )
 
 // ---- 测试基础设施 -----------------------------------------------------------
@@ -806,6 +808,10 @@ func runConcurrent(t *testing.T, clients []*Client, url string, workers int, dur
 
 // TestRedirectHopsPaced 重定向逐跳也占令牌（每次真实请求都受限速约束）。
 func TestRedirectHopsPaced(t *testing.T) {
+	old := target.AllowPrivate()
+	target.SetAllowPrivate(true)
+	defer target.SetAllowPrivate(old)
+
 	resetHostLimiters()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/a", func(w http.ResponseWriter, r *http.Request) {

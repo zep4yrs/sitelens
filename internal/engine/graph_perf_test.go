@@ -42,6 +42,7 @@ func TestGraphOverheadAcceptance(t *testing.T) {
 	defer srv.Close()
 
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false
 	cfg.Scan.RateIntervalMS = 0
 	cfg.Crawler.MaxPages = 3

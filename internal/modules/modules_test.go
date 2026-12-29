@@ -11,6 +11,7 @@ import (
 
 	"cnb.cool/feng-qiao/sitelens/internal/config"
 	"cnb.cool/feng-qiao/sitelens/internal/httpx"
+	"cnb.cool/feng-qiao/sitelens/internal/target"
 )
 
 func benchCfg(wordlistDir string) config.ActiveConfig {
@@ -207,6 +208,10 @@ func dirIndexServer(t *testing.T) *httptest.Server {
 // TestDirScanExtraFindsCrawledEndpoint 端点扩展：词表猜不到的端点
 // （upload-labs 关卡这种自定义上传点）必须靠爬取到的链接补进来命中。
 func TestDirScanExtraFindsCrawledEndpoint(t *testing.T) {
+	old := target.AllowPrivate()
+	target.SetAllowPrivate(true)
+	t.Cleanup(func() { target.SetAllowPrivate(old) })
+
 	dir := writeWordlist(t, "dir_default.txt", []string{"admin", "login"})
 	srv := dirIndexServer(t)
 	defer srv.Close()

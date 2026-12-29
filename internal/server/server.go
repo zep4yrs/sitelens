@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"log"
 	"mime/multipart"
@@ -259,18 +260,18 @@ func (s *Server) Handler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		// 令牌只回填给本机访问：非回环监听（0.0.0.0/域名）时任何网络客户端
-		// GET /welcome 都能拿到明文 api_token → 直接接管全部 /api/*。
-		// 判据取对端地址而非 Host 头（Host 可伪造），与「该路由不应对公网
-		// 暴露」的既有口径对齐：非本机来源不注入令牌。
+		// 令牌只回填给直接本机回环访问：非回环监听、非回环 Host 或存在任何反向代理头
+		// （Nginx/Caddy/Traefik/隧道同机反代时 RemoteAddr 仍为 127.0.0.1）均禁止注入
+		// 明文 api_token；嵌入 HTML 属性值必须经 URL+HTML 双重转义防属性逃逸/XSS。
 		page := string(data)
-		if isLoopbackHost(requestHostname(r.RemoteAddr)) {
-			page = strings.ReplaceAll(page, "__SITELENS_TOKEN__", s.token())
+		if isDirectLoopbackRequest(r) {
+			safeTok := html.EscapeString(url.QueryEscape(s.token()))
+			page = strings.ReplaceAll(page, "__SITELENS_TOKEN__", safeTok)
 		} else {
 			page = strings.ReplaceAll(page, "__SITELENS_TOKEN__", "")
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write([]byte(page))
 	})
 	// 仅给 /welcome 内嵌用的 app 副本：放行同源 iframe，其余安全头不变。
@@ -713,17 +714,17 @@ func (s *Server) hScan(w http.ResponseWriter, r *http.Request) {
 			opts.AuthLogin = auth
 		}
 	}
-	// 预检结果注入：命中且未过期时，引擎首页复用该响应（总请求不增加）。
+	// BL-5：作业归属租户（token 模式取令牌租户；none 模式为空 = legacy）。
+	// 扫描是异步的，收尾时请求上下文已不在——租户必须随 job 一起捕获。
+	tenant := tenantFromRequest(r)
+	// 预检结果注入：仅在租户与归一化 URL 均一致且未过期时复用，防跨租户/跨目标注入。
 	if pid, _ := body["preflight_id"].(string); pid != "" && opts.AuthLogin == nil {
-		if pf := s.preflights.get(pid); pf != nil {
+		if pf := s.preflights.get(pid, tenant, engine.NormalizePreflightURL(urlStr)); pf != nil {
 			opts.Preflight = pf
 		}
 	}
 	jobID := newID()
 	s.jobs.Create(jobID, "scan", map[string]any{"url": urlStr, "options": opts}, 100)
-	// BL-5：作业归属租户（token 模式取令牌租户；none 模式为空 = legacy）。
-	// 扫描是异步的，收尾时请求上下文已不在——租户必须随 job 一起捕获。
-	tenant := tenantFromRequest(r)
 	s.jobs.Update(jobID, func(j *store.Job) { j.Tenant = tenant })
 	if _, vhost, _, verr := target.Validate(urlStr, cfg.Scan.Resolve); verr != nil {
 		s.jobs.Update(jobID, func(j *store.Job) { j.Status = "error"; j.Message = verr.Error() })
@@ -1620,10 +1621,38 @@ func (s *Server) hLoginBrute(w http.ResponseWriter, r *http.Request) {
 	// BL-5：作业归属租户（token 模式下 /api/job/{id} 按租户过滤，不写入
 	// 则创建者自己也读不到自己的爆破任务）。
 	s.jobs.Update(jobID, func(j *store.Job) { j.Tenant = tenantFromRequest(r) })
-	if _, _, _, verr := target.Validate(urlStr, cfg.Scan.Resolve); verr != nil {
+	vscheme, vhost, _, verr := target.Validate(urlStr, cfg.Scan.Resolve)
+	if verr != nil {
 		s.jobs.Update(jobID, func(j *store.Job) { j.Status = "error"; j.Message = verr.Error() })
 		writeJSON(w, 400, map[string]any{"job_id": jobID, "error": verr.Error()})
 		return
+	} else if !target.Allowed(vhost, cfg.Scan.AllowHosts) {
+		msg := "目标不在 allow_hosts 授权白名单：" + vhost
+		s.jobs.Update(jobID, func(j *store.Job) { j.Status = "error"; j.Message = msg })
+		writeJSON(w, 400, map[string]any{"job_id": jobID, "error": msg})
+		return
+	}
+	if strings.EqualFold(loginMode, "json") && strings.TrimSpace(jsonEndpoint) != "" {
+		ep := strings.TrimSpace(jsonEndpoint)
+		baseRaw := urlStr
+		if !strings.Contains(baseRaw, "://") {
+			baseRaw = vscheme + "://" + baseRaw
+		}
+		if baseU, berr := url.Parse(baseRaw); berr == nil {
+			if refU, rerr := url.Parse(ep); rerr == nil {
+				ep = baseU.ResolveReference(refU).String()
+			}
+		}
+		if _, epHost, _, eerr := target.Validate(ep, cfg.Scan.Resolve); eerr != nil {
+			s.jobs.Update(jobID, func(j *store.Job) { j.Status = "error"; j.Message = eerr.Error() })
+			writeJSON(w, 400, map[string]any{"job_id": jobID, "error": eerr.Error()})
+			return
+		} else if !target.Allowed(epHost, cfg.Scan.AllowHosts) {
+			msg := "JSON 登录端点不在 allow_hosts 授权白名单：" + epHost
+			s.jobs.Update(jobID, func(j *store.Job) { j.Status = "error"; j.Message = msg })
+			writeJSON(w, 400, map[string]any{"job_id": jobID, "error": msg})
+			return
+		}
 	}
 	// V-10：爆破是重型任务（可选无头 Chrome + MaxTries 次登录尝试），此前
 	// 完全无并发闸——单请求即可开无限作业。现复用扫描信号量（扫描/爆破共享
@@ -1938,8 +1967,32 @@ func truncateStr(s string, n int) string {
 	return s[:cut]
 }
 
+// isDirectLoopbackRequest 判断请求是否来自「无反向代理中转的纯本机回环」：
+// RemoteAddr 与 Host 均须为回环地址，且请求不含常见代理转发头。
+func isDirectLoopbackRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if !isLoopbackHost(requestHostname(r.RemoteAddr)) {
+		return false
+	}
+	if r.Host == "" || !isLoopbackHost(requestHostname(r.Host)) {
+		return false
+	}
+	for _, h := range []string{
+		"X-Forwarded-For", "X-Real-IP", "Forwarded",
+		"X-Forwarded-Host", "X-Forwarded-Proto",
+		"CF-Connecting-IP", "True-Client-IP", "Via",
+	} {
+		if strings.TrimSpace(r.Header.Get(h)) != "" {
+			return false
+		}
+	}
+	return true
+}
+
 func newID() string {
-	return fmt.Sprintf("%08x%s", time.Now().UnixNano()&0xffffffff, randHex(4))
+	return randHex(32)
 }
 
 // randHex 加密随机十六进制串（唯一性后缀；审计 STD-2：时间派生熵低且名不符实）。

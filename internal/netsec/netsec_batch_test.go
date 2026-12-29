@@ -23,6 +23,7 @@ func TestDefaultPorts(t *testing.T) {
 // TestCheckPorts 本地监听/关闭端口：只报开放端口、按入参顺序、读 banner 且
 // 不向服务端发送任何数据。
 func TestCheckPorts(t *testing.T) {
+	allowLocalInTest(t)
 	// 开放端口 A：只 listen 不 accept（仅验证 connect 成功）
 	lnA, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -81,6 +82,7 @@ func TestCheckPorts(t *testing.T) {
 
 // TestCheckPortsValidation 空 host / 非法端口 / 重复端口处理。
 func TestCheckPortsValidation(t *testing.T) {
+	allowLocalInTest(t)
 	if hits := CheckPorts("", nil, 0); hits != nil {
 		t.Fatalf("空 host 应返回 nil: %+v", hits)
 	}
@@ -101,6 +103,7 @@ func TestCheckPortsValidation(t *testing.T) {
 // TestCheckPortsDefaultSet ports 为空时使用 DefaultPorts（对 localhost 快速
 // 探测；不关心是否有开放端口，只验证不 panic 且发现合法）。
 func TestCheckPortsDefaultSet(t *testing.T) {
+	allowLocalInTest(t)
 	hits := CheckPorts("127.0.0.1", nil, 100*time.Millisecond)
 	for _, f := range hits {
 		if f.Check != "net-port" {
@@ -129,6 +132,7 @@ func TestSanitizeBanner(t *testing.T) {
 
 // TestCheckHosts 批量：去重/空值/分组，单个 host 有发现、不可达 host 也保留键。
 func TestCheckHosts(t *testing.T) {
+	allowLocalInTest(t)
 	key := rsaKeyBits(t, 2048)
 	tpl := selfSignedTpl("acme-batch", nil, []net.IP{net.ParseIP("127.0.0.1")}, x509.SHA256WithRSA)
 	host, port := newTLSCertFixture(t, tpl, key)

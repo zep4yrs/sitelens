@@ -17,6 +17,7 @@
 package netsec
 
 import (
+	"context"
 	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
@@ -71,12 +72,15 @@ func tlsHandshake(host string, port int) (tls.ConnectionState, bool) {
 			return nil
 		},
 	}
-	dialConn, dialErr := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(port)), tlsProbeTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), tlsProbeTimeout)
+	defer cancel()
+	dialConn, dialErr := target.SafeDialContext(tlsProbeTimeout)(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if dialErr != nil {
 		return tls.ConnectionState{}, false
 	}
+	_ = dialConn.SetDeadline(time.Now().Add(tlsProbeTimeout))
 	conn := tls.Client(dialConn, conf)
-	if herr := conn.Handshake(); herr != nil {
+	if herr := conn.HandshakeContext(ctx); herr != nil {
 		dialConn.Close()
 		return tls.ConnectionState{}, false
 	}
@@ -740,6 +744,7 @@ func CheckHTTP(rawURL string, allowHosts []string) []Finding {
 	client := &http.Client{
 		Timeout: 5 * time.Second,
 		Transport: &http.Transport{
+			DialContext:         target.SafeDialContext(5 * time.Second),
 			TLSClientConfig:     &tls.Config{InsecureSkipVerify: true}, // 扫描器：需观测自签/配置错误站点
 			Proxy:               http.ProxyFromEnvironment,
 			TLSHandshakeTimeout: 5 * time.Second,
@@ -749,6 +754,7 @@ func CheckHTTP(rawURL string, allowHosts []string) []Finding {
 			return http.ErrUseLastResponse
 		},
 	}
+	defer client.CloseIdleConnections() // 单次请求后释放连接，避免每次扫描残留空闲 socket
 
 	curURL := u.String()
 	var resp *http.Response
@@ -794,7 +800,6 @@ func CheckHTTP(rawURL string, allowHosts []string) []Finding {
 	if resp == nil {
 		return nil
 	}
-	defer client.CloseIdleConnections() // 单次请求后释放连接，避免每次扫描残留空闲 socket
 	defer resp.Body.Close()
 	// 丢弃响应体（上限 4KB，避免下载大页面）；只分析响应头/最终 URL。
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))

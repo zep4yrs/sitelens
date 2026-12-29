@@ -672,6 +672,11 @@ func (p *parser) parseAnd() (node, error) {
 
 func (p *parser) parseNot() (node, error) {
 	if p.isOp("!") {
+		p.depth++
+		defer func() { p.depth-- }()
+		if p.depth > maxDepth {
+			return nil, fmt.Errorf("dsl: 表达式嵌套超过 %d 层", maxDepth)
+		}
 		p.pos++
 		inner, err := p.parseNot()
 		if err != nil {
@@ -739,6 +744,11 @@ func (p *parser) parsePrimary() (node, error) {
 		case tLParen:
 			if !knownFuncs[name] {
 				return nil, fmt.Errorf("dsl: 不支持的函数 %s", name)
+			}
+			p.depth++
+			defer func() { p.depth-- }()
+			if p.depth > maxDepth {
+				return nil, fmt.Errorf("dsl: 表达式嵌套超过 %d 层", maxDepth)
 			}
 			p.pos++
 			var args []node

@@ -48,6 +48,7 @@ func loadMatcher(t *testing.T) *sitelens.Matcher {
 func TestScanPipeline(t *testing.T) {
 	srv := newEngineSite(t)
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false // SSRF 防护保留开启，仅测试放行本机回环
 	cfg.Scan.RateIntervalMS = 0
 	e := New(cfg, loadMatcher(t), nil)
@@ -175,6 +176,7 @@ http:
 	defer site2.Close()
 
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false
 	cfg.Scan.RateIntervalMS = 0
 	cfg.Store.DataDir = t.TempDir()

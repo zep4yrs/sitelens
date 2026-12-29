@@ -68,6 +68,7 @@ func newMultiPageEngine(tb testing.TB) *Engine {
 		tb.Skipf("指纹库不可用，跳过: %v", err)
 	}
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false // SSRF 防护保留开启，仅测试放行本机回环
 	cfg.Scan.RateIntervalMS = 0
 	return New(cfg, m, nil)

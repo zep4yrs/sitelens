@@ -4,6 +4,7 @@
 package modules
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 
 	"cnb.cool/feng-qiao/sitelens/internal/intel"
 	"cnb.cool/feng-qiao/sitelens/internal/rex"
+	"cnb.cool/feng-qiao/sitelens/internal/target"
 	"cnb.cool/feng-qiao/sitelens/internal/textx"
 )
 
@@ -217,21 +219,29 @@ func grabBanner(host string, port int, timeout time.Duration) (string, ServiceHi
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
 	deadline := time.Now().Add(timeout)
 	hit := ServiceHit{Port: port}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	safeDial := target.SafeDialContext(timeout)
 	if tlsPorts[port] {
-		tlsConn, derr := tls.DialWithDialer(&net.Dialer{Timeout: timeout}, "tcp", addr,
-			&tls.Config{
-				ServerName: host,
-				VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
-					if len(rawCerts) == 0 {
-						return fmt.Errorf("对端未出示证书")
-					}
-					if cert, cerr := x509.ParseCertificate(rawCerts[0]); cerr == nil {
-						hit.Banner = "cert-subject=" + cert.Subject.String()
-					}
-					return nil // 自实现校验：出示证书即通过，主体已记录
-				},
-			})
+		rawConn, derr := safeDial(ctx, "tcp", addr)
 		if derr != nil {
+			return "", hit
+		}
+		_ = rawConn.SetDeadline(deadline)
+		tlsConn := tls.Client(rawConn, &tls.Config{
+			ServerName: host,
+			VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+				if len(rawCerts) == 0 {
+					return fmt.Errorf("对端未出示证书")
+				}
+				if cert, cerr := x509.ParseCertificate(rawCerts[0]); cerr == nil {
+					hit.Banner = "cert-subject=" + cert.Subject.String()
+				}
+				return nil // 自实现校验：出示证书即通过，主体已记录
+			},
+		})
+		if herr := tlsConn.HandshakeContext(ctx); herr != nil {
+			_ = rawConn.Close()
 			return "", hit
 		}
 		defer tlsConn.Close()
@@ -244,7 +254,7 @@ func grabBanner(host string, port int, timeout time.Duration) (string, ServiceHi
 		}
 		return s, hit
 	}
-	conn, err := net.DialTimeout("tcp", addr, timeout)
+	conn, err := safeDial(ctx, "tcp", addr)
 	if err != nil {
 		return "", hit
 	}

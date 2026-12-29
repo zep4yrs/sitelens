@@ -24,6 +24,7 @@ type wsServerOpts struct {
 // newWSServer 起一个真实完成 101 握手的测试服务端（http 或 https）。
 func newWSServer(t *testing.T, tlsSrv bool, opts wsServerOpts) *httptest.Server {
 	t.Helper()
+	allowLocalInTest(t)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if opts.requireCookie && r.Header.Get("Cookie") == "" {
 			w.WriteHeader(http.StatusUnauthorized)

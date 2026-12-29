@@ -16,7 +16,20 @@ import (
 	"time"
 
 	"cnb.cool/feng-qiao/sitelens/internal/config"
+	"cnb.cool/feng-qiao/sitelens/internal/target"
 )
+
+func allowLocalAssetServer(t *testing.T, mutate func(*config.Config)) *Server {
+	t.Helper()
+	old := target.AllowPrivate()
+	t.Cleanup(func() { target.SetAllowPrivate(old) })
+	return newTasksTestServer(t, func(cfg *config.Config) {
+		cfg.Target.AllowPrivate = true
+		if mutate != nil {
+			mutate(cfg)
+		}
+	})
+}
 
 // tlsServerHostPort 起一个自签 TLS 测试站，返回 (host, port)。
 func tlsServerHostPort(t *testing.T) (string, int) {
@@ -56,7 +69,7 @@ func assetURL(ep, host string) string {
 
 // TestAssetCertExpiryOK 证书到期查询：自签 TLS 站应返回 ok=true 与 RFC3339 时间。
 func TestAssetCertExpiryOK(t *testing.T) {
-	s := newTasksTestServer(t, nil)
+	s := allowLocalAssetServer(t, nil)
 	host, port := tlsServerHostPort(t)
 
 	code, m := callHandler(t, s.hCertExpiry, assetURL("/api/assets/cert-expiry", host+":"+strconv.Itoa(port)))
@@ -80,7 +93,7 @@ func TestAssetCertExpiryOK(t *testing.T) {
 
 // TestAssetCertExpiryFail 端口无监听：ok=false 且字段齐全（查询结果非请求错误）。
 func TestAssetCertExpiryFail(t *testing.T) {
-	s := newTasksTestServer(t, nil)
+	s := allowLocalAssetServer(t, nil)
 	port := freeClosedPort(t)
 	code, m := callHandler(t, s.hCertExpiry, assetURL("/api/assets/cert-expiry", "127.0.0.1:"+strconv.Itoa(port)))
 	if code != 200 {
@@ -117,7 +130,7 @@ func TestAssetAPIValidation(t *testing.T) {
 
 // TestAssetAllowHosts allow_hosts 白名单外目标返回 400（不发起探测）。
 func TestAssetAllowHosts(t *testing.T) {
-	s := newTasksTestServer(t, func(cfg *config.Config) {
+	s := allowLocalAssetServer(t, func(cfg *config.Config) {
 		cfg.Scan.AllowHosts = []string{"example.com"}
 	})
 	port := freeClosedPort(t)
@@ -131,7 +144,7 @@ func TestAssetAllowHosts(t *testing.T) {
 
 // TestAssetPortsAPI 默认端口集探测：监听中的端口应出现在结果里。
 func TestAssetPortsAPI(t *testing.T) {
-	s := newTasksTestServer(t, nil)
+	s := allowLocalAssetServer(t, nil)
 	ln, err := net.Listen("tcp", "127.0.0.1:8080")
 	hasListener := err == nil
 	if hasListener {
@@ -178,7 +191,7 @@ func TestAssetPortsAPI(t *testing.T) {
 
 // TestAssetHostQueryUnit assetHostQuery 纯函数口径：默认 TLS 端口/显式端口/校验错误。
 func TestAssetHostQueryUnit(t *testing.T) {
-	s := newTasksTestServer(t, nil)
+	s := allowLocalAssetServer(t, nil)
 	req := func(q string) *http.Request {
 		return httptest.NewRequest(http.MethodGet, assetURL("/api/assets/cert-expiry", q), nil)
 	}
