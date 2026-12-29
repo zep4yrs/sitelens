@@ -177,19 +177,34 @@ jobs:
           test -s "release-assets/SiteLens_${VERSION}_amd64.deb"
           test -s "release-assets/SiteLens_${VERSION}_arm64.dmg"
           (cd release-assets && sha256sum SiteLens-Setup-*.exe SiteLens_*_amd64.deb SiteLens_*_arm64.dmg > SHA256SUMS.txt)
+          # 预发布口径：docs/release-<ver>/prerelease 存在即为预发布——加 --prerelease，
+          # 且后面不更新 desktop-stable 自动更新源（预发布不该被普通用户自动升上去）。
+          PRE_FLAG=""
+          if [ -f "docs/release-${VERSION}/prerelease" ]; then PRE_FLAG="--prerelease"; fi
+          echo "PRE_FLAG=${PRE_FLAG}" >> "$GITHUB_ENV"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
               --title "SiteLens ${VERSION}" \
-              --notes-file "docs/release-${VERSION}/release-body-${VERSION}.md"
+              --notes-file "docs/release-${VERSION}/release-body-${VERSION}.md" $PRE_FLAG || exit 1
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --latest=$(if [ -n "$PRE_FLAG" ]; then echo false; else echo true; fi)
             gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber release-assets/*
           else
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
-              --title "SiteLens ${VERSION}" \
-              --notes-file "docs/release-${VERSION}/release-body-${VERSION}.md" \
-              --target "$GITHUB_SHA" --latest release-assets/*
+            if [ -n "$PRE_FLAG" ]; then
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+                --title "SiteLens ${VERSION}" \
+                --notes-file "docs/release-${VERSION}/release-body-${VERSION}.md" \
+                --target "$GITHUB_SHA" --prerelease --latest=false release-assets/*
+            else
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+                --title "SiteLens ${VERSION}" \
+                --notes-file "docs/release-${VERSION}/release-body-${VERSION}.md" \
+                --target "$GITHUB_SHA" --latest release-assets/*
+            fi
           fi
 
       - name: Update the Windows auto-update feed
+        if: env.PRE_FLAG == ''
         run: |
           set -euo pipefail
           EXE="release-assets/SiteLens-Setup-${VERSION}.exe"
