@@ -10,6 +10,12 @@
     --sl-mono:"Cascadia Mono",Consolas,"SF Mono",monospace;
     --sl-sans:"Segoe UI","Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;
   }
+  /* 界面语言字体栈（5.3.5 外语适配）：与 app.css 的 html[lang] 规则同源 */
+  body[data-sl-page]:lang(ja) { --sl-sans:"LXGW WenKai","Noto Sans JP","Hiragino Kaku Gothic ProN","Hiragino Sans","Yu Gothic UI","Yu Gothic","Meiryo",system-ui,sans-serif }
+  body[data-sl-page]:lang(ko) { --sl-sans:"LXGW WenKai","Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic","NanumGothic",system-ui,sans-serif }
+  body[data-sl-page]:lang(en),body[data-sl-page]:lang(de),body[data-sl-page]:lang(fr),body[data-sl-page]:lang(es),body[data-sl-page]:lang(ru) {
+    --sl-sans:"Segoe UI",Roboto,"Helvetica Neue",Arial,system-ui,sans-serif
+  }
   [data-sl-page] :is(input,textarea,button,select){font-family:inherit}
   [data-sl-page] :is(button,a,input,textarea,select,summary):focus-visible{
     outline:2px solid var(--ring); outline-offset:3px

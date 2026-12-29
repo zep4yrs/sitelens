@@ -19,6 +19,11 @@ main.page{margin:0 auto;padding:var(--space-5) var(--space-6) var(--space-6);wid
 /* 字号档位（设置 → 外观与个性化 → 字体大小）：界面 369 处字号都是 px 硬编码，
    只改 body 的 font-size 谁都继承不到（2026-12-29 实机复现：点「大/特大」毫无变化）。
    改为对根元素整体 zoom，文字与控件一起等比缩放。md = 不缩放。 */
+/* 界面语言 → 字体栈（5.3.5 外语适配）：<html lang> 由 common.js / i18n.js 同步。
+   日文汉字与韩文若走中文字体栈会被渲染成中文写法，拉丁语系则用系统 UI 字体。 */
+html[lang^="ja"]{--font-sans:var(--font-sans-ja);}
+html[lang^="ko"]{--font-sans:var(--font-sans-ko);}
+html[lang^="en"],html[lang^="de"],html[lang^="fr"],html[lang^="es"],html[lang^="ru"]{--font-sans:var(--font-sans-latin);}
 html[data-fs="sm"]{zoom:.9}html[data-fs="lg"]{zoom:1.1}html[data-fs="xl"]{zoom:1.2}a{color:inherit;text-decoration:none;}::selection{background:var(--ring);color:#fff;}.mono{font-family:var(--font-mono);}@media(max-width:900px){.top-nav a span{display:none}}.wb-top{position:fixed;top:0;left:0;right:0;height:var(--top-h);z-index:60;display:flex;align-items:center;gap:6px;padding:0 14px;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--card) 86%,transparent);backdrop-filter:blur(8px);}.top-right{margin-left:auto;display:flex;align-items:center;gap:10px;}.brand{display:flex;align-items:baseline;gap:3px;font-family:var(--font-mono);font-weight:700;font-size:19px;letter-spacing:.02em;}.brand .dot{width:6px;height:6px;border-radius:50%;background:var(--ok);animation:sl-breathing 2.4s ease-in-out infinite;}.theme-btn{width:30px;height:30px;display:grid;place-items:center;border:1px solid var(--border);border-radius:var(--radius);background:var(--card);cursor:pointer;color:var(--foreground);font-size:14px;transition:box-shadow .15s;}.theme-btn:hover{box-shadow:var(--shadow-sm);}.top-nav{display:flex;align-items:center;gap:2px;margin-left:auto;min-width:0;overflow-x:auto;}.top-nav a{display:flex;align-items:center;gap:7px;padding:7px 11px;border-radius:var(--radius);font-size:13px;color:var(--muted-fg);white-space:nowrap;transition:color .2s,background .2s;}.top-nav a svg{width:16px;height:16px;flex:none;}.top-nav a:hover{color:var(--foreground);background:var(--accent);}.top-nav a.active{color:var(--foreground);background:var(--secondary);font-weight:500;}.top-right .ver{font-family:var(--font-mono);font-size:11px;color:var(--muted-fg);}
 /* 工作台页：单顶带（导航在画布工具条槽位），独立顶栏与顶距不留 */
 body:has(.tw-app) .wb-top{display:none}

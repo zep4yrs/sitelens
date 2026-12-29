@@ -615,7 +615,7 @@
     var sev = r.by_severity || {};
     summaryEl.style.display = "grid";
     summaryEl.innerHTML =
-      cell("扫描文件", r.files) + cell("代码行", (r.lines || 0).toLocaleString()) +
+      cell("扫描文件", r.files) + cell("代码行", (r.lines || 0).toLocaleString(window.slLocale ? window.slLocale() : undefined)) +
       cell("语言规则", (r.rule_languages || []).join("、") || "通用规则") +
       cell("发现总数", (r.findings || []).length) +
       '<div class="cell"><span>高危</span><b><span class="badge danger">' + esc(sev.high || 0) + "</span></b></div>" +
@@ -637,7 +637,7 @@
     } else if (!findings.length) {
       var ruleLangs = (r.rule_languages || []).join("、");
       outEl.innerHTML = '<div class="audit-empty-note"><b>已检查 ' + esc(r.files || 0) + ' 个文件、' +
-        esc((r.lines || 0).toLocaleString()) + ' 行，未匹配到当前规则线索。</b>' +
+        esc((r.lines || 0).toLocaleString(window.slLocale ? window.slLocale() : undefined)) + ' 行，未匹配到当前规则线索。</b>' +
         (ruleLangs ? '<p>本次适用的语言规则：' + esc(ruleLangs) + '；其他文本文件只运行通用规则。</p>' :
           '<p>本次文件没有对应的专用语言规则，只运行了通用规则。</p>') +
         '<p>静态规则未命中不代表代码没有漏洞。复杂数据流、运行环境、权限配置和业务逻辑仍需要结合代码路径与动态验证检查。</p></div>';

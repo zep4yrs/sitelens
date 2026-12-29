@@ -256,7 +256,7 @@
     if (!box) return;
     if (!list || !list.length) { box.textContent = "暂无定时任务"; return; }
     box.innerHTML = list.map(function (sc) {
-      var next = sc.next_run_at ? new Date(sc.next_run_at).toLocaleString() : "—";
+      var next = sc.next_run_at ? new Date(sc.next_run_at).toLocaleString(window.slLocale ? window.slLocale() : undefined) : "—";
       return '<div style="display:flex;gap:8px;align-items:center;margin:4px 0;font-size:12.5px">' +
         '<span class="mono">' + esc(sc.id) + "</span>" +
         "<span>每 " + (sc.every_minutes || "?") + " 分钟</span>" +

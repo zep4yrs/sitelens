@@ -63,6 +63,12 @@
      字典与 t()/apply() 的单一来源是 web/js/i18n.js（UMD，含 zh-CN 字典与
      data-i18n 扫描替换）；本文件按需加载它并暴露 window.slI18n。这里只留
      最小回退字典，保证字典脚本未就绪时导航文案不闪空。window.slI18N 为旧名兼容。 */
+  /* 受支持语言的短码/变体归一口径（与 web/js/i18n.js 的 LANG_ALIASES 保持一致） */
+  var LANG_SHORT = {
+    zh: "zh-CN", en: "en-US", ja: "ja-JP", jp: "ja-JP", ko: "ko-KR", kr: "ko-KR",
+    de: "de-DE", fr: "fr-FR", es: "es-ES", ru: "ru-RU"
+  };
+
   var I18N_FALLBACK = {
     "en-US": {
       nav_scan: "Scan", nav_netsec: "Net Scan", nav_audit: "Code Audit",
@@ -88,8 +94,13 @@
   function loadI18n() {
     // a11y：语言偏好先落到 <html lang>，不等字典脚本（屏幕阅读器按 lang 选发音规则）
     try {
-      if (document.documentElement && /^(zh-CN|en-US)$/.test(PREFS.lang || "")) {
-        document.documentElement.setAttribute("lang", PREFS.lang);
+      // 语言偏好先落 <html lang>：i18n 支持的所有语言（5.3.5 起含日/韩/德/法/西/俄）
+      // 都要生效——<html lang> 同时是屏幕阅读器选音规则与 :lang() 字体栈的锚点。
+      // 字典脚本还没到时不干等，用同一张短码表先归一（与 i18n.normalize 同口径）。
+      var langAttr = window.slI18n ? window.slI18n.normalize(PREFS.lang)
+        : ((LANG_SHORT[String(PREFS.lang || "").toLowerCase().split(/[-_]/)[0]]) || "zh-CN");
+      if (document.documentElement && langAttr) {
+        document.documentElement.setAttribute("lang", langAttr);
       }
     } catch (e) {}
     if (window.slI18n) {
@@ -675,6 +686,15 @@
   window.slUpdateNav = slUpdateNav;
 
   /* ---------------- 公共函数 ---------------- */
+  /* 当前界面语言的 BCP-47 标记（日期/数字本地化用）：字典脚本未就绪时按同一短码表归一，
+     与 i18n.normalize 同口径。调用方一律传它给 toLocaleString(locale)。 */
+  window.slLocale = function () {
+    try {
+      if (window.slI18n && typeof window.slI18n.getLang === "function") return window.slI18n.getLang();
+    } catch (e) {}
+    return LANG_SHORT[String(PREFS.lang || "").toLowerCase().split(/[-_]/)[0]] || "zh-CN";
+  };
+
   window.esc = function (s) {
     return String(s == null ? "" : s).replace(/[&<>"'`]/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "`": "&#96;" }[c];

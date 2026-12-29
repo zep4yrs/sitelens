@@ -43,11 +43,97 @@ test("t()：当前语言 → zh-CN → fallback → null", () => {
 test("setLang/normalize：短码与未知语言", () => {
   assert.equal(i18n.normalize("en"), "en-US");
   assert.equal(i18n.normalize("zh"), "zh-CN");
-  assert.equal(i18n.normalize("fr-FR"), "zh-CN", "未知语言回退缺省 zh-CN");
+  assert.equal(i18n.normalize("xx-YY"), "zh-CN", "未知语言回退缺省 zh-CN");
   assert.equal(i18n.setLang("en-US"), true);
   assert.equal(i18n.getLang(), "en-US");
   assert.equal(i18n.setLang("xx-YY"), true, "未知语言也应归一为缺省语言而不是失败");
   assert.equal(i18n.getLang(), "zh-CN");
+});
+
+test("5.3.5 外语：受支持语言表含 8 门，各语言字典键集合与 zh-CN 对称", () => {
+  assert.deepEqual(i18n.supported, ["zh-CN", "en-US", "ja-JP", "ko-KR", "de-DE", "fr-FR", "es-ES", "ru-RU"]);
+  const zh = Object.keys(i18n.dicts["zh-CN"]).sort();
+  for (const code of i18n.supported) {
+    const keys = Object.keys(i18n.dicts[code]).sort();
+    assert.deepEqual(keys, zh, code + " 与 zh-CN 键集合不一致");
+    for (const k of zh) assert.ok(String(i18n.dicts[code][k]).length > 0, code + " 的 " + k + " 为空");
+    // 带 {n} 的键必须两两对齐（插值变量不能丢）
+    for (const k of zh) {
+      const hasZh = /\{n\}/.test(i18n.dicts["zh-CN"][k]);
+      const hasCur = /\{n\}/.test(i18n.dicts[code][k]);
+      assert.equal(hasCur, hasZh, code + " 的 " + k + " 占位符不一致");
+    }
+  }
+});
+
+test("5.3.5 外语：短码与地区变体归一（zh-Hans/zh-TW/en-GB/ja/jp/ko/kr/de-AT/fr-CA/es-419/ru）", () => {
+  const cases = {
+    "zh-Hans": "zh-CN", "zh-TW": "zh-CN", "en-GB": "en-US", "ja": "ja-JP", "ja_JP": "ja-JP",
+    "jp": "ja-JP", "ko": "ko-KR", "kr": "ko-KR", "de-AT": "de-DE", "fr-CA": "fr-FR",
+    "es-419": "es-ES", "ru": "ru-RU", "RU-ru": "ru-RU",
+  };
+  for (const [inp, want] of Object.entries(cases)) {
+    assert.equal(i18n.normalize(inp), want, inp + " 应归一为 " + want);
+  }
+  assert.equal(i18n.normalize(""), "zh-CN");
+  assert.equal(i18n.normalize(null), "zh-CN");
+});
+
+test("5.3.5 外语：langs() 给出设置页语言选项（本地语自称，顺序同 SUPPORTED）", () => {
+  const list = i18n.langs();
+  assert.equal(list.length, i18n.supported.length);
+  assert.equal(list[0].code, "zh-CN");
+  assert.equal(list[0].name, "简体中文");
+  assert.equal(list.find((l) => l.code === "ja-JP").name, "日本語");
+  assert.equal(list.find((l) => l.code === "ru-RU").name, "Русский");
+  // 每种语言切过去，导航文案都不是中文（除中文本身），且 <html lang> 同步
+  for (const code of i18n.supported) {
+    assert.equal(i18n.setLang(code), true);
+    assert.equal(i18n.getLang(), code);
+    assert.ok(i18n.t("nav_settings"), code + " 缺 nav_settings");
+    if (code !== "zh-CN") assert.notEqual(i18n.t("nav_settings"), "设置", code + " 未翻译 nav_settings");
+  }
+  i18n.setLang("zh-CN");
+});
+
+test("5.3.5 外语：t() 按当前语言取词，缺键仍回退 zh-CN → fallback → null", () => {
+  i18n.setLang("ja-JP");
+  assert.equal(i18n.t("btn_start_scan"), "スキャン開始");
+  assert.equal(i18n.t("count_items", { n: 3 }), "3 件");
+  i18n.setLang("de-DE");
+  assert.equal(i18n.t("btn_start_scan"), "Scan starten");
+  assert.equal(i18n.t("no_such_key", "兜底"), "兜底");
+  assert.equal(i18n.t("no_such_key"), null);
+  i18n.setLang("zh-CN");
+});
+
+test("5.3.5 外语：页面里引用的 data-i18n* 键在 8 门语言里都有译文", () => {
+  const files = ["web/settings.html", "web/app.html", "web/history.html", "web/intel.html",
+    "web/chain.html", "web/feedback.html", "web/404.html"];
+  const keys = new Set();
+  for (const f of files) {
+    const src2 = readFileSync(join(here, "..", f), "utf8");
+    for (const m of src2.matchAll(/data-i18n(?:-html|-aria-label|-title|-placeholder)?="([a-z0-9_]+)"/g)) keys.add(m[1]);
+  }
+  assert.ok(keys.size > 0, "未扫到 data-i18n 键");
+  for (const k of keys) {
+    for (const code of i18n.supported) {
+      assert.ok(i18n.dicts[code][k], code + " 缺页面引用键 " + k);
+    }
+  }
+});
+
+test("5.3.5 外语：设置页语言选项覆盖全部受支持语言（静态两门 + langs() 动态补齐）", () => {
+  const html = readFileSync(join(here, "..", "web", "settings.html"), "utf8");
+  const seg = html.match(/<div class="seg" id="segLang">[\s\S]*?<\/div>/);
+  assert.ok(seg, "未找到 #segLang 分段器");
+  assert.match(seg[0], /data-v="zh-CN"/);
+  assert.match(seg[0], /data-v="en-US"/);
+  assert.match(html, /slI18n\.langs\(\)/, "设置页语言选项必须取自 i18n.langs()（单一来源）");
+  assert.match(html, /sl:i18n-ready/, "字典脚本晚到，设置页必须监听 sl:i18n-ready 重绘语言选项");
+  // 皮肤导入/导出的语言白名单跟着 supported 走，别再把新语言挡在外面
+  assert.match(html, /slI18n\.supported/, "皮肤导入的语言白名单应取 i18n.supported");
+  assert.ok(!/\["zh-CN", "en-US"\]\.indexOf\(j\.lang\)/.test(html), "皮肤导入不得写死只有两门语言");
 });
 
 test("apply()：替换文本/aria-label/title/placeholder（幂等）", () => {
