@@ -76,6 +76,7 @@ func labWeakLoginSite(t *testing.T) *httptest.Server {
 func TestLabRecallWeakLoginAndPostLogin(t *testing.T) {
 	srv := labWeakLoginSite(t)
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true // 靶场夹具监听 127.0.0.1，显式声明允许扫本机
 	cfg.Scan.Resolve = false
 	cfg.Scan.RateIntervalMS = 0
 	cfg.Active.WordlistDir = "../../data/wordlists"

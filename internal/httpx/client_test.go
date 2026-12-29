@@ -757,6 +757,10 @@ func TestSetTimeoutConcurrentSafeAndEffective(t *testing.T) {
 // 1) 达到 maxHops 时保留最后一跳的未关闭响应体与实际 FinalURL（不超前指向未请求的下跳）；
 // 2) ClientOptions.MaxBodyBytes 在 GetFollow / GetDirect 中真实生效。
 func TestMethodFollowWithMaxHopsAndBodyCap(t *testing.T) {
+	old := target.AllowPrivate()
+	target.SetAllowPrivate(true) // 授权靶场姿态：本地 httptest 夹具
+	defer target.SetAllowPrivate(old)
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/hop1", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Location", "/hop2")
