@@ -44,16 +44,19 @@ for f in "$STAGE/sitelens.exe" "$STAGE/engine/sitelens-engine.exe"; do
 done
 echo "  ✓ 壳 + 引擎 PE 头正确"
 
-# 3) 构建独立卸载程序，再将完整 Windows 客户端载荷嵌入自写 Avalonia 安装器。
+# 3) 构建自写卸载器（Avalonia），再把完整 Windows 客户端载荷嵌入自写 Avalonia 安装器。
 echo "== [3/4] 打包安装包 =="
 mkdir -p "$ROOT/dist/release"
 OUTFILE="$ROOT/dist/release/SiteLens-Setup-$VER.exe"
-(
-  cd "$ROOT"
-  GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H windowsgui" \
-    -o "$ROOT/dist/wails/SiteLens/uninstall.exe" ./desktop-setup/uninstaller
-)
-dotnet publish "$ROOT/desktop-setup/SiteLens.Setup.csproj" -c Release -r win-x64 --self-contained true \
+# 卸载器随客户端一起装进 %ProgramFiles%\SiteLens\uninstall.exe（自包含单文件，
+# 裁剪 + 压缩后约 19MB）。它和安装器共用 SiteLens.Setup.Core 的移除内核。
+dotnet publish "$ROOT/desktop-setup/SiteLens.Uninstall/SiteLens.Uninstall.csproj" \
+  -c Release -r win-x64 --self-contained true \
+  -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
+  -o "$ROOT/dist/release/uninstall-publish"
+cp "$ROOT/dist/release/uninstall-publish/uninstall.exe" "$ROOT/dist/wails/SiteLens/uninstall.exe"
+[ -s "$ROOT/dist/wails/SiteLens/uninstall.exe" ] || { echo "× 未产出卸载器：uninstall.exe" >&2; exit 1; }
+dotnet publish "$ROOT/desktop-setup/SiteLens.Setup/SiteLens.Setup.csproj" -c Release -r win-x64 --self-contained true \
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
   -o "$ROOT/dist/release/setup-publish"
 cp "$ROOT/dist/release/setup-publish/SiteLens.Setup.exe" "$OUTFILE"

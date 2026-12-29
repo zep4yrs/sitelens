@@ -1,0 +1,11 @@
+<Project>
+  <!-- 版本单一来源：desktop-wails/version.go 的 const Version。
+       安装器/卸载器不再各自手写 <Version>，避免再次出现 5.3.5 产品配 5.3.4 安装器。 -->
+  <PropertyGroup>
+    <_SiteLensVersionGo>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../desktop-wails/version.go'))</_SiteLensVersionGo>
+    <_SiteLensVersion>$([System.Text.RegularExpressions.Regex]::Match($(_SiteLensVersionGo), 'const Version = "([0-9.]+)"').Groups[1].Value)</_SiteLensVersion>
+    <Version Condition="'$(_SiteLensVersion)' != ''">$(_SiteLensVersion)</Version>
+    <Company>fengqiao</Company>
+    <Product>SiteLens</Product>
+  </PropertyGroup>
+</Project>
