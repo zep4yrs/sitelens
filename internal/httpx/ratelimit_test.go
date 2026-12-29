@@ -835,3 +835,53 @@ func TestRedirectHopsPaced(t *testing.T) {
 		t.Fatalf("重定向两跳应计 2 个请求，实际 %d", got)
 	}
 }
+
+// TestHostLimiterMergeConservativeAndRaceFree 回归：
+// 1) polite 合并更慢的 polite 时必须把 interval 提升到更大的 base；
+// 2) adaptive 退回 polite 时不得把 interval 降到原 base 以下；
+// 3) adaptive 合并更高 floor 时 interval 立即夹到新 floor；
+// 4) onUnclean 与 merge 并发执行在锁保护下无竞态。
+func TestHostLimiterMergeConservativeAndRaceFree(t *testing.T) {
+	// 1) polite(400ms) + polite(1000ms) → interval=1000ms
+	l1 := newHostLimiter(limiterConfig{adaptive: false, base: 400 * time.Millisecond})
+	l1.merge(limiterConfig{adaptive: false, base: time.Second})
+	if got := l1.currentInterval(); got != time.Second {
+		t.Fatalf("polite 合并更慢配置后 interval 应为 1s，实际 %v", got)
+	}
+
+	// 2) adaptive(base=400ms, floor=200ms) 加速到 200ms 后合并 polite(100ms) → interval 应为 400ms（非 100ms）
+	l2 := newHostLimiter(limiterConfig{adaptive: true, base: 400 * time.Millisecond, floor: 200 * time.Millisecond})
+	l2.interval = 200 * time.Millisecond
+	l2.merge(limiterConfig{adaptive: false, base: 100 * time.Millisecond})
+	if got := l2.currentInterval(); got != 400*time.Millisecond {
+		t.Fatalf("adaptive 退回 polite 不得低于原 base 400ms，实际 %v", got)
+	}
+
+	// 3) adaptive(floor=125ms, interval=125ms) + adaptive(floor=500ms) → interval=500ms
+	l3 := newHostLimiter(limiterConfig{adaptive: true, base: 400 * time.Millisecond, floor: 125 * time.Millisecond})
+	l3.interval = 125 * time.Millisecond
+	l3.merge(limiterConfig{adaptive: true, base: 400 * time.Millisecond, floor: 500 * time.Millisecond})
+	if got := l3.currentInterval(); got != 500*time.Millisecond {
+		t.Fatalf("adaptive 合并更高 floor 后 interval 应立即抬升到 500ms，实际 %v", got)
+	}
+
+	// 4) 并发 onUnclean 与 merge 无竞态
+	l4 := newHostLimiter(limiterConfig{adaptive: true, base: 400 * time.Millisecond, floor: 200 * time.Millisecond})
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 100; j++ {
+				l4.onUnclean()
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 100; j++ {
+				l4.merge(limiterConfig{adaptive: false, base: 500 * time.Millisecond})
+			}
+		}()
+	}
+	wg.Wait()
+}

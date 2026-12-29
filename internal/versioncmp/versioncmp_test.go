@@ -1,6 +1,12 @@
 package versioncmp
 
-import "testing"
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
 
 func TestCmp(t *testing.T) {
 	cases := []struct {
@@ -163,5 +169,149 @@ func TestParseOverflowSaturates(t *testing.T) {
 	// 区间判定：受影响上界为 1.9 时，超长段版本不应被判受影响
 	if VersionIn("1.9223372036854775808", "<=1.9") {
 		t.Error("超长段版本不应 <=1.9（溢出回绕会导致虚假 confirmed）")
+	}
+}
+
+// TestPrereleaseAndPseudoVersions SemVer/PEP440 预发布排序、Go 伪版本时间戳、
+// 以及带 v 前缀/空格的区间边界回归。
+func TestPrereleaseAndPseudoVersions(t *testing.T) {
+	cmpCases := []struct {
+		a, b string
+		want int
+	}{
+		{"1.2.3-alpha.1", "1.2.3-beta.1", -1},
+		{"1.2.3-beta.1", "1.2.3-rc.1", -1},
+		{"1.2.3-rc.1", "1.2.3", -1},
+		{"1.2.3", "1.2.3-rc.1", 1},
+		{"2.0-beta8", "2.0-beta9", -1},
+		{"2.0-beta10", "2.0-beta9", 1},
+		{"2.0-beta9", "2.14.1", -1},
+		{"2.0.0a1", "2.0.0b1", -1},
+		{"2.0.0b1", "2.0.0rc1", -1},
+		{"2.0.0rc1", "2.0.0", -1},
+		{"2.0.0", "2.0.0.post1", -1},
+		{"2.0.0.dev0", "2.0.0a1", -1},
+		{"v0.0.0-20230101120000-abcdef123456", "v0.0.0-20240101120000-123456abcdef", -1},
+		{"v0.0.0-20260101120000-abcdef123456", "v0.0.0-20240101120000-123456abcdef", 1},
+		{"v1.2.4-0.20230101120000-abcdef123456", "v1.2.4", -1},
+		{"v1.2.4-0.20230101120000-abcdef123456", "v1.2.3", 1},
+		{"1.2.3+incompatible", "1.2.3", 0},
+	}
+	for _, c := range cmpCases {
+		if got := Cmp(c.a, c.b); got != c.want {
+			t.Errorf("Cmp(%q, %q) = %d, want %d", c.a, c.b, got, c.want)
+		}
+	}
+
+	inCases := []struct {
+		version, affected string
+		want              bool
+	}{
+		{"1.2.3-rc.1", "<1.2.3", true},
+		{"1.2.3-alpha.1", ">=1.2.3-alpha,<1.2.3", true},
+		{"1.2.3", ">=1.2.3-alpha,<1.2.3", false},
+		{"2.14.1", ">=2.0-beta9,<2.15.0", true},
+		{"2.0-beta9", ">=2.0-beta9,<2.15.0", true},
+		{"2.0-beta8", ">=2.0-beta9,<2.15.0", false},
+		{"2.15.0", ">=2.0-beta9,<2.15.0", false},
+		{"1.2.0", ">= v1.0.0, < v1.5.0", true},
+		{"v0.0.0-20230601000000-abcdef123456", "<0.0.0-20240101000000-000000000000", true},
+		{"v0.0.0-20260101000000-abcdef123456", "<0.0.0-20240101000000-000000000000", false},
+		// 仍拒绝短 hex 误判
+		{"1.2.0", "<=1a2", false},
+	}
+	for _, c := range inCases {
+		if got := VersionIn(c.version, c.affected); got != c.want {
+			t.Errorf("VersionIn(%q, %q) = %v, want %v", c.version, c.affected, got, c.want)
+		}
+	}
+}
+
+// TestAffectedRangesJSONAllValid 遍历仓库 data/affected_ranges.json 全部记录，
+// 确认每条 affected 边界均可被 versionLike 解析，并验证 Log4j 2.14.1 命中
+// CVE-2021-44228、2.15.0 不命中。
+func TestAffectedRangesJSONAllValid(t *testing.T) {
+	p := filepath.Join("..", "..", "data", "affected_ranges.json")
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Skipf("affected_ranges.json 不可用: %v", err)
+	}
+	var ranges map[string][]struct {
+		CVE      string `json:"cve"`
+		Affected string `json:"affected"`
+		Title    string `json:"title"`
+	}
+	if err := json.Unmarshal(raw, &ranges); err != nil {
+		t.Fatalf("解析 affected_ranges.json 失败: %v", err)
+	}
+	var log4jRange string
+	for tech, entries := range ranges {
+		for _, r := range entries {
+			if r.Affected == "" {
+				t.Errorf("%s %s affected 为空", tech, r.CVE)
+				continue
+			}
+			for _, cond := range strings.Split(r.Affected, ",") {
+				cond = strings.TrimSpace(cond)
+				if cond == "" || cond == "*" {
+					continue
+				}
+				val := cond
+				for _, op := range []string{">=", "<=", "!=", ">", "<", "="} {
+					if strings.HasPrefix(cond, op) {
+						val = strings.TrimPrefix(cond, op)
+						break
+					}
+				}
+				if !versionLike(val) {
+					t.Errorf("%s %s 区间条件 %q 不满足 versionLike（会导致永久失明）", tech, r.CVE, cond)
+				}
+			}
+			if tech == "log4j" && r.CVE == "CVE-2021-44228" {
+				log4jRange = r.Affected
+			}
+		}
+	}
+	if log4jRange == "" {
+		t.Fatal("data/affected_ranges.json 缺少 log4j CVE-2021-44228")
+	}
+	if !VersionIn("2.14.1", log4jRange) {
+		t.Errorf("Log4j 2.14.1 应命中 CVE-2021-44228 (%q)", log4jRange)
+	}
+	if VersionIn("2.15.0", log4jRange) {
+		t.Errorf("Log4j 2.15.0 不应命中 CVE-2021-44228 (%q)", log4jRange)
+	}
+}
+
+// TestTechCPEJSONSanity 校验 data/go/tech_cpe.json：count 与条目数一致，
+// 且不得再出现 "AWS Certificate Manager" 错配为 awstats 等明显污染映射。
+func TestTechCPEJSONSanity(t *testing.T) {
+	p := filepath.Join("..", "..", "data", "go", "tech_cpe.json")
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Skipf("tech_cpe.json 不可用: %v", err)
+	}
+	var doc struct {
+		Count int               `json:"count"`
+		CPE   map[string]string `json:"cpe"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("解析 tech_cpe.json 失败: %v", err)
+	}
+	if doc.Count != len(doc.CPE) {
+		t.Errorf("tech_cpe.json count=%d 与实际条目数 %d 不一致", doc.Count, len(doc.CPE))
+	}
+	if cpe, ok := doc.CPE["AWS Certificate Manager"]; ok {
+		t.Errorf("AWS Certificate Manager 不应存在错误 CPE 映射: %s", cpe)
+	}
+	for tech, cpe := range doc.CPE {
+		parts := strings.Split(cpe, ":")
+		if len(parts) < 5 || parts[0] != "cpe" || parts[1] != "2.3" {
+			t.Errorf("tech %q 的 CPE 格式非法: %q", tech, cpe)
+		}
+		lowTech := strings.ToLower(tech)
+		if strings.Contains(lowTech, "aws") && !strings.Contains(lowTech, "awstats") && strings.Contains(strings.ToLower(cpe), "awstats") {
+			t.Errorf("检测到 AWS→AWStats 前缀错配: %q => %q", tech, cpe)
+		}
 	}
 }

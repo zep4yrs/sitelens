@@ -54,3 +54,14 @@ func TestRescanConfigFlagKeepsFirstPositional(t *testing.T) {
 		t.Fatalf("rest = %v", rest)
 	}
 }
+
+func TestApplyEngineResourceLimits(t *testing.T) {
+	t.Setenv("SITLENS_RESOURCE_OFF", "1")
+	if applyEngineResourceLimits() {
+		t.Fatal("SITLENS_RESOURCE_OFF=1 时应跳过资源软上限应用")
+	}
+	t.Setenv("SITLENS_RESOURCE_OFF", "")
+	if !applyEngineResourceLimits() {
+		t.Fatal("未禁用时应应用资源软上限治理")
+	}
+}

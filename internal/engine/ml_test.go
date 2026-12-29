@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"cnb.cool/feng-qiao/sitelens/internal/config"
@@ -639,4 +640,39 @@ func TestMLPriorFingerprintFirst(t *testing.T) {
 	if e.mlAssets != nil {
 		t.Fatal("无先验时也不应加载模型资产")
 	}
+}
+
+// TestMLEnrichConcurrentWithInvalidateMLSev 回归：mlEnrichWith 必须从 mlSevScorerWith
+// 在锁内拿到 reason 快照，与 InvalidateMLSev 并发调用时不存在无锁读写 e.mlSevReason 竞态；
+// 同时校验 onnxRuntimeLibName 返回当前平台合法共享库文件名。
+func TestMLEnrichConcurrentWithInvalidateMLSev(t *testing.T) {
+	lib := onnxRuntimeLibName()
+	if lib == "" || !strings.Contains(lib, "onnxruntime") {
+		t.Fatalf("onnxRuntimeLibName 异常: %q", lib)
+	}
+	cfg := config.Default()
+	cfg.ML.AssetsDir = filepath.Join(t.TempDir(), "absent")
+	cfg.ML.SevONNX = true
+	cfg.ML.SevLinear = false
+	cfg.ML.OnnxrtDLL = filepath.Join(t.TempDir(), "missing-lib")
+	e := testEngine(cfg)
+
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 20; j++ {
+				res := &Result{Vulnerabilities: []intel.Finding{{CVE: "CVE-2024-9999", Desc: "alpha beta"}}}
+				e.mlEnrichWith(cfg, res, nil)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 20; j++ {
+				e.InvalidateMLSev()
+			}
+		}()
+	}
+	wg.Wait()
 }

@@ -121,16 +121,38 @@ func corpusInputs(t *testing.T) map[string][]string {
 	return out
 }
 
-// cloneTechsNoGateTree 复制指纹库但清空语法树门控（还原「旧实现」语义参照）：
-// 只保留旧的 literalGate 门控，用于验证新门控不改变任何命中/证据文本。
+// cloneTechsNoGateTree 复制指纹库但清空全部通道的语法树门控（还原无门控纯正则语义参照），
+// 用于验证语法树门控不改变任何命中/证据文本。
 func cloneTechsNoGateTree(techs []*compiledTech) []*compiledTech {
 	out := make([]*compiledTech, len(techs))
 	for i, ct := range techs {
 		c := *ct
+		if ct.headers != nil {
+			c.headers = make(map[string][]pattern, len(ct.headers))
+			for k, pats := range ct.headers {
+				cp := append([]pattern(nil), pats...)
+				for j := range cp {
+					cp[j].gateTree = nil
+				}
+				c.headers[k] = cp
+			}
+		}
+		if ct.cookies != nil {
+			c.cookies = append([]pattern(nil), ct.cookies...)
+			for j := range c.cookies {
+				c.cookies[j].gateTree = nil
+			}
+		}
 		if ct.html != nil {
 			c.html = append([]pattern(nil), ct.html...)
 			for j := range c.html {
 				c.html[j].gateTree = nil
+			}
+		}
+		if ct.src != nil {
+			c.src = append([]pattern(nil), ct.src...)
+			for j := range c.src {
+				c.src[j].gateTree = nil
 			}
 		}
 		if ct.inline != nil {

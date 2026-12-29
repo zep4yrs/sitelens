@@ -11,6 +11,7 @@ package engine
 
 import (
 	"errors"
+	"net/http"
 	"net/url"
 	"sync"
 	"sync/atomic"
@@ -33,7 +34,7 @@ import (
 type readOnlyCache struct {
 	mu   sync.Mutex
 	m    map[string]*httpx.Response
-	hits int64
+	hits atomic.Int64
 }
 
 func newReadOnlyCache() *readOnlyCache {
@@ -71,13 +72,13 @@ func (c *readOnlyCache) get(rawURL string) (*httpx.Response, bool) {
 	defer c.mu.Unlock()
 	resp, ok := c.m[cacheKey(rawURL)]
 	if ok {
-		c.hits++
+		c.hits.Add(1)
 	}
 	return resp, ok
 }
 
 // Hits 复用命中数（诊断用）。
-func (c *readOnlyCache) Hits() int64 { return atomic.LoadInt64(&c.hits) }
+func (c *readOnlyCache) Hits() int64 { return c.hits.Load() }
 
 // ---- WAF/限流拦截追踪 -----------------------------------------------------
 
@@ -223,6 +224,9 @@ func (f blockedAwareFetcher) FetchBytes(rawURL string) ([]byte, error) {
 	}
 	if f.blocked != nil && f.blocked.note(r) {
 		return nil, errBlockedResponse
+	}
+	if r.Status != http.StatusOK {
+		return nil, nil
 	}
 	return []byte(r.Body), nil
 }

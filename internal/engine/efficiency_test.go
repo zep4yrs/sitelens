@@ -5,10 +5,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
 	"cnb.cool/feng-qiao/sitelens/internal/config"
+	"cnb.cool/feng-qiao/sitelens/internal/httpx"
 )
 
 // e2Site 4 页小站：首页链到 /a、/b；/a 有表单；可选把 /blocked 做成 429。
@@ -175,4 +177,52 @@ func blockedReflSite(t *testing.T) *httptest.Server {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+// TestReadOnlyCacheConcurrentHitsAndBlockedFetcherStatus 回归：
+// 1) readOnlyCache.hits 全部走原子读写，并发 get/Hits 无竞态；
+// 2) blockedAwareFetcher.FetchBytes 对非 200 响应返回 nil，避免 404 JSON 误报 sourcemap-leak。
+func TestReadOnlyCacheConcurrentHitsAndBlockedFetcherStatus(t *testing.T) {
+	rc := newReadOnlyCache()
+	rc.put(&httpx.Response{FinalURL: "http://example.local/a", Status: 200, Body: "ok"})
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 50; j++ {
+				_, _ = rc.get("http://example.local/a")
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 50; j++ {
+				_ = rc.Hits()
+			}
+		}()
+	}
+	wg.Wait()
+	if got := rc.Hits(); got != 200 {
+		t.Fatalf("期望 200 次缓存命中，实际 %d", got)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ok" {
+			_, _ = w.Write([]byte(`{"version":3,"sources":["a.ts"]}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":"not found"}`))
+	}))
+	defer srv.Close()
+
+	c := httpx.New(0)
+	defer c.Close()
+	f := blockedAwareFetcher{c: c, blocked: newBlockedTracker()}
+	if b, err := f.FetchBytes(srv.URL + "/404"); err != nil || b != nil {
+		t.Fatalf("404 响应应返回 (nil, nil)，实际 (%q, %v)", b, err)
+	}
+	if b, err := f.FetchBytes(srv.URL + "/ok"); err != nil || len(b) == 0 {
+		t.Fatalf("200 响应应返回正文，实际 (%q, %v)", b, err)
+	}
 }

@@ -57,6 +57,18 @@ func TestForRule(t *testing.T) {
 		"AST-sql":         "CWE-89",
 		"AST-deserialize": "CWE-502",
 		"AST-path":        "CWE-22",
+		"JAVA-SQLI":       "CWE-89",
+		"GO-TLS":          "CWE-295",
+		"GO-SQLI-CONCAT":  "CWE-89",
+		"CS-DESER":        "CWE-502",
+		"CXX-UNSAFE-API":  "CWE-120",
+		"TS-SQLI":         "CWE-89",
+		"GEN-AWSKEY":      "CWE-798",
+		"GEN-ENTROPY":     "CWE-798",
+		"TAINT-os.system": "CWE-78",
+		"PHP-TAINT-sql":   "CWE-89",
+		"JS-TAINT-eval":   "CWE-95",
+		"GO-TAINT-cmd":    "CWE-78",
 	}
 	for id, want := range cases {
 		got := ForRule(id)

@@ -301,22 +301,21 @@ func phpWrapperFinding(rel string, lines []string, wrappers map[string]bool) []F
 	tainted := map[string]bool{}
 	for _, st := range phpStatements(lines) {
 		code := st.text
-		// 1) 赋值：右值含污点源，或含已污点变量的插值/拼接
+		// 1) 赋值：右值含污点源，或含已污点变量的插值/拼接（按 SQL 通道剥离净化调用）
 		if m := phpAssignRe.FindStringSubmatch(code); m != nil {
-			rhs := m[2]
+			op, rhs := m[2], m[3]
 			if !strings.HasPrefix(rhs, "=") {
 				name := "$" + m[1]
-				if sanitizedAny(rhs) {
-					delete(tainted, name)
-				} else if phpSrcRe.MatchString(rhs) || phpInterpolatesTainted(rhs, tainted) {
+				cleanRHS := stripSanitizedCallsForChannel(rhs, chSQL)
+				if phpSrcRe.MatchString(cleanRHS) || phpInterpolatesTainted(cleanRHS, tainted) {
 					tainted[name] = true
-				} else {
+				} else if op != ".=" {
 					delete(tainted, name)
 				}
 			}
 		}
-		// 2) sink：包装函数调用 / SQL 语句内嵌污点变量
-		scan := stripSanitizedCalls(code)
+		// 2) sink：包装函数调用 / SQL 语句内嵌污点变量（仅剥离 SQL 通道净化器）
+		scan := stripSanitizedCallsForChannel(code, chSQL)
 		if isFuncDeclStmt(scan) {
 			continue // 函数定义本身不是调用点
 		}
@@ -324,7 +323,7 @@ func phpWrapperFinding(rel string, lines []string, wrappers map[string]bool) []F
 			continue
 		}
 		for v := range tainted {
-			if !strings.Contains(scan, v) {
+			if !hasPHPVar(scan, v) {
 				continue
 			}
 			out = append(out, Finding{
@@ -348,10 +347,31 @@ func isFuncDeclStmt(s string) bool {
 	return funcDeclRe.MatchString(s) && strings.Contains(strings.ToLower(s), "function")
 }
 
-// phpInterpolatesTainted 右值是否引用了已污点变量（字符串插值或拼接）。
+// hasPHPVar 以完整 PHP 变量词边界判断文本中是否引用变量 v（避免 $id 误命中 $identity）。
+func hasPHPVar(text, v string) bool {
+	for _, w := range phpWordRe.FindAllString(text, -1) {
+		if w == v {
+			return true
+		}
+	}
+	return false
+}
+
+// countPHPVar 统计文本中完整 PHP 变量 v 的出现次数。
+func countPHPVar(text, v string) int {
+	n := 0
+	for _, w := range phpWordRe.FindAllString(text, -1) {
+		if w == v {
+			n++
+		}
+	}
+	return n
+}
+
+// phpInterpolatesTainted 右值是否引用了已污点变量（字符串插值或拼接，按变量词边界判定）。
 func phpInterpolatesTainted(rhs string, tainted map[string]bool) bool {
-	for v := range tainted {
-		if strings.Contains(rhs, v) {
+	for _, w := range phpWordRe.FindAllString(rhs, -1) {
+		if tainted[w] {
 			return true
 		}
 	}
@@ -371,12 +391,11 @@ func roleAssignedUnused(lines []string) (string, int) {
 		v := "$" + m[1]
 		uses := 0
 		for _, l := range lines {
-			uses += strings.Count(l, v)
+			uses += countPHPVar(l, v)
 		}
 		if uses <= 1 { // 只有赋值那一处
 			return v, i + 1
 		}
-		return "", 0
 	}
 	return "", 0
 }

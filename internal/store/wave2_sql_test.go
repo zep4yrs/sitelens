@@ -178,6 +178,48 @@ func TestBackfillScanSummary(t *testing.T) {
 	}
 }
 
+// TestBackfillScanSummaryZeroTechNoInfiniteLoop 回归：旧行中若存在 >= batch 条
+// 零技术扫描记录（回填后 tech_names 仍为 ”），按 id > lastID 游标分页必须正常终止，
+// 不能反复扫同一批造成死循环，且排在后面的有技术行也要被正确回填。
+func TestBackfillScanSummaryZeroTechNoInfiniteLoop(t *testing.T) {
+	db := openSQLiteTestDB(t)
+	if err := ApplyMigrations(db); err != nil {
+		t.Fatalf("ApplyMigrations: %v", err)
+	}
+	insertLegacy := func(host string, techs ...string) {
+		t.Helper()
+		res := sqlTestResult(host, techs...)
+		raw, err := json.Marshal(res)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(
+			"INSERT INTO scans (url,host,title,status,grade,score,scanned_at,result_json)"+
+				" VALUES (?,?,?,?,?,?,?,?)",
+			res.URL, res.Host, res.Title, res.Status, "B", 80, res.ScannedAt, string(raw)); err != nil {
+			t.Fatalf("插入旧行 %s: %v", host, err)
+		}
+	}
+	// 5 条零技术行（> batch=2），最后 1 条带 Nginx/PHP 技术
+	for i := 1; i <= 5; i++ {
+		insertLegacy("zero" + string(rune('0'+i)) + ".example")
+	}
+	insertLegacy("tail.example", "Nginx", "PHP")
+
+	n, err := BackfillScanSummary(db, DialectSQLite, 2)
+	if err != nil {
+		t.Fatalf("BackfillScanSummary 失败: %v", err)
+	}
+	if n != 6 {
+		t.Fatalf("应回填 6 条（5 条零技术 + 1 条有技术），实际 %d", n)
+	}
+	st := NewSQLStore(db)
+	hits, err := st.ListScans(10, "nginx")
+	if err != nil || len(hits) != 1 || hits[0].Host != "tail.example" || hits[0].TechCount != 2 {
+		t.Fatalf("排在零技术行后的记录未被回填: %+v err=%v", hits, err)
+	}
+}
+
 // TestMigration002IdempotentOnRealSQLite 002 的 ALTER 无 IF NOT EXISTS：
 // 重复应用必须被容忍（列已存在错误），且不影响后续读写。
 func TestMigration002IdempotentOnRealSQLite(t *testing.T) {

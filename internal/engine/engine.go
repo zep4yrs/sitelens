@@ -366,6 +366,7 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 	onProgress(5, "校验目标："+seedURL)
 
 	client := e.newClientWith(cfg, opts)
+	defer client.Close()
 	// 单次扫描提交的认证参数优先于全局设置；只保存在本次运行内存中。
 	authCfg := cfg.Auth
 	if opts.AuthLogin != nil {
@@ -662,17 +663,19 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 	// 4) 多页指纹识别：匹配已在逐页流水线里完成，这里只按页序合并结果
 	// （合并顺序 = 页序 = 串行实现的累加顺序，Technologies 输出稳定）。
 	dtFP, dsFP := diag.begin()
+	var fpSignals []sitelens.ConfidenceSignal
 	if matcher != nil {
 		onProgress(55, fmt.Sprintf("指纹识别（%d 页）…", len(pages)))
 		live.setPhase("fingerprint", "指纹识别")
 		// CP-11：逐页命中 → 置信信号（CP-05：可选页面批次分片收集）。
-		signals, shardStats := collectFingerprintSignals(pages, stream.fpHits, opts.ShardWorkers)
+		var shardStats *ShardStats
+		fpSignals, shardStats = collectFingerprintSignals(pages, stream.fpHits, opts.ShardWorkers)
 		for _, hits := range stream.fpHits {
 			for _, h := range hits {
 				acc.add(h.Name, h.Website, h.Version, h.Evidence, h.Conf, h.Cats)
 			}
 		}
-		res.Technologies = calibrateTechnologies(acc.list(), signals)
+		res.Technologies = calibrateTechnologies(acc.list(), fpSignals)
 		putPageBatchStats(res.Extras, shardStats)
 	} else {
 		res.Technologies = acc.list()
@@ -802,7 +805,14 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 				}
 			}
 		}
-		res.Technologies = acc.list()
+		if matcher != nil {
+			res.Technologies = calibrateTechnologies(acc.list(), fpSignals)
+		} else {
+			res.Technologies = acc.list()
+		}
+		if col != nil {
+			col.captureTechs(res.Technologies)
+		}
 		diag.end("checks", dtChk, dsChk, 0)
 	}
 

@@ -92,17 +92,11 @@ func buildLitPrescreen(techs []*compiledTech) *litPrescreen {
 			if p.isLit {
 				continue
 			}
-			if p.gate != "" {
-				add(p.gate, true)
-			}
 			p.gateTree.literals(treeLits)
 		}
 		for _, p := range ct.inline {
 			if p.isLit {
 				continue
-			}
-			if p.gate != "" {
-				add(p.gate, true)
 			}
 			p.gateTree.literals(treeLits)
 		}

@@ -220,20 +220,20 @@ var au02Rules = []rule{
 		`res\.redirect\s*\(\s*req\.(?:query|params|body)`,
 		"跳转目标白名单校验，禁止直接使用请求参数"),
 
-	// ---- 密钥前缀（云厂商 / 代码托管 / IM token）----
-	mustRule("GEN-AWSKEY", "high", "*", "疑似 AWS Access Key",
+	// ---- 密钥前缀（云厂商 / 代码托管 / IM token，严格区分大小写避免英文普通词误报）----
+	mustCaseRule("GEN-AWSKEY", "high", "*", "疑似 AWS Access Key",
 		`\b(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}\b`,
 		"立即吊销并轮换；改用 IAM 角色/密钥服务"),
-	mustRule("GEN-GCPKEY", "high", "*", "疑似 GCP API Key",
+	mustCaseRule("GEN-GCPKEY", "high", "*", "疑似 GCP API Key",
 		`\bAIza[0-9A-Za-z_\-]{35}\b`,
 		"立即吊销并轮换；API Key 限定来源/接口"),
 	mustRule("GEN-AZUREKEY", "high", "*", "疑似 Azure 存储密钥/连接串",
 		`AccountKey\s*=\s*[A-Za-z0-9+/=]{40,}|DefaultEndpointsProtocol=https?;AccountName=`,
 		"立即轮换存储密钥；改用托管身份/临时 SAS"),
-	mustRule("GEN-GITHUBTOKEN", "high", "*", "疑似 GitHub Token",
+	mustCaseRule("GEN-GITHUBTOKEN", "high", "*", "疑似 GitHub Token",
 		`\bgh[pousr]_[A-Za-z0-9]{36,}\b|\bgithub_pat_[A-Za-z0-9_]{50,}\b`,
 		"立即吊销并轮换；改用细粒度 token/App 安装令牌"),
-	mustRule("GEN-SLACKTOKEN", "high", "*", "疑似 Slack Token",
+	mustCaseRule("GEN-SLACKTOKEN", "high", "*", "疑似 Slack Token",
 		`\bxox[baprs]-[A-Za-z0-9\-]{10,}\b`,
 		"立即吊销并轮换；改用 OAuth 安装令牌最小权限"),
 }

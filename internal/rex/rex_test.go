@@ -232,6 +232,102 @@ func TestBudgetBounded(t *testing.T) {
 	}
 }
 
+// TestNegativeLookaroundBudgetExhaustedNoFP 预算耗尽在负向前瞻/后瞻中绝不能
+// 反转为匹配成功（违反「预算耗尽只会漏报，绝不产生误报」安全不变量）。
+func TestNegativeLookaroundBudgetExhaustedNoFP(t *testing.T) {
+	// 末尾负向前瞻内的灾难性回溯触发预算耗尽：必须返回 false 而非 true。
+	re := must(t, `^prefix(?!((a+)+b))`)
+	re.Budget = 200
+	s := "prefix" + strings.Repeat("a", 30) + "X"
+	if re.MatchString(s) {
+		t.Fatal("负向前瞻内预算耗尽被误判为匹配成功（FP）")
+	}
+	// 正常预算内（无耗尽）仍应按负向前瞻语义命中。
+	re2 := must(t, `^prefix(?!forbidden)`)
+	if !re2.MatchString("prefix_ok") {
+		t.Fatal("正常负向前瞻应命中")
+	}
+	if re2.MatchString("prefixforbidden") {
+		t.Fatal("正常负向前瞻不应命中被排除后缀")
+	}
+}
+
+// TestBoundedLazyQuantifiers 有界惰性量词（?? / {n,m}? / {n}?）在达到
+// count == n.max 时必须正常尝试收口，不能永远不匹配最大重复次数。
+func TestBoundedLazyQuantifiers(t *testing.T) {
+	cases := []struct {
+		expr, s string
+		want    bool
+		match   string
+	}{
+		{`^a??b$`, "b", true, "b"},
+		{`^a??b$`, "ab", true, "ab"},
+		{`^a??b$`, "aab", false, ""},
+		{`^a{2}?$`, "aa", true, "aa"},
+		{`^a{2}?$`, "a", false, ""},
+		{`^.{1,5}?x$`, "12345x", true, "12345x"},
+		{`^.{1,5}?x$`, "1x", true, "1x"},
+		{`^.{1,5}?x$`, "123456x", false, ""},
+		{`\w{1,3}?$`, "abc", true, "abc"},
+	}
+	for _, c := range cases {
+		re := must(t, c.expr)
+		got := re.MatchString(c.s)
+		if got != c.want {
+			t.Errorf("Match(%q, %q) = %v, want %v", c.expr, c.s, got, c.want)
+			continue
+		}
+		if c.want {
+			if txt := re.FindString(c.s); txt != c.match {
+				t.Errorf("FindString(%q, %q) = %q, want %q", c.expr, c.s, txt, c.match)
+			}
+		}
+	}
+}
+
+// TestFoldedNegatedClass (?i) 下的否定字符类 [^a-z] / [^a] 必须先展开大小写
+// 再取反，不能把被排除字母重新加回位图导致语义完全反转。
+func TestFoldedNegatedClass(t *testing.T) {
+	cases := []struct {
+		expr, s string
+		want    bool
+	}{
+		{`^(?i)[^a]$`, "a", false},
+		{`^(?i)[^a]$`, "A", false},
+		{`^(?i)[^a]$`, "b", true},
+		{`^(?i)[^a-z]+$`, "123!@#", true},
+		{`^(?i)[^a-z]+$`, "abc", false},
+		{`^(?i)[^a-z]+$`, "ABC", false},
+		{`^(?i)[^A-Z]+$`, "abc", false},
+		{`^(?i)[a]$`, "A", true},
+	}
+	for _, c := range cases {
+		re := must(t, c.expr)
+		if got := re.MatchString(c.s); got != c.want {
+			t.Errorf("Match(%q, %q) = %v, want %v", c.expr, c.s, got, c.want)
+		}
+	}
+}
+
+// TestCapturingGroupFlagScopeAndAnchored 捕获组内 (?i) 不得外泄到组外；
+// 前导标志组 (?i)^ / (?s)^ 仍应识别为 anchored。
+func TestCapturingGroupFlagScopeAndAnchored(t *testing.T) {
+	re := must(t, `((?i)foo)bar`)
+	if !re.MatchString("FOObar") {
+		t.Fatal("捕获组内 (?i) 应对 foo 生效")
+	}
+	if re.MatchString("fooBAR") {
+		t.Fatal("捕获组内 (?i) 不得外泄到组外 bar")
+	}
+	re2 := must(t, `(?i)^hello`)
+	if !re2.anchored {
+		t.Fatal("(?i)^hello 应设置 anchored=true")
+	}
+	if !re2.MatchString("HELLO world") || re2.MatchString("xHELLO") {
+		t.Fatal("(?i)^hello 锚定语义异常")
+	}
+}
+
 func reMatchExhausted(re *Regexp, s string) bool {
 	m := &matcher{s: s, budget: re.Budget}
 	m.caps = make([]int, 2*(re.ncap+1))

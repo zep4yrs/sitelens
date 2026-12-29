@@ -133,6 +133,8 @@ func TestScanDependenciesWithLocalOSVDB(t *testing.T) {
 			"ecosystem": "Go", "package": "golang.org/x/text",
 			"affected": ">=0.9.0"},
 		{"id": "GHSA-npm", "summary": "原型污染", "severity": "high",
+			"ecosystem": "npm", "package": "lodash", "affected": "*"},
+		{"id": "GHSA-empty-aff", "summary": "缺影响区间", "severity": "high",
 			"ecosystem": "npm", "package": "lodash", "affected": ""},
 	}}
 	data, err := json.Marshal(db)
@@ -158,7 +160,7 @@ func TestScanDependenciesWithLocalOSVDB(t *testing.T) {
 	}
 	lodash := scaFind(t, rep, "npm", "lodash")
 	if lodash == nil || len(lodash.Vulns) != 1 || lodash.Vulns[0].ID != "GHSA-npm" {
-		t.Fatalf("npm affected 为空应命中所有版本: %+v", lodash)
+		t.Fatalf("仅显式 affected=* 应命中所有版本，空 affected 不得盲目命中: %+v", lodash)
 	}
 	flask := scaFind(t, rep, "PyPI", "flask")
 	if flask == nil || flask.Status != "unknown" || len(flask.Vulns) != 0 {
@@ -259,5 +261,113 @@ func TestEmbeddedOSVDBNewerVersionClean(t *testing.T) {
 		if v.Affected != "" && !versioncmp.VersionIn("4.17.99", v.Affected) {
 			t.Fatalf("区间不匹配却被报出：%+v", v)
 		}
+	}
+}
+
+// TestSCAParserAndMatcherFixes 回归：PEP 503 包名归一、requirements `===`/续行/`--hash=`、
+// go.mod 无空格 `require(` 与 `replace`、package-lock v1 递归依赖与 v2/v3 `name` 别名、
+// 以及内嵌 OSV 库空 affected 不误报。
+func TestSCAParserAndMatcherFixes(t *testing.T) {
+	dir := t.TempDir()
+	writeAuditFile(t, dir, "go.mod", `module example.com/app
+
+require(
+	golang.org/x/text v0.3.5
+	github.com/old/vuln v1.0.0
+	github.com/local/mod v0.1.0
+)
+
+replace golang.org/x/text v0.3.5 => golang.org/x/text v0.3.8
+replace (
+	github.com/old/vuln => github.com/patched/fork v2.0.0
+	github.com/local/mod => ./localmod
+)
+`)
+	writeAuditFile(t, dir, "package-lock.json", `{
+  "lockfileVersion": 2,
+  "packages": {
+    "": {"name": "app"},
+    "node_modules/string-width-cjs": {"name": "string-width", "version": "4.2.0"}
+  },
+  "dependencies": {
+    "top-pkg": {
+      "version": "1.0.0",
+      "dependencies": {
+        "nested-sub": {"version": "0.5.0"}
+      }
+    }
+  }
+}`)
+	writeAuditFile(t, dir, "requirements.txt", `typing_extensions==4.0.0
+ruamel.yaml==0.17.0
+requests==2.31.0 \
+    --hash=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+foo===2.0.0
+`)
+
+	dbPath := filepath.Join(t.TempDir(), "osv.json")
+	db := map[string]any{"vulns": []map[string]any{
+		{"id": "GO-TEXT", "ecosystem": "Go", "package": "golang.org/x/text", "affected": "<0.3.8"},
+		{"id": "GO-OLD", "ecosystem": "Go", "package": "github.com/old/vuln", "affected": "<2.0.0"},
+		{"id": "GO-FORK", "ecosystem": "Go", "package": "github.com/patched/fork", "affected": ">=2.0.0,<2.1.0"},
+		{"id": "NPM-SW", "ecosystem": "npm", "package": "string-width", "affected": "<4.2.3"},
+		{"id": "NPM-NESTED", "ecosystem": "npm", "package": "nested-sub", "affected": "<1.0.0"},
+		{"id": "PY-TE", "ecosystem": "PyPI", "package": "typing-extensions", "affected": "<4.1.0"},
+		{"id": "PY-RUAMEL", "ecosystem": "PyPI", "package": "ruamel-yaml", "affected": "<0.18.0"},
+		{"id": "PY-FOO", "ecosystem": "PyPI", "package": "foo", "affected": "<1.0.0"},
+	}}
+	raw, _ := json.Marshal(db)
+	if err := os.WriteFile(dbPath, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(scaOSVDBEnv, dbPath)
+
+	rep := ScanDependencies(dir)
+	// Go replace：x/text 升级至 v0.3.8 不应再命中 GO-TEXT；old/vuln 替换为 patched/fork v2.0.0 命中 GO-FORK
+	if d := scaFind(t, rep, "Go", "golang.org/x/text"); d == nil || d.Version != "v0.3.8" || len(d.Vulns) != 0 {
+		t.Fatalf("go.mod replace 升级版本未生效: %+v", d)
+	}
+	if d := scaFind(t, rep, "Go", "github.com/old/vuln"); d != nil {
+		t.Fatalf("被 replace 替换的旧模块不应残留: %+v", d)
+	}
+	if d := scaFind(t, rep, "Go", "github.com/patched/fork"); d == nil || len(d.Vulns) != 1 || d.Vulns[0].ID != "GO-FORK" {
+		t.Fatalf("replace 目标模块未生效: %+v", d)
+	}
+	if d := scaFind(t, rep, "Go", "github.com/local/mod"); d == nil || d.Version != "" || d.Status != "unknown" {
+		t.Fatalf("本地路径 replace 应置 Version 空/status unknown: %+v", d)
+	}
+	// npm 别名 + v1 嵌套依赖
+	if d := scaFind(t, rep, "npm", "string-width"); d == nil || len(d.Vulns) != 1 || d.Vulns[0].ID != "NPM-SW" {
+		t.Fatalf("package-lock packages.name 别名未识别: %+v", d)
+	}
+	if d := scaFind(t, rep, "npm", "nested-sub"); d == nil || len(d.Vulns) != 1 || d.Vulns[0].ID != "NPM-NESTED" {
+		t.Fatalf("package-lock v1 嵌套依赖未递归解析: %+v", d)
+	}
+	// PyPI PEP 503 + 续行 hash 剥离 + === 不误解析为 0.0.0
+	if d := scaFind(t, rep, "PyPI", "typing_extensions"); d == nil || len(d.Vulns) != 1 || d.Vulns[0].ID != "PY-TE" {
+		t.Fatalf("PyPI PEP 503 下划线/连字符归一未生效: %+v", d)
+	}
+	if d := scaFind(t, rep, "PyPI", "ruamel.yaml"); d == nil || len(d.Vulns) != 1 || d.Vulns[0].ID != "PY-RUAMEL" {
+		t.Fatalf("PyPI PEP 503 点号/连字符归一未生效: %+v", d)
+	}
+	if d := scaFind(t, rep, "PyPI", "requests"); d == nil || d.Version != "2.31.0" {
+		t.Fatalf("requirements 续行与 --hash 应被正确剥离: %+v", d)
+	}
+	if d := scaFind(t, rep, "PyPI", "foo"); d == nil || d.Version != "" || d.Spec != "===2.0.0" || len(d.Vulns) != 0 {
+		t.Fatalf("requirements === 不应误解析为精确版本或命中 <1.0.0: %+v", d)
+	}
+
+	// 内嵌 OSV 库中 affected 为空的记录不得对未来已修复版本误报
+	dir2 := t.TempDir()
+	writeAuditFile(t, dir2, "go.mod", "module m\nrequire github.com/docker/docker v99.0.0\n")
+	t.Setenv(scaOSVDBEnv, "")
+	oldwd, _ := os.Getwd()
+	if err := os.Chdir(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(oldwd) }()
+	rep2 := ScanDependencies(dir2)
+	if d := scaFind(t, rep2, "Go", "github.com/docker/docker"); d == nil || len(d.Vulns) != 0 {
+		t.Fatalf("空 affected 记录不得对 docker v99.0.0 误报: %+v", d)
 	}
 }

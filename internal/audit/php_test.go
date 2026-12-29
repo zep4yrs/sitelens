@@ -353,3 +353,51 @@ echo $sql;
 		}
 	}
 }
+
+// TestPHPTaintAssignedSinkAndExprReceiver 验证 PHP 带返回值赋值 sink
+// （`$res = mysqli_query(...)`）及表达式接收者（`getDB()->query($q)` / `$dbs[0]->exec($q)`）
+// 正常归类为 PHP-TAINT-sql（不再漏报或误报为 PHP-TAINT-system）。
+func TestPHPTaintAssignedSinkAndExprReceiver(t *testing.T) {
+	src := `<?php
+$id = $_GET['id'];
+$res = mysqli_query($conn, "SELECT * FROM u WHERE id=" . $id);
+$q = $_POST['q'];
+$r1 = getDB()->query($q);
+$r2 = $dbs[0]->exec($q);
+`
+	fs := phpTaintFile("db.php", strings.Split(src, "\n"))
+	byLine := map[int]Finding{}
+	for _, f := range fs {
+		byLine[f.Line] = f
+	}
+	for _, ln := range []int{3, 5, 6} {
+		if byLine[ln].Rule != "PHP-TAINT-sql" {
+			t.Errorf("第 %d 行应命中 PHP-TAINT-sql，实得 %+v（全部 %+v）", ln, byLine[ln], fs)
+		}
+	}
+}
+
+// TestPHPDeepWordBoundaryAndRoleLoop 验证 php_deep 变量词边界匹配（$id 不误配
+// $identity）及 roleAssignedUnused 不在首个已用角色变量处提前退出循环。
+func TestPHPDeepWordBoundaryAndRoleLoop(t *testing.T) {
+	wrappers := map[string]bool{"raw_query": true}
+	lines := strings.Split(`<?php
+$id = $_GET['id'];
+$identity = "fixed_const";
+raw_query($identity);
+`, "\n")
+	if fs := phpWrapperFinding("a.php", lines, wrappers); len(fs) != 0 {
+		t.Fatalf("$id 不应通过子串误配 $identity: %+v", fs)
+	}
+
+	roleLines := strings.Split(`<?php
+$role = $_SESSION['role'];
+if ($role !== 'admin') { exit; }
+$level = $_SESSION['level'];
+$level_name = 'guest';
+`, "\n")
+	v, ln := roleAssignedUnused(roleLines)
+	if v != "$level" || ln != 4 {
+		t.Fatalf("应检出第 2 个未使用的角色变量 $level（且 $level_name 不计为使用），实得 (%q, %d)", v, ln)
+	}
+}

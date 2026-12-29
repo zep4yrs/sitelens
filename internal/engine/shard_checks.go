@@ -87,10 +87,16 @@ func runCheckList(client *httpx.Client, baseURL string, list []checks.Check,
 
 	shardHits := make([][]checks.Hit, len(plan))
 	shardRuns := make([][]checks.CheckRun, len(plan))
-	stats, runErr := RunShards(context.Background(), plan, ShardOptions{Concurrency: shardWorkers},
+	shardCtx, shardCancel := context.WithCancel(context.Background())
+	defer shardCancel()
+	if cancelled != nil && cancelled() {
+		shardCancel()
+	}
+	stats, runErr := RunShards(shardCtx, plan, ShardOptions{Concurrency: shardWorkers},
 		func(_ context.Context, sh Shard) error {
 			if cancelled != nil && cancelled() {
-				return nil // 取消：不再执行该片（RunShards 标记完成，取消语义由上层收尾）
+				shardCancel()
+				return context.Canceled // 取消：保持 Done=false 且终止派发/重试，支持续扫
 			}
 			subset := make([]checks.Check, 0, len(sh.Items))
 			for _, key := range sh.Items {
@@ -107,6 +113,10 @@ func runCheckList(client *httpx.Client, baseURL string, list []checks.Check,
 				innerProgress, nil)
 			shardHits[sh.ID] = hits
 			shardRuns[sh.ID] = runs
+			if cancelled != nil && cancelled() {
+				shardCancel()
+				return context.Canceled // 途中取消：不标 Done=true，确保续扫重跑未完成分片
+			}
 			return nil
 		})
 	_ = runErr // 模板检测是尽力而为：分片失败不影响扫描主流程，摘要里计数

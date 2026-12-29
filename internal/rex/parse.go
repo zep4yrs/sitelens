@@ -300,14 +300,11 @@ func (p *parser) parseGroup() (node, error) {
 	open := p.i // '('
 	p.i++
 	if p.i >= len(p.src) || p.src[p.i] != '?' {
-		// 普通捕获组
+		// 普通捕获组：与其他组一样在闭合时恢复 inline flags，防止组内 (?i) 等外泄
 		p.ncap++
 		idx := p.ncap
-		sub, err := p.parseAlt()
+		sub, err := p.parseGroupBody(open, true)
 		if err != nil {
-			return nil, err
-		}
-		if err := p.expectClose(open); err != nil {
 			return nil, err
 		}
 		return &groupNode{idx: idx, sub: sub}, nil
@@ -486,11 +483,11 @@ func (p *parser) parseClass() (node, error) {
 			cls.add('-')
 		}
 	}
-	if neg {
-		negateBits(cls)
-	}
 	if p.fold {
 		expandFold(cls)
+	}
+	if neg {
+		negateBits(cls)
 	}
 	return cls, nil
 }

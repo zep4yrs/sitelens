@@ -127,3 +127,58 @@ func TestMissingPayloadIsUnsupported(t *testing.T) {
 		t.Errorf("缺 payload 应 unsupported: %s", s)
 	}
 }
+
+type failingFetcher struct{}
+
+func (failingFetcher) GetSmall(string) *dast.Resp                         { return nil }
+func (failingFetcher) PostFormSmall(string, map[string]string) *dast.Resp { return nil }
+func (failingFetcher) PostRawSmall(string, string, string) *dast.Resp     { return nil }
+func (failingFetcher) PostMultipartSmall(string, string, string, string, map[string]string) *dast.Resp {
+	return nil
+}
+
+// TestOneNetworkErrorReturnsErrorNotGone 回归：目标不可达/请求失败必须返回 Error
+// 并计入 Stats.Errors，绝不能记作 Gone（已修复）污染回归率分母。
+func TestOneNetworkErrorReturnsErrorNotGone(t *testing.T) {
+	v := map[string]any{
+		"src": "dast", "check": "xss-reflect",
+		"url": "http://127.0.0.1:1/?p=1", "param": "p", "payload": "<script>1</script>",
+	}
+	s, _ := One(failingFetcher{}, v)
+	if s != Error {
+		t.Fatalf("网络失败应返回 Error，实际 %q", s)
+	}
+	st, results := Batch(failingFetcher{}, []map[string]any{v})
+	if st.Total != 1 || st.Errors != 1 || st.Gone != 0 || st.Present != 0 || st.Unsupported != 0 {
+		t.Fatalf("网络失败统计异常: %+v", st)
+	}
+	if len(results) != 1 || results[0].Status != Error {
+		t.Fatalf("明细状态应为 error: %+v", results)
+	}
+}
+
+// TestNoRedirectClientPostFormSmallSendsPOST 回归：PostFormSmall 必须真正发 POST 表单，
+// 而不是退化为 GET。
+func TestNoRedirectClientPostFormSmallSendsPOST(t *testing.T) {
+	var gotMethod, gotCT, gotVal string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotCT = r.Header.Get("Content-Type")
+		_ = r.ParseForm()
+		gotVal = r.PostForm.Get("user")
+		_, _ = w.Write([]byte("posted:" + gotVal))
+	}))
+	defer srv.Close()
+
+	f := NewFetcher(2000)
+	resp := f.PostFormSmall(srv.URL+"/login", map[string]string{"user": "alice"})
+	if resp == nil {
+		t.Fatal("PostFormSmall 应返回响应")
+	}
+	if gotMethod != http.MethodPost {
+		t.Fatalf("应发送 POST 请求，实际 %q", gotMethod)
+	}
+	if gotCT != "application/x-www-form-urlencoded" || gotVal != "alice" || resp.Body != "posted:alice" {
+		t.Fatalf("POST 表单编码/响应不符: ct=%q val=%q body=%q", gotCT, gotVal, resp.Body)
+	}
+}

@@ -151,15 +151,17 @@ func (c *Crawler) resolveResource(base *url.URL, href string) string {
 	return abs.String()
 }
 
-// fetchScriptRoutes 拉取同域外链脚本并提取路由（budget 为剩余拉取次数，
-// 由调用方在整次爬取内共享；超出 budget 的脚本不再拉取）。
+// fetchScriptRoutes 拉取同域外链脚本并提取路由（budget 与 seen 由调用方在整次爬取内共享，
+// 避免每页重复拉取公共 bundle 消耗预算）。
 // 单脚本解析上限 maxJSScriptBytes；失败/超时静默跳过（不影响爬取主流程）。
-func (c *Crawler) fetchScriptRoutes(srcs []string, base *url.URL, budget *int) []string {
+func (c *Crawler) fetchScriptRoutes(srcs []string, base *url.URL, budget *int, seen map[string]bool) []string {
 	if len(srcs) == 0 || budget == nil || *budget <= 0 {
 		return nil
 	}
 	var out []string
-	seen := make(map[string]bool, len(srcs))
+	if seen == nil {
+		seen = make(map[string]bool, len(srcs))
+	}
 	for _, src := range srcs {
 		if *budget <= 0 || c.timedOut() {
 			break

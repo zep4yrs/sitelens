@@ -224,14 +224,23 @@ func (l *hostLimiter) merge(cfg limiterConfig) {
 		if l.adaptive {
 			l.adaptive = false
 			l.floor = 0
-			if cfg.base > 0 {
-				l.interval = cfg.base
-			}
+		}
+		if l.base > l.interval {
+			l.interval = l.base
+		}
+		return
+	}
+	if !l.adaptive {
+		if l.base > l.interval {
+			l.interval = l.base
 		}
 		return
 	}
 	if cfg.floor > l.floor {
 		l.floor = cfg.floor
+	}
+	if l.interval < l.floor {
+		l.interval = l.floor
 	}
 }
 
@@ -326,11 +335,10 @@ func (l *hostLimiter) onClean() {
 
 // onUnclean 记录一次不干净但非拦截的响应（4xx/5xx 等）：清零加速计数，不加速。
 func (l *hostLimiter) onUnclean() {
-	if !l.adaptive {
-		return
-	}
 	l.mu.Lock()
-	l.streak = 0
+	if l.adaptive {
+		l.streak = 0
+	}
 	l.mu.Unlock()
 }
 

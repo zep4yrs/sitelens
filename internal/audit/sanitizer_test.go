@@ -87,23 +87,56 @@ func TestStripSanitizedCallsUnbalanced(t *testing.T) {
 	}
 }
 
-// TestPHPTaintSanitizedBreaksTaint 污点经净化器后不再传播到 sink。
+// TestPHPTaintSanitizedBreaksTaint 同通道净化阻断污点，跨通道净化（如
+// htmlspecialchars 进 system）不得错误清掉命令注入污点。
 func TestPHPTaintSanitizedBreaksTaint(t *testing.T) {
 	src := `<?php
 $id = intval($_GET['id']);
 mysql_query("SELECT * FROM u WHERE id=" . $id);
+$safeCmd = escapeshellarg($_GET['ok']);
+system("ls " . $safeCmd);
 $x = htmlspecialchars($_GET['x']);
 system($x);
 $raw = $_GET['raw'];
 system($raw);
 `
 	fs := phpTaintFile("f.php", strings.Split(src, "\n"))
+	gotVars := map[string]bool{}
 	for _, f := range fs {
-		if strings.Contains(f.Snippet, "intval") || strings.Contains(f.Snippet, "htmlspecialchars") {
-			t.Errorf("净化后的变量不应带污点: %+v", f)
+		if f.Match == "$id" || f.Match == "$safeCmd" {
+			t.Errorf("同通道净化后的变量不应带污点: %+v", f)
+		}
+		if f.Rule == "PHP-TAINT-system" {
+			gotVars[f.Match] = true
 		}
 	}
-	if len(fs) != 1 || fs[0].Rule != "PHP-TAINT-system" {
-		t.Fatalf("只应剩未净化的那条: %+v", fs)
+	if !gotVars["$x"] || !gotVars["$raw"] || len(fs) != 2 {
+		t.Fatalf("跨通道 htmlspecialchars($x) 与未净化 $raw 均应命中 PHP-TAINT-system: %+v", fs)
+	}
+}
+
+// TestCrossChannelSanitizerNotBypassed 验证 PHP 行级规则按通道净化与括号嵌套深度配平：
+// 跨通道净化/同行剩余未净化变量/无净化通道规则不得被误豁免，嵌套括号调用可正常剥离。
+func TestCrossChannelSanitizerNotBypassed(t *testing.T) {
+	dir := t.TempDir()
+	writeAuditFile(t, dir, "cross.php", `<?php
+system("ls " . htmlspecialchars($_GET['d']));
+mysqli_query($conn, "SELECT * FROM u WHERE id=" . intval($_GET['id']) . " AND t=" . $rawTable);
+eval($code . htmlspecialchars($_GET['extra']));
+eval(htmlspecialchars($_GET['code']));
+echo htmlspecialchars(trim($a) . $_GET['nested']);
+`)
+	rep, err := Run(dir, config.AuditConfig{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := hitRules(rep)
+	for _, want := range []string{"PHP-CMD", "PHP-SQLI", "PHP-EVAL", "PHP-TAINT-eval"} {
+		if !rules[want] {
+			t.Errorf("跨通道或局部净化不应压制 %s（实得 %v）", want, ruleIDsOf(rep))
+		}
+	}
+	if rules["PHP-XSS"] {
+		t.Errorf("嵌套括号 htmlspecialchars(trim($a) . $_GET['nested']) 应被正确剥离，不应误报 PHP-XSS: %+v", rep.Findings)
 	}
 }

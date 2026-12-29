@@ -46,7 +46,9 @@ func (c *Chrome) Render(rawURL string) (string, error) {
 	}
 	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), allocOpts...)
 	defer allocCancel()
-	ctx, cancel := context.WithTimeout(allocCtx, c.timeout)
+	browserCtx, browserCancel := chromedp.NewContext(allocCtx)
+	defer browserCancel()
+	ctx, cancel := context.WithTimeout(browserCtx, c.timeout)
 	defer cancel()
 
 	var html string

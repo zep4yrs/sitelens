@@ -4,8 +4,12 @@
 package jsmap
 
 import (
+	"bytes"
+	"encoding/json"
+	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 
 	"cnb.cool/feng-qiao/sitelens/internal/htmlx"
 	"cnb.cool/feng-qiao/sitelens/internal/httpx"
@@ -46,10 +50,55 @@ func NewFetcher(c *httpx.Client) Fetcher { return httpxFetch{c} }
 
 func (f httpxFetch) FetchBytes(rawURL string) ([]byte, error) {
 	r, err := f.c.GetDirect(rawURL)
-	if err != nil || r == nil {
+	if err != nil || r == nil || r.Status != http.StatusOK {
 		return nil, err
 	}
 	return []byte(r.Body), nil
+}
+
+// sameOrigin 判定两个 URL 是否同源（仅限 http/https，scheme+host+有效端口一致）。
+func sameOrigin(a, b *url.URL) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	sa, sb := strings.ToLower(a.Scheme), strings.ToLower(b.Scheme)
+	if (sa != "http" && sa != "https") || sa != sb {
+		return false
+	}
+	ha, hb := strings.ToLower(a.Hostname()), strings.ToLower(b.Hostname())
+	if ha == "" || ha != hb {
+		return false
+	}
+	return effectivePort(sa, a.Port()) == effectivePort(sb, b.Port())
+}
+
+func effectivePort(scheme, port string) string {
+	if port != "" {
+		return port
+	}
+	if scheme == "https" {
+		return "443"
+	}
+	return "80"
+}
+
+// isValidSourceMap 校验 SourceMap JSON 结构（version>0 且含 sources/mappings/sections），
+// 避免 404/错误 JSON 或任意对象触发 sourcemap-leak 误报。
+func isValidSourceMap(data []byte) bool {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return false
+	}
+	var sm struct {
+		Version  int               `json:"version"`
+		Sources  []json.RawMessage `json:"sources"`
+		Mappings string            `json:"mappings"`
+		Sections []json.RawMessage `json:"sections"`
+	}
+	if err := json.Unmarshal(trimmed, &sm); err != nil {
+		return false
+	}
+	return sm.Version > 0 && (len(sm.Sources) > 0 || sm.Mappings != "" || len(sm.Sections) > 0)
 }
 
 // Run 扫描页面外链脚本主 bundle：返回 (发现, 端点列表)。
@@ -71,7 +120,7 @@ func Run(f Fetcher, pageURL string, doc *htmlx.Doc, maxBundles int) ([]Finding, 
 			break
 		}
 		u, err := base.Parse(src)
-		if err != nil {
+		if err != nil || !sameOrigin(base, u) {
 			continue
 		}
 		abs := u.String()
@@ -85,14 +134,13 @@ func Run(f Fetcher, pageURL string, doc *htmlx.Doc, maxBundles int) ([]Finding, 
 			text = text[:maxBundleBytes]
 		}
 
-		// SourceMap 泄露
+		// SourceMap 泄露（仅限同源且校验合法 SourceMap JSON 结构）
 		if m := mapRE.FindStringSubmatch(text + " "); m != nil {
 			if mu, e2 := url.Parse(abs); e2 == nil {
-				if ru, e3 := mu.Parse(m[1]); e3 == nil {
+				if ru, e3 := mu.Parse(m[1]); e3 == nil && sameOrigin(base, ru) {
 					mapURL := ru.String()
 					mdata, merr := f.FetchBytes(mapURL)
-					if merr == nil && len(mdata) > 0 &&
-						(mdata[0] == '{' || mdata[0] == '[') {
+					if merr == nil && isValidSourceMap(mdata) {
 						findings = append(findings, Finding{
 							Check:    "sourcemap-leak",
 							Title:    "SourceMap 源码地图泄露",

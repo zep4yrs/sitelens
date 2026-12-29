@@ -28,6 +28,9 @@ func TestCollectSources(t *testing.T) {
 	write("blob.bin", "ok\x00binary")                // 含 NUL：二进制，不入树
 	write("invalid.txt", "ok\xff\xfe junk")          // 内容非 UTF-8：不入树
 	write("huge.log", strings.Repeat("a", 600*1024)) // 600KB > 512KB：入树无内容
+	write(".git/config", "[core]\n\trepositoryformatversion = 0\n")
+	write("node_modules/pkg/index.js", "console.log(1)\n")
+	write("vendor/mod/a.go", "package mod\n")
 
 	sources, contents := CollectSources(dir)
 
@@ -37,6 +40,11 @@ func TestCollectSources(t *testing.T) {
 	}
 	if strings.Contains(got, "blob.bin") || strings.Contains(got, "invalid") {
 		t.Fatalf("二进制不应入树: %v", sources)
+	}
+	for _, skip := range []string{".git/config", "node_modules/", "vendor/"} {
+		if strings.Contains(got, skip) {
+			t.Fatalf("skipDirs 目录不应入树 (%s): %v", skip, sources)
+		}
 	}
 	for _, s := range sources {
 		if strings.Contains(s, "\\") {
