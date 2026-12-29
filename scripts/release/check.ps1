@@ -259,6 +259,38 @@ if ($null -ne $chg -and $ver) {
     Add-Result "R10" ($(if ($Strict) { "FAIL" } else { "WARN" })) "未找到 CHANGELOG.md 或版本未知"
 }
 
+# ---------- R13 作者署名（发行说明 / CHANGELOG 每条改动） ----------
+# 平台把提交 author 统一记成仓库身份，署名只能写在文档里：`- 改动。 — @nickname(昵称)`
+if ($relBody) {
+    $body = Get-Text $relBody
+    # 只查「改动」小节（新增功能 / 体验优化 / 问题修复 / 其他变更），下载与升级说明不算
+    $bStart = $body.IndexOf("## 新增功能")
+    $bEnd = $body.IndexOf("## 下载")
+    $bodySec = if ($bStart -ge 0 -and $bEnd -gt $bStart) { $body.Substring($bStart, $bEnd - $bStart) } else { $body }
+    $unsigned = ([regex]::Matches($bodySec, "(?m)^- (?!.*— @)")).Count
+    if ($unsigned -gt 0) {
+        Add-Result "R13" "WARN" "发行说明有 $unsigned 条改动没署作者" $relBody
+    } else {
+        Add-Result "R13" "PASS" "发行说明每条改动都已署作者"
+    }
+} else {
+    Add-Result "R13" "SKIP" "无发行说明"
+}
+
+if ($null -ne $chg -and $ver) {
+    $secStart = $chg.IndexOf("## v" + $ver)
+    $secEnd = if ($secStart -ge 0) { $chg.IndexOf("`n## v", $secStart + 6) } else { -1 }
+    $sec = if ($secStart -lt 0) { "" } elseif ($secEnd -lt 0) { $chg.Substring($secStart) } else { $chg.Substring($secStart, $secEnd - $secStart) }
+    $unsignedC = ([regex]::Matches($sec, "(?m)^- (?!.*— @)")).Count
+    if ($sec.Length -eq 0) {
+        Add-Result "R13" "SKIP" "CHANGELOG 无 v$ver 段"
+    } elseif ($unsignedC -gt 0) {
+        Add-Result "R13" "WARN" "CHANGELOG v$ver 有 $unsignedC 条改动没署作者"
+    } else {
+        Add-Result "R13" "PASS" "CHANGELOG v$ver 每条改动都已署作者"
+    }
+}
+
 # ---------- R11/R12 npm CLI 与 5 平台引擎包 ----------
 $pkgPath = Join-Path $root "tui/package.json"
 if (Test-Path -LiteralPath $pkgPath) {

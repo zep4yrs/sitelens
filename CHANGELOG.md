@@ -9,81 +9,81 @@
 > 引擎可靠性（#111）、客户端加固（#112）与本次审计修复只进了源码主分支，在 5.3.5 首次随包。
 > 逐条细节见下方「5.3.4 之后的扫描链路与纵深」。
 
-### 设置页补齐引擎配置入口（#113）
+### 设置页补齐引擎配置入口（#113） — @fengqiao(枫桥)
 
-- **99 个高级设置分三档，不再一股脑挤在页尾**（用户反馈「会不会爆炸」）：
+- **99 个高级设置分三档，不再一股脑挤在页尾**（用户反馈「会不会爆炸」）： — @fengqiao(枫桥)
   - `advanced_fields` 每个字段增 `tier`（1 基础 / 2 进阶 / 3 专家）、`danger`、`default`；99 项在 `advTiers` / `advDanger` 表里**显式标档**，漏标或 danger 项不在 T3 由单测拦下。
   - 页面按档渲染：**T1 基础 4 项**（限速档位、并发扫描任务数、最大爬取深度、check 档位）平铺不折叠；**T2 进阶 66 项**按 13 个分组折叠；**T3 专家 29 项**默认整块隐藏，勾「显示专家项」并二次确认后才渲染，附风险提示条。
   - 高级区顶部工具条：搜索框（名称 / 提示 / 键 / 分组）、「只看已改过的」开关、「本次改动 N 项」汇总；改过的行高亮 + 行尾「恢复默认」单键还原，分组标题显示「已改 N 项」。
   - 全局设置搜索现在按「过滤后还有没有可见行」判定高级区命中（此前 99 项全在 `textContent` 里，搜什么都命中）。搜索命中只落在专家项时只提示数量，不自动展开专家档。
-- **修「选择字体大小没有反应」**（用户反馈）：界面 369 处字号都是 px 硬编码，`html[data-fs] body{font-size:…}` 谁都继承不到 —— 点小/标准/大/特大毫无变化（已实机复现）。改为对根元素整体 `zoom`（sm .9 / md 1 / lg 1.1 / xl 1.2），文字与控件一起缩放；9 个页面 × 3 档视口实测无横向溢出。工作台左侧分割条拖拽同步除以 zoom，避免字号放大后拖拽步长变两倍（`tw-left-w` 仍按 CSS 像素存）。
+- **修「选择字体大小没有反应」**（用户反馈）：界面 369 处字号都是 px 硬编码，`html[data-fs] body{font-size:…}` 谁都继承不到 —— 点小/标准/大/特大毫无变化（已实机复现）。改为对根元素整体 `zoom`（sm .9 / md 1 / lg 1.1 / xl 1.2），文字与控件一起缩放；9 个页面 × 3 档视口实测无横向溢出。工作台左侧分割条拖拽同步除以 zoom，避免字号放大后拖拽步长变两倍（`tw-left-w` 仍按 CSS 像素存）。 — @fengqiao(枫桥)
 
-- **登录爆破配置进设置页**：`loginbrute.*`（总尝试次数上限、用户名/口令字截取上限、尝试间隔、验证码形态与 OCR 地址、验证码重放探测）此前只能手改 `.sitelens.yml`。现于「设置 → 引擎配置 → 登录爆破」可读可写，保存热生效并写回 yml；非法值（越界、`captcha_type` 未知、OCR 地址非 http(s)）整单 400 拒绝。
-- **登录爆破字典可上传**：新增 `GET/POST/DELETE /api/loginbrute/wordlist?kind=users|passwords`。上传纯文本（每行一个词条，≤1MB）后服务端去空行、去重、保序、上限 5000 条，落到数据目录 `wordlists/`（桌面端安装目录只读，不能覆写随包词表），写 `loginbrute.users_file` / `passwords_file` 指向它并热生效；「恢复内置」删除副本并回退 `active.wordlist_dir` 下词表。multipart 上传与 `/api/audit` 同策略加入来源闸白名单。
-- **顺带补上两个同样只有 yml 入口的开关**：`crawler.headless` / `crawler.headless_timeout_sec`（无头渲染，登录爆破的动态登录框也吃这个开关）与 `netsec.port_scan`（网络层端口探测，默认关）。两个布尔项用「缺省不修改」语义，老缓存前端不回传也不会把它们改回 false。
-- **高级设置：剩下的可调键不再靠手改 yml**：设置页此前只覆盖十几个键，`crawler.max_depth`、`dast.max_params`、`batch.workers`、`audit.max_files`、`active.dir_max_paths`、`scan.max_hops`、`scan.max_concurrent`、`oob.*`、`ssrf.*`、`modules.*` 等 **99 个键只能手改 `.sitelens.yml`**。现在 `GET /api/settings` 增 `advanced`（当前值）+ `advanced_fields`（分组/标签/类型/范围，声明式白名单），设置页按字段表动态渲染分组控件；`PUT /api/settings` 的 `advanced` 段按同一份白名单校验（未知键 / 类型不符 / 越界整单 400，不落 yml 不改内存），合法值热生效并写回。页面只提交「改过」的键，不会把上百个默认值写进 yml。白名单在 `internal/server/settings_advanced.go`，新增配置项只需加一行。
-- **此前硬编码的阈值现在可调**：`crawler.auth_max_pages`（认证态爬取页数，默认 24）、`crawler.post_login_max_pages`（弱口令命中后带会话复扫页数，默认 12）、`crawler.post_login_max_anon_checks`（「匿名 vs 登录后」可达性差分上限，默认 10）——三个原本是引擎里的常量，设置页调不了。
-- **修「设置每次重启之后就恢复原状」**（用户反馈）：
+- **登录爆破配置进设置页**：`loginbrute.*`（总尝试次数上限、用户名/口令字截取上限、尝试间隔、验证码形态与 OCR 地址、验证码重放探测）此前只能手改 `.sitelens.yml`。现于「设置 → 引擎配置 → 登录爆破」可读可写，保存热生效并写回 yml；非法值（越界、`captcha_type` 未知、OCR 地址非 http(s)）整单 400 拒绝。 — @fengqiao(枫桥)
+- **登录爆破字典可上传**：新增 `GET/POST/DELETE /api/loginbrute/wordlist?kind=users|passwords`。上传纯文本（每行一个词条，≤1MB）后服务端去空行、去重、保序、上限 5000 条，落到数据目录 `wordlists/`（桌面端安装目录只读，不能覆写随包词表），写 `loginbrute.users_file` / `passwords_file` 指向它并热生效；「恢复内置」删除副本并回退 `active.wordlist_dir` 下词表。multipart 上传与 `/api/audit` 同策略加入来源闸白名单。 — @fengqiao(枫桥)
+- **顺带补上两个同样只有 yml 入口的开关**：`crawler.headless` / `crawler.headless_timeout_sec`（无头渲染，登录爆破的动态登录框也吃这个开关）与 `netsec.port_scan`（网络层端口探测，默认关）。两个布尔项用「缺省不修改」语义，老缓存前端不回传也不会把它们改回 false。 — @fengqiao(枫桥)
+- **高级设置：剩下的可调键不再靠手改 yml**：设置页此前只覆盖十几个键，`crawler.max_depth`、`dast.max_params`、`batch.workers`、`audit.max_files`、`active.dir_max_paths`、`scan.max_hops`、`scan.max_concurrent`、`oob.*`、`ssrf.*`、`modules.*` 等 **99 个键只能手改 `.sitelens.yml`**。现在 `GET /api/settings` 增 `advanced`（当前值）+ `advanced_fields`（分组/标签/类型/范围，声明式白名单），设置页按字段表动态渲染分组控件；`PUT /api/settings` 的 `advanced` 段按同一份白名单校验（未知键 / 类型不符 / 越界整单 400，不落 yml 不改内存），合法值热生效并写回。页面只提交「改过」的键，不会把上百个默认值写进 yml。白名单在 `internal/server/settings_advanced.go`，新增配置项只需加一行。 — @fengqiao(枫桥)
+- **此前硬编码的阈值现在可调**：`crawler.auth_max_pages`（认证态爬取页数，默认 24）、`crawler.post_login_max_pages`（弱口令命中后带会话复扫页数，默认 12）、`crawler.post_login_max_anon_checks`（「匿名 vs 登录后」可达性差分上限，默认 10）——三个原本是引擎里的常量，设置页调不了。 — @fengqiao(枫桥)
+- **修「设置每次重启之后就恢复原状」**（用户反馈）： — @fengqiao(枫桥)
   - `fillDefaults` 把 yml 里**显式写的 0** 当成「未设置」回退默认：`scan.rate_interval_ms: 0`（不限速）→ 400、`crawler.timeout_sec: 0`（不限时）→ 60，一重启就弹回默认值。现按「文档里是否显式写了数值 0」判定（`config.keepExplicitZero`），负值仍按非法回退；缺省（键不存在）行为不变。
   - 设置页保存把 `<= 0` 的数值键当成「未提交」，于是 `batch.max_urls`、`crawler.max_pages`、`checks.nuclei_cap` 等在提交里为 0 时会把 yml 里的既有值写成 0，下次启动又回退默认——现只写「本次提交且合法」的键。
   - `crawler.timeout_sec` / `scan.rate_interval_ms` 改用指针语义（`nil` = 未提交、`0` = 不限），页面填 0 现在真能存住，老缓存前端不回传也不会把它们写成 0。
   - npm/TUI 线：`ensureUserConfig` 此前每次调用**整文件重写** `~/.sitelens/config.yml`（用户改的 scan/loginbrute 全被抹掉）；`startServe` 每次起一份新的 `tui-<port>.yml` 并在退出时删掉——设置页保存写回的内容随文件一起消失。现固定使用 `config.yml`，启动只更新受管键（`web.listen` / `target.allow_private` / `ml.assets_dir`），其余键原样保留；`ensureUserConfig` 改成「缺失才补」，退出也不再删配置。
 
 
-### 黑盒注入召回：sqli-labs 类靶场一条 SQLi 都报不出（#107）
+### 黑盒注入召回：sqli-labs 类靶场一条 SQLi 都报不出（#107） — @fengqiao(枫桥)
 
 对 sqli-labs-php7（40 个 GET/POST 注入关卡）跑综合扫描，此前 0 条 SQL 发现。三处叠加：
 
-- **默认 `crawler.max_pages=4` 到不了关卡**：索引页是图片地图，关卡全在第二层。现在显式开 DAST 时爬取页数下限抬到 `dastCrawlMaxPages`（24），非 DAST 扫描仍走配置的保守值。
-- **表单通道没有状态差分**：POST 表单的 `probeJudge` 拿到的 `Target.Status=0` / `ErrorStatus=false`，`display_errors=off` 的长（Less-11..16）只回一个空 500、正文无 SQL 报错特征 → 两条通道同时不成立。现在表单通道补上基线状态码与报错状态差分开关。
-- **参数只存在于服务端 `$_GET`**：Less-1..10 的页面既没有带参链接也没有表单（索引页只列 `Less-N`，参数 `id` 靠人输），`collectParams` 收不到参数 → DAST 整块空跑。新增 `internal/engine/paramguess.go`：候选参数名（`id`/`page`/`p`… 共 12 个）对爬到的无参页逐个探一发（值 `1`），带「不存在参数名」的对照探针排除「见参数就变」的页面，被服务端接受的合成 `?name=1` 插到探测点队首（`dast.max_params` 先到先得）。上限 48 发 / 24 页，只登记探测点不产出发现，关 DAST 不跑。
+- **默认 `crawler.max_pages=4` 到不了关卡**：索引页是图片地图，关卡全在第二层。现在显式开 DAST 时爬取页数下限抬到 `dastCrawlMaxPages`（24），非 DAST 扫描仍走配置的保守值。 — @fengqiao(枫桥)
+- **表单通道没有状态差分**：POST 表单的 `probeJudge` 拿到的 `Target.Status=0` / `ErrorStatus=false`，`display_errors=off` 的长（Less-11..16）只回一个空 500、正文无 SQL 报错特征 → 两条通道同时不成立。现在表单通道补上基线状态码与报错状态差分开关。 — @fengqiao(枫桥)
+- **参数只存在于服务端 `$_GET`**：Less-1..10 的页面既没有带参链接也没有表单（索引页只列 `Less-N`，参数 `id` 靠人输），`collectParams` 收不到参数 → DAST 整块空跑。新增 `internal/engine/paramguess.go`：候选参数名（`id`/`page`/`p`… 共 12 个）对爬到的无参页逐个探一发（值 `1`），带「不存在参数名」的对照探针排除「见参数就变」的页面，被服务端接受的合成 `?name=1` 插到探测点队首（`dast.max_params` 先到先得）。上限 48 发 / 24 页，只登记探测点不产出发现，关 DAST 不跑。 — @fengqiao(枫桥)
 
 同一靶场实测（匿名态综合扫描）：**0 → 26 条 SQLi**（`sqli-error` 22 / `bool-blind-sqli` 3 / `sqli-blind-time` 1；覆盖 Less-1..16 GET+POST 关卡）。
 
 > 这里的 24 页 / 48 发是当时的值，随后由「黑盒召回二次提升」抬到 48 / 48 / 192 / 48，再由「扫描预算默认值整体放开」抬到 200 / 200 / 1000 / 48。
 
 
-### 黑盒召回二次提升：爬到的关卡对齐探测面（#107）
+### 黑盒召回二次提升：爬到的关卡对齐探测面（#107） — @fengqiao(枫桥)
 
 上一轮（v5.3.5）把 sqli-labs 的黑盒 SQL 从 0 抬到 26 条，但对着白盒 153 条仍显少。逐项拆下来，剩下的差距有三类，其中两类是纯粹的「预算卡在旧值」：
 
-- **探测面三处上限仍是 24**：`dastCrawlMaxPages`（24）、参数猜测的 `paramGuessMaxPages`（24）/ `paramGuessMaxProbes`（48）、`dast.max_params` 默认值（24）。爬取页数抬到 48 后，参数猜测只认前 24 页、探测点预算 24 个先到先得——**第 25 个入口往后爬到了也拿不到参数名**，表现为「页面都进了爬取队列，SQL 一条不报」。三处一起抬到 48 / 48 / 192 / 48，并保持「关 DAST 不跑、非 DAST 预算不变」。
-- **同一靶场实测（匿名态综合扫描）**：**26 → 47 条 SQLi**（35 处 (path,param) 注入点：`sqli-error` 35 / `bool-blind-sqli` 10 / `sqli-blind-time` 2，另有 `PHP pearcmd` 8 / 反射 XSS 6 等）；总发现 29 → 67 条。实测请求 3.0k → 7.2k（≈25s，本机无延迟；真实站点受 `rate_interval_ms` 限速）。
-- **新增回归用例** `TestDASTParamGuessBeyondOldBudget`：34 页 × 每页一个无参入口，断言尾部入口必须报 `sqli-error`。四个常量任一退回旧值即红（逐项消融验证过）。
+- **探测面三处上限仍是 24**：`dastCrawlMaxPages`（24）、参数猜测的 `paramGuessMaxPages`（24）/ `paramGuessMaxProbes`（48）、`dast.max_params` 默认值（24）。爬取页数抬到 48 后，参数猜测只认前 24 页、探测点预算 24 个先到先得——**第 25 个入口往后爬到了也拿不到参数名**，表现为「页面都进了爬取队列，SQL 一条不报」。三处一起抬到 48 / 48 / 192 / 48，并保持「关 DAST 不跑、非 DAST 预算不变」。 — @fengqiao(枫桥)
+- **同一靶场实测（匿名态综合扫描）**：**26 → 47 条 SQLi**（35 处 (path,param) 注入点：`sqli-error` 35 / `bool-blind-sqli` 10 / `sqli-blind-time` 2，另有 `PHP pearcmd` 8 / 反射 XSS 6 等）；总发现 29 → 67 条。实测请求 3.0k → 7.2k（≈25s，本机无延迟；真实站点受 `rate_interval_ms` 限速）。 — @fengqiao(枫桥)
+- **新增回归用例** `TestDASTParamGuessBeyondOldBudget`：34 页 × 每页一个无参入口，断言尾部入口必须报 `sqli-error`。四个常量任一退回旧值即红（逐项消融验证过）。 — @fengqiao(枫桥)
 
 > 剩下对不上的那部分不是漏报而是口径差：白盒 `PHP-SQLI` + `PHP-TAINT-sql` 是同一行两条规则（同一处漏洞双计），且 sqli-labs 的 Less-17..65 里相当一部分在 `mysql_*` 已移除的 PHP 8 上**跑不出可利用响应**（关卡本身 500/无回显），黑盒按证据链判定必然不报。
 
 
-### 扫描预算默认值整体放开（#107 后续）
+### 扫描预算默认值整体放开（#107 后续） — @fengqiao(枫桥)
 
 #107 几轮复测反复撞到同一件事：**能力都有，默认值把它们锁在旧上限上**（爬取 4 页、探测点 24 个、
 字典 300 条、单规则 50 条）。本次把「保守默认」整体上调一档，安全闸（`target.allow_private` /
 `exploit.enabled` / `oob` / `netsec.port_scan` / `modules.*` 默认关闭）与代码级硬上限
 （限速 10 req/s 硬顶、利用级探针默认关）**一个没动**：
 
-- **爬取**：`crawler.max_pages` 4→200、`max_depth` 2→4、`max_links_per_page` 80→300、
+- **爬取**：`crawler.max_pages` 4→200、`max_depth` 2→4、`max_links_per_page` 80→300、 — @fengqiao(枫桥)
   `timeout_sec` 60→180、`auth_max_pages` 24→200、`post_login_max_pages` 12→100、
   `post_login_max_anon_checks` 10→50；JS 路由候选 200→600、外链脚本 8→24（单脚本 1MB）。
-- **DAST 探测面**：`dast.max_params` 48→200、`max_probes_per_class` 12→40、`max_url_len` 2048→4096、
+- **DAST 探测面**：`dast.max_params` 48→200、`max_probes_per_class` 12→40、`max_url_len` 2048→4096、 — @fengqiao(枫桥)
   进阶面 `max_requests` 20→100；参数名猜测页 48→200、探针 192→1000、候选名 12→48；
   引擎侧 `dastCrawlMaxPages` 48→200、`authCrawlMaxPages` 24→200；
   IDOR 模板 5→20 / ID 50→200 / 请求 200→500、业务逻辑计划上限 8→32。
-- **扫描与限速**：`rate_interval_ms` 400→250、`rate_max_rps` 8→10（100ms 硬下限，仍 ≤10 req/s）、
+- **扫描与限速**：`rate_interval_ms` 400→250、`rate_max_rps` 8→10（100ms 硬下限，仍 ≤10 req/s）、 — @fengqiao(枫桥)
   `timeout_sec` 15→20、`max_hops` 6→10、`max_body_mb` 3→5、`max_concurrent` 3→6、
   `max_memory_mb` 768→1536、`pages_retained` 2000→5000、`checks.workers` 12→24。
-- **字典与校验**：`checks.nuclei_cap` 300→3000、`active.dir_max_paths` 300→2000、
+- **字典与校验**：`checks.nuclei_cap` 300→3000、`active.dir_max_paths` 300→2000、 — @fengqiao(枫桥)
   `sub_max_words` 2000→10000（`sub_workers` 20→40）、`shell_max_paths` 200→500、
   `fp_max_requests` 30→120、`takeover_max` 50→200、`probe_workers` 10→20；
   前端强度档位（fast/std/deep/full/exhaustive）同步放大一档。
-- **源码审计**：`audit.max_files` 800→5000、`max_file_kb` 512→8192、`max_archive_mb` 20→100、
+- **源码审计**：`audit.max_files` 800→5000、`max_file_kb` 512→8192、`max_archive_mb` 20→100、 — @fengqiao(枫桥)
   `max_findings_per_rule` 50→500（前几轮白盒 SQL 发现被 50 条截断过）。
-- **登录爆破**：`max_tries` 400→5000、`max_users` 8→50、`max_passwords` 50→1000、`interval_ms` 150→100
+- **登录爆破**：`max_tries` 400→5000、`max_users` 8→50、`max_passwords` 50→1000、`interval_ms` 150→100 — @fengqiao(枫桥)
   （100ms 已是 httpx 客户端「100ms / 10 req/s」代码硬下限，再低发不出去）；
   两个护栏默认值同步放开一档并**变成可配置**：每账号尝试上限 3→20（`loginbrute.max_per_user`）、
   连续失败阈值 5→1000（`loginbrute.max_consecutive_fails`），设置页「登录爆破」段可读可写、热生效。
   护栏仍在生效（超限即停并给原因），**锁号特征 / 429 / 403 信号照旧一次尝试后就停**，
   与这两个数字无关；配置层不支持关闭（负值/0 回退默认），库层 `Options` 的负值语义保留给调用方。
-- **其它**：`batch.max_urls` 50→200、`batch.workers` 3→8、`store.max_records` 500→2000、
+- **其它**：`batch.max_urls` 50→200、`batch.workers` 3→8、`store.max_records` 500→2000、 — @fengqiao(枫桥)
   `store.archive_keep` 2000→10000、`intel.search_limit` 40→100、`web.history_limit` 50→200、
   `web.history_cap` 200→1000、`crawler.headless_timeout_sec` 20→30、`cvechan` 关联封顶 64→256、
   JS 资产包扫描 4→20（`jsmap`）。前端源码审计目录打包上限 800 个文件 / 8MB → 5000 / 64MB。
@@ -93,121 +93,121 @@
 高于白名单上界，`GET → 原样回传` 直接 400）；回归用例里的旧值断言一并更新。
 
 
-### 引擎与指纹匹配可靠性（#111）
+### 引擎与指纹匹配可靠性（#111） — @Planto-AI(Rey)
 
-- **启动不再卡死**：`BackfillScanSummary` 改为按 `id` 游标分页——此前零指纹记录数 ≥ batch（1000）时回填循环永不前进，服务启动挂死。
-- **无头渲染恢复**：`Chrome.Render` 补齐 `chromedp.NewContext`，修掉返回 `chromedp.ErrInvalidContext` 导致 SPA 渲染恒失败的问题。
-- **协议拨号与 TLS**：`netx` 的 `tls://` 底层改拨 `tcp`，握手后清 deadline 并把 `*tls.Conn` 写回连接——修掉 `unknown network tls` 与 `TLSSummary()` 恒 false。
-- **指纹识别**：移除以 `\d`/`\s`/`?`/`|` 为字面量的 `literalGate`，全通道改用 `regexp/syntax` AST 的 `gateTree`，复活 869 条 `scripts.src` 死规则与约 200 条失效正则门控；`rules.Meta` 改 `regexp.Compile` 防启动 panic；保留 `Website` 字段与校准后的技术置信度。
-- **分片与协议扫描**：`MergeShardCheckpoint` 只采信 `Done` 的分片（取消分片保持未完成可续扫）；`netprotoScan` 的 DNS 模板不再随服务端口重复执行，并透传 `scan.resolve`。
-- **并发与资源**：修掉 4 处数据竞争（`httpx.SetTimeout`、`hostLimiter.onUnclean`、`readOnlyCache.hits`、`mlSevReason`）；重定向末跳响应体不再提前关闭、`maxBody` 生效、扫描结束调用 `Client.Close()`。
-- **情报去重**：`cveToEntry` 与 `LoadNVD` 按 vendor/product 去重并做字符串驻留（随库 NVD 中约 50.7% 重复条目被消除）。
-- **版本比较恢复 Log4Shell**：支持 SemVer/PEP440 预发布与 Go 伪版本比较，`CVE-2021-44228` 的 `>=2.0-beta9,<2.15.0` 区间重新命中；删除 `data/go/tech_cpe.json` 中错误的 ACM → awstats 映射。
-- **自研正则引擎 `rex`**：修掉负向环视预算耗尽反转误报、有界惰性量词在 `count == n.max` 失效、`(?i)[^a-z]` 取反与大小写展开顺序颠倒。
-- **SAST 污点与 SCA**：赋值行不再提前 `continue`（带返回值 sink 恢复检出）；支持 Go 多返回值与 Python 变量传播；`stripCleanCalls` 括号偏移修正并全面启用分通道净化；SCA 补齐 PyPI PEP 503/`===`、`go.mod` replace、`package-lock` 嵌套与别名解析，取消空 affected 的盲通配。
-- **其他定点修复**：`jsmap` 限制同源并要求 200 且校验 SourceMap 结构；爬虫跨页共享脚本去重；配置缺 YAML 时仍执行 `fillDefaults`；`opsec` 不把空 `Checks` 升格为 `core`；`replay` 网络错误单列而非误判 `gone`。
-
-
-### 客户端与桌面壳加固（#112）
-
-- **攻击链页**：`/chain` 现在按 `/api/history` 的 `{scans:[...]}` 解析（此前永远显示“无扫描历史”）；移除覆盖 `window.esc` 的弱转义实现；替换未定义的 `renderTables` 兜底。
-- **设置与壳桥**：设置页 `#dkAutoUpdate` 补上 `change` 监听；`GetAutoUpdate` 不再恒返回 true；写操作后同步内存与 `localStorage` 缓存，切页不再回弹。
-- **桌面自动更新安全**：`ValidateManifest` 只接受 `^[A-Za-z0-9._-]+\.exe$` 的安装包名；Windows 端改用 `ShellExecuteW("runas", …)` 拉起安装器，消除 `cmd /c start` 的元字符注入；`checkUpdate` 与下载共用 HTTPS-only 重定向策略（≤5 跳）；壳桥消息按同源校验 `Origin`/`TopOrigin`。
-- **工作台前端**：Turbo 切页期间的 `unhandledrejection`/`resize`/`keydown`/任务轮询与 `liveTimer`/`window._EV` 泄漏修复；HTML 导出改附件下载并释放 Blob URL；批量超限计数提示恢复。
-- **npm TUI**：平台包 `os`/`cpu` 从 Go 命名改为 Node 规范（`win32`/`x64`）；`startServe` 回调与退出清理修正；`overrides_path` 迁入数据目录并给 YAML 路径加引号；补齐 `exhaustive` 档位；`tui/dist/app.mjs` 重新构建。
-- **基准打分器**：英文短别名改为字母数字词边界匹配（`rce` 不再误吃 `sourcemap-leak`/`resource`）；消除 `coverage-catalog.json` 的 5 处跨类型重复别名并加唯一性校验。
+- **启动不再卡死**：`BackfillScanSummary` 改为按 `id` 游标分页——此前零指纹记录数 ≥ batch（1000）时回填循环永不前进，服务启动挂死。 — @Planto-AI(Rey)
+- **无头渲染恢复**：`Chrome.Render` 补齐 `chromedp.NewContext`，修掉返回 `chromedp.ErrInvalidContext` 导致 SPA 渲染恒失败的问题。 — @Planto-AI(Rey)
+- **协议拨号与 TLS**：`netx` 的 `tls://` 底层改拨 `tcp`，握手后清 deadline 并把 `*tls.Conn` 写回连接——修掉 `unknown network tls` 与 `TLSSummary()` 恒 false。 — @Planto-AI(Rey)
+- **指纹识别**：移除以 `\d`/`\s`/`?`/`|` 为字面量的 `literalGate`，全通道改用 `regexp/syntax` AST 的 `gateTree`，复活 869 条 `scripts.src` 死规则与约 200 条失效正则门控；`rules.Meta` 改 `regexp.Compile` 防启动 panic；保留 `Website` 字段与校准后的技术置信度。 — @Planto-AI(Rey)
+- **分片与协议扫描**：`MergeShardCheckpoint` 只采信 `Done` 的分片（取消分片保持未完成可续扫）；`netprotoScan` 的 DNS 模板不再随服务端口重复执行，并透传 `scan.resolve`。 — @Planto-AI(Rey)
+- **并发与资源**：修掉 4 处数据竞争（`httpx.SetTimeout`、`hostLimiter.onUnclean`、`readOnlyCache.hits`、`mlSevReason`）；重定向末跳响应体不再提前关闭、`maxBody` 生效、扫描结束调用 `Client.Close()`。 — @Planto-AI(Rey)
+- **情报去重**：`cveToEntry` 与 `LoadNVD` 按 vendor/product 去重并做字符串驻留（随库 NVD 中约 50.7% 重复条目被消除）。 — @Planto-AI(Rey)
+- **版本比较恢复 Log4Shell**：支持 SemVer/PEP440 预发布与 Go 伪版本比较，`CVE-2021-44228` 的 `>=2.0-beta9,<2.15.0` 区间重新命中；删除 `data/go/tech_cpe.json` 中错误的 ACM → awstats 映射。 — @Planto-AI(Rey)
+- **自研正则引擎 `rex`**：修掉负向环视预算耗尽反转误报、有界惰性量词在 `count == n.max` 失效、`(?i)[^a-z]` 取反与大小写展开顺序颠倒。 — @Planto-AI(Rey)
+- **SAST 污点与 SCA**：赋值行不再提前 `continue`（带返回值 sink 恢复检出）；支持 Go 多返回值与 Python 变量传播；`stripCleanCalls` 括号偏移修正并全面启用分通道净化；SCA 补齐 PyPI PEP 503/`===`、`go.mod` replace、`package-lock` 嵌套与别名解析，取消空 affected 的盲通配。 — @Planto-AI(Rey)
+- **其他定点修复**：`jsmap` 限制同源并要求 200 且校验 SourceMap 结构；爬虫跨页共享脚本去重；配置缺 YAML 时仍执行 `fillDefaults`；`opsec` 不把空 `Checks` 升格为 `core`；`replay` 网络错误单列而非误判 `gone`。 — @Planto-AI(Rey)
 
 
-### 自身安全防线加固（#114）
+### 客户端与桌面壳加固（#112） — @Planto-AI(Rey)
 
-- **弱口令审计开关硬守卫**：`opts.WeakAudit=false` 时不再无条件触发登录表单与 HTTP Basic 爆破（此前只要开了任一其他主动模块就会连带爆破）。
-- **MCP 作用域守卫**：`scanTool` 对 `options` 实施显式字段白名单（拒绝透传 `url`/`level`/`auth_login`/`auth_cookie`/`preflight_id`），并在合并 `options` 之后才写入目标 URL；`preflightScope` 递归拦截嵌套对象里的目标覆盖键，封堵经 `options.url` 绕过 `allow_hosts` 与确认的路径；规格文件路径在 `EvalSymlinks` 之后才校验包含关系。
-- **目标校验与 DNS 固定拨号**：永久拒绝带 IPv6 Zone ID 的目标；NAT64/6to4 等内嵌 IPv4 的保留前缀移到 `allow_private` 判断之前；补上 AWS ECS/EKS 与 Azure WireServer 元数据地址；新增统一 `target.SafeDialContext`（一次解析 → 全 IP 校验 → 直连已校验 IP），接入 `netsec`、服务端口探测与协议探测。
-- **多租户与报告输出**：登录爆破端点补 `target.Validate` 与 `allow_hosts` 校验；定时批量任务清零客户端传入的 ID、`UpsertSchedule` 校验租户归属、`newID()` 升级为 128 位 `crypto/rand`；预检缓存在带 `auth_cookie` 时不入共享缓存、缓存键按 `(租户, 归一 URL, 浏览器 UA)` 隔离；Markdown/合规报告对 URL 统一脱敏；`/welcome` 只在无代理转发头的直接回环请求下注入 Token 且 `Cache-Control: no-store`。
-- **表达式与模板包资源上限**：`afrogx` 表达式与 `dsl` 补长度、嵌套深度与正则长度上限防栈溢出；`nuclei.SyncFromTar` 增加单文件/累计字节/条目数上限并拒绝写入符号链接路径。
+- **攻击链页**：`/chain` 现在按 `/api/history` 的 `{scans:[...]}` 解析（此前永远显示“无扫描历史”）；移除覆盖 `window.esc` 的弱转义实现；替换未定义的 `renderTables` 兜底。 — @Planto-AI(Rey)
+- **设置与壳桥**：设置页 `#dkAutoUpdate` 补上 `change` 监听；`GetAutoUpdate` 不再恒返回 true；写操作后同步内存与 `localStorage` 缓存，切页不再回弹。 — @Planto-AI(Rey)
+- **桌面自动更新安全**：`ValidateManifest` 只接受 `^[A-Za-z0-9._-]+\.exe$` 的安装包名；Windows 端改用 `ShellExecuteW("runas", …)` 拉起安装器，消除 `cmd /c start` 的元字符注入；`checkUpdate` 与下载共用 HTTPS-only 重定向策略（≤5 跳）；壳桥消息按同源校验 `Origin`/`TopOrigin`。 — @Planto-AI(Rey)
+- **工作台前端**：Turbo 切页期间的 `unhandledrejection`/`resize`/`keydown`/任务轮询与 `liveTimer`/`window._EV` 泄漏修复；HTML 导出改附件下载并释放 Blob URL；批量超限计数提示恢复。 — @Planto-AI(Rey)
+- **npm TUI**：平台包 `os`/`cpu` 从 Go 命名改为 Node 规范（`win32`/`x64`）；`startServe` 回调与退出清理修正；`overrides_path` 迁入数据目录并给 YAML 路径加引号；补齐 `exhaustive` 档位；`tui/dist/app.mjs` 重新构建。 — @Planto-AI(Rey)
+- **基准打分器**：英文短别名改为字母数字词边界匹配（`rce` 不再误吃 `sourcemap-leak`/`resource`）；消除 `coverage-catalog.json` 的 5 处跨类型重复别名并加唯一性校验。 — @Planto-AI(Rey)
 
 
-### Windows 自写删除器（#119）
+### 自身安全防线加固（#114） — @Planto-AI(Rey) @fengqiao(枫桥)
+
+- **弱口令审计开关硬守卫**：`opts.WeakAudit=false` 时不再无条件触发登录表单与 HTTP Basic 爆破（此前只要开了任一其他主动模块就会连带爆破）。 — @Planto-AI(Rey) @fengqiao(枫桥)
+- **MCP 作用域守卫**：`scanTool` 对 `options` 实施显式字段白名单（拒绝透传 `url`/`level`/`auth_login`/`auth_cookie`/`preflight_id`），并在合并 `options` 之后才写入目标 URL；`preflightScope` 递归拦截嵌套对象里的目标覆盖键，封堵经 `options.url` 绕过 `allow_hosts` 与确认的路径；规格文件路径在 `EvalSymlinks` 之后才校验包含关系。 — @Planto-AI(Rey) @fengqiao(枫桥)
+- **目标校验与 DNS 固定拨号**：永久拒绝带 IPv6 Zone ID 的目标；NAT64/6to4 等内嵌 IPv4 的保留前缀移到 `allow_private` 判断之前；补上 AWS ECS/EKS 与 Azure WireServer 元数据地址；新增统一 `target.SafeDialContext`（一次解析 → 全 IP 校验 → 直连已校验 IP），接入 `netsec`、服务端口探测与协议探测。 — @Planto-AI(Rey) @fengqiao(枫桥)
+- **多租户与报告输出**：登录爆破端点补 `target.Validate` 与 `allow_hosts` 校验；定时批量任务清零客户端传入的 ID、`UpsertSchedule` 校验租户归属、`newID()` 升级为 128 位 `crypto/rand`；预检缓存在带 `auth_cookie` 时不入共享缓存、缓存键按 `(租户, 归一 URL, 浏览器 UA)` 隔离；Markdown/合规报告对 URL 统一脱敏；`/welcome` 只在无代理转发头的直接回环请求下注入 Token 且 `Cache-Control: no-store`。 — @Planto-AI(Rey) @fengqiao(枫桥)
+- **表达式与模板包资源上限**：`afrogx` 表达式与 `dsl` 补长度、嵌套深度与正则长度上限防栈溢出；`nuclei.SyncFromTar` 增加单文件/累计字节/条目数上限并拒绝写入符号链接路径。 — @Planto-AI(Rey) @fengqiao(枫桥)
+
+
+### Windows 自写删除器（#119） — @fengqiao(枫桥)
 
 5.3.4 起 Windows 安装器是自写的 Avalonia/C# 程序，但「移除」那一半是 Go 写的小程序
 （`desktop-setup/uninstaller/main_windows.go`，只弹一个 MessageBox 就删）。现在删除器也是自写的、
 带界面的 Windows 程序，和安装器共用一套移除内核。
 
-- **新增 `desktop-setup/SiteLens.Uninstall`**（产物 `uninstall.exe`，随客户端装进安装目录）：
+- **新增 `desktop-setup/SiteLens.Uninstall`**（产物 `uninstall.exe`，随客户端装进安装目录）： — @fengqiao(枫桥)
   确认 → 移除 → 完成/错误四态界面，沿用安装器的品牌窗口与 `OpticView` 插画；支持 `/S` 静默卸载
   （供命令行与自动更新清理调用）。
-- **抽出共享内核 `SiteLens.Setup.Core`**（net8.0）：安装事务、安装清单读写、路径校验、品牌样式、
+- **抽出共享内核 `SiteLens.Setup.Core`**（net8.0）：安装事务、安装清单读写、路径校验、品牌样式、 — @fengqiao(枫桥)
   自删除都收进这里。安装器的「移除」页与独立删除器走同一条 `Removal.Remove`，不再有两套移除实现。
   卸载登记（HKLM 卸载项 + 快捷方式）与客户端进程结束也统一在 `WindowsRegistration` / `DesktopSession`。
-- **移除只删干净的文件**：仍按安装清单的 SHA-256 逐个核对，被修改的文件、
+- **移除只删干净的文件**：仍按安装清单的 SHA-256 逐个核对，被修改的文件、 — @fengqiao(枫桥)
   用户另放的文件/子目录都保留；清单里出现越界路径（`..`、盘符、反斜杠）、目录里有链接时直接拒绝；
   清单缺失或损坏不猜测删除。删除不可逆，中途失败按实际已删数量报告，不假装回滚。
-- **修「移除后程序文件还在盘上」**：旧实现把文件移到暂存目录却没有真正删除，
+- **修「移除后程序文件还在盘上」**：旧实现把文件移到暂存目录却没有真正删除， — @fengqiao(枫桥)
   只在安装目录外留下一个 `.sitelens-remove-<guid>`；现在直接删文件，不再建暂存目录。
   卸载器自身（`uninstall.exe`）运行中删不掉，记在清单里由退出后的短脚本收尾。
-- **安装清单改走源生成 JSON**（`SetupJson`）：删除器是裁剪发布（20MB 单文件），
+- **安装清单改走源生成 JSON**（`SetupJson`）：删除器是裁剪发布（20MB 单文件）， — @fengqiao(枫桥)
   反射式 `JsonSerializer` 会被剪掉导致读不到清单。
-- **新增 `desktop-setup/Tests`**（xUnit，44 项）：安装→移除闭环、修复/回滚、清单伪造与越界、
+- **新增 `desktop-setup/Tests`**（xUnit，44 项）：安装→移除闭环、修复/回滚、清单伪造与越界、 — @fengqiao(枫桥)
   自删除脚本转义，以及 Avalonia 无头 UI 状态机（确认/移除/已移除/错误四态的切换与按钮可见性）。
   Linux 上可跑，CI 新增「安装器/删除器回归」stage 跑它（.NET SDK 走 dotnet-install.sh，重试 3 次）。
-- **新增 `desktop-setup/Tools/Preview`**：Avalonia Headless + Skia 无头渲染删除器各状态，
+- **新增 `desktop-setup/Tools/Preview`**：Avalonia Headless + Skia 无头渲染删除器各状态， — @fengqiao(枫桥)
   导出 `docs/assets/uninstall-preview/*.png`。
-- **发版接线**：`tools/release_local.sh` 与 `.github/workflows/desktop-release.yml` 的卸载器
+- **发版接线**：`tools/release_local.sh` 与 `.github/workflows/desktop-release.yml` 的卸载器 — @fengqiao(枫桥)
   从 `go build ./desktop-setup/uninstaller` 改为 `dotnet publish SiteLens.Uninstall`；
   `desktop-setup` 版本号统一从 `desktop-wails/version.go` 读（此前安装器写死 5.3.4，与产品版本漂移）。
-- **修回滚时留下空目录**：安装中途失败回滚后会把新建的空目录骨架清干净。
+- **修回滚时留下空目录**：安装中途失败回滚后会把新建的空目录骨架清干净。 — @fengqiao(枫桥)
 
 
-### 开屏动画在真实桌面上「看不见」与「跟主窗一起弹出」（#121）
+### 开屏动画在真实桌面上「看不见」与「跟主窗一起弹出」（#121） — @fengqiao(枫桥)
 
-- **为何与主界面一起启动**：入场预算是 `870ms - time.Since(ApplicationStarted)`，而 Wails 的 `ApplicationStarted` 在引擎预热、WebView 初始化**之前**——冷启动时这段「屏幕上什么都没有」的时间就有 0.9~1.5s，预算被前算耗尽（`entrance` 归零），`main.Show()` 与启动页首帧落在同一帧。现改为**从启动页首帧（`firstPageEvent`）起算**：`awaitSplashPaint` 等首帧并把它作为入场起点，预算只被「已经看得见的时间」消耗。首帧通知丢失/平台不上报时最多等 2s 后按 `ApplicationStarted` 计时，不会把主窗憋死；`SITLENS_RM=1` 降级路径不等待（没有动画可播）。
+- **为何与主界面一起启动**：入场预算是 `870ms - time.Since(ApplicationStarted)`，而 Wails 的 `ApplicationStarted` 在引擎预热、WebView 初始化**之前**——冷启动时这段「屏幕上什么都没有」的时间就有 0.9~1.5s，预算被前算耗尽（`entrance` 归零），`main.Show()` 与启动页首帧落在同一帧。现改为**从启动页首帧（`firstPageEvent`）起算**：`awaitSplashPaint` 等首帧并把它作为入场起点，预算只被「已经看得见的时间」消耗。首帧通知丢失/平台不上报时最多等 2s 后按 `ApplicationStarted` 计时，不会把主窗憋死；`SITLENS_RM=1` 降级路径不等待（没有动画可播）。 — @fengqiao(枫桥)
   - 实测（Xvfb + Wails/GTK3 真实壳）：启动页首帧 → 主窗现身的间隔从 0.99s 拉到 1.24s；人为把首帧推迟 1.4s（模拟冷启动）时，修复前间隔被压到 1.00s，修复后仍是 1.24s。
-- **可视程度**：启动页是「透明无底板挂件」，白字 + 柔和投影直接压在桌面上。实测合成后文字像素的**中位对比度**：深色壁纸 1.06~1.26:1、浅色壁纸 1.6~1.8:1（字形本体只有 1.0:1 左右，仅 ≥4.5:1 的达标像素占 0.2%~14.7%）——白字在白色/浅色壁纸上几乎重合，中灰壁纸上更是彻底消失。现给文字补一圈深色描边 + 描边阴影（`text-stroke` + 多向 `text-shadow`），**不改底色、不加底板**（保持"透明无底板挂件"这件用户拍板的契约）。修复后 ≥4.5:1 的达标像素：白底 h1 14.7%→33.4%、edition 0.5%→45.0%、status 0.4%→48.6%；中灰底从 0.0% 提升到 16.6%/17.9%/26.4%。
-- 新增单测 `TestSplashPaintAnchor`（首帧锚定 / 通知丢失回退）、`TestSplashPacing`（入场预算），并给 `TestSplashHandoff` 补 `paintedAt` 语义。
+- **可视程度**：启动页是「透明无底板挂件」，白字 + 柔和投影直接压在桌面上。实测合成后文字像素的**中位对比度**：深色壁纸 1.06~1.26:1、浅色壁纸 1.6~1.8:1（字形本体只有 1.0:1 左右，仅 ≥4.5:1 的达标像素占 0.2%~14.7%）——白字在白色/浅色壁纸上几乎重合，中灰壁纸上更是彻底消失。现给文字补一圈深色描边 + 描边阴影（`text-stroke` + 多向 `text-shadow`），**不改底色、不加底板**（保持"透明无底板挂件"这件用户拍板的契约）。修复后 ≥4.5:1 的达标像素：白底 h1 14.7%→33.4%、edition 0.5%→45.0%、status 0.4%→48.6%；中灰底从 0.0% 提升到 16.6%/17.9%/26.4%。 — @fengqiao(枫桥)
+- 新增单测 `TestSplashPaintAnchor`（首帧锚定 / 通知丢失回退）、`TestSplashPacing`（入场预算），并给 `TestSplashHandoff` 补 `paintedAt` 语义。 — @fengqiao(枫桥)
 
 
-### 界面文案精简（#122）
+### 界面文案精简（#122） — @fengqiao(枫桥)
 
 用户反馈「避免不必要的辅助标签与说明，让布局本身发挥解释作用」。只删文案与随之失效的样式/动画目标，
 交互、接口、配置语义一个没动。
 
-- **工作台**：左栏开关/下拉标签的括号补充一律收短（`端口探测（额外 TCP connect，仅授权目标）`→`端口探测`、
+- **工作台**：左栏开关/下拉标签的括号补充一律收短（`端口探测（额外 TCP connect，仅授权目标）`→`端口探测`、 — @fengqiao(枫桥)
   `浏览器 UA（应对按 UA 降级的站点）`→`浏览器 UA`、`输入后自动预检（1 次只读请求，可关）`→`自动预检`、
   `多步登录（先用户名后密码）`→`多步登录`、`高级检测（默认关）`→`高级检测`、`账号密码登录（仅本次扫描）`→
   `账号密码登录`、`验证码处理（可选）`→`验证码`）；删掉登录爆破的「登录页 URL」标签行、账号密码登录的
   整段同源/凭据说明、审计按钮下的「本地静态分析 · 审计后即删」、拖拽区的「支持 ZIP 或源码文件」副标题；
   连带删掉不再引用的 `.tw-note` / `.dz-mini-sub` / `.scan-auth-note`。
-- **设置页**：拆掉页签副标题与 6 条 `hints` 映射表（`sl-section-hint` 节点同步移除）；**29 枚逐字段的
+- **设置页**：拆掉页签副标题与 6 条 `hints` 映射表（`sl-section-hint` 节点同步移除）；**29 枚逐字段的 — @fengqiao(枫桥)
   「立即生效」徽章全删**（立即生效是常态，只保留「重启生效」例外，`.badge.hot` 样式一并移除）；
   删掉 12 条复述字段名的 hint 与 9 段 note，语义必需的压短（`allow_private` 的合规说明收成一句）；
   分组标题去掉 `(target)` / `(netsec)` / `(ml)` / `(exploit)` / `(loginbrute)` 这些内部键名；
   高级项行内不再重复拼「范围 x–y」（后端 hint 已含）。
-- **其余页面**：history / intel / chain / feedback 删页首整段概述、检索框里的成串举例；
+- **其余页面**：history / intel / chain / feedback 删页首整段概述、检索框里的成串举例； — @fengqiao(枫桥)
   404 删「地址栏路径」回显及其配套脚本；design 删 12 段组件用法脚注与页尾接线备注。
-- **welcome**：删章节英文 eyebrow、`01 PROBLEM` 导轨列、statusband 状态带、hero 的 HUD 浮层
+- **welcome**：删章节英文 eyebrow、`01 PROBLEM` 导轨列、statusband 状态带、hero 的 HUD 浮层 — @fengqiao(枫桥)
   （EVIDENCE FIELD / SCAN FOCUS / X-Y 坐标）、lens 标签、ARTIFACT/STEP/tile 英文小标与
   panel-note 脚注，final-side 英文键名改中文；对应 CSS 与已空转的动画目标一并清理。
-- **回补**：删过头的地方在 674275a 补回 —— 右画布空态的五模式（综合扫描 / 网络层检测 / 登录爆破 /
+- **回补**：删过头的地方在 674275a 补回 —— 右画布空态的五模式（综合扫描 / 网络层检测 / 登录爆破 / — @fengqiao(枫桥)
   源码审计 / 批量扫描）与攻击链页各补回「一图一句用途」，`studio.css` 加通用的
   `.empty-title` / `.empty-desc`。
 
 
-### 本轮源码自审修复（本仓库自扫）
+### 本轮源码自审修复（本仓库自扫） — @fengqiao(枫桥)
 
-- **自扫误报削减：Go `Query()` 不再被当成 SQL sink**。行级污点把 `\.Query\(` 判为 SQL 终点，于是每个读查询参数的 handler（`q := r.URL.Query().Get("q")`）都被报「污点流入 sql」——本仓自扫 41 条此类误报（含 `internal/server/*.go` 全部 GET 入口）。现在要求 `(` 后至少一个字符才算 sink，带参数的 `db.Query(...)` 照旧命中；补回归测试。
-- **`GO-WEAKRAND` 按 import 判定来源**：同一行 `rand.Read(b)` 在 `crypto/rand` 文件里是正确写法，此前只按函数名匹配，把 `desktop-wails/main.go`、`internal/mcp/confirm.go`、`internal/dast/ssrf.go` 等 9 处「已用 crypto/rand」的代码（含测试夹具字符串）报成弱随机。新增规则级 `SourceGate`，只对导入 `math/rand` 的文件生效。
-- **`PY-EVAL` 忽略方法调用**：`model.eval()` 是 PyTorch 的推理模式切换，`\beval\s*\(` 把 `ml/` 下 11 处训练脚本全报成 high 级代码执行。规则改为要求 `eval(` 前面不是 `.`。
-- **HTTP 客户端资源回收**：`Preflight`、登录后复扫、GraphQL introspection 三处新建的 `httpx.Client` 从不关闭（每次调用留一个 idle 连接池）；登录爆破端点里验证码取图每次调用都新建客户端（按尝试次数累积连接）。三处补 `Close()`，爆破改为整段共用一个客户端。
-- **版本自报标识对齐**：`httpx` 默认 UA 与批量 webhook UA 一直停在 `SiteLens/3.0.0`，`protochk` 停在 5.3.4。统一跟随 `server.Version`，并加 `TestVersionSingleSource` 断言三处一致。
-- **依赖漏洞 GO-2026-7150**：`github.com/gobwas/ws` v1.5.0 的 `wsflate` 无限解压内存放大，升至 v1.6.0 并同步 vendor（`govulncheck ./...` 恢复 0 命中）。
-- **`gofmt` 漂移**：`tools/tpl2check/main.go` 过去未过 gofmt（CI 只检查 `internal/` 与 `cmd/`，此前未暴露），已格式化。
+- **自扫误报削减：Go `Query()` 不再被当成 SQL sink**。行级污点把 `\.Query\(` 判为 SQL 终点，于是每个读查询参数的 handler（`q := r.URL.Query().Get("q")`）都被报「污点流入 sql」——本仓自扫 41 条此类误报（含 `internal/server/*.go` 全部 GET 入口）。现在要求 `(` 后至少一个字符才算 sink，带参数的 `db.Query(...)` 照旧命中；补回归测试。 — @fengqiao(枫桥)
+- **`GO-WEAKRAND` 按 import 判定来源**：同一行 `rand.Read(b)` 在 `crypto/rand` 文件里是正确写法，此前只按函数名匹配，把 `desktop-wails/main.go`、`internal/mcp/confirm.go`、`internal/dast/ssrf.go` 等 9 处「已用 crypto/rand」的代码（含测试夹具字符串）报成弱随机。新增规则级 `SourceGate`，只对导入 `math/rand` 的文件生效。 — @fengqiao(枫桥)
+- **`PY-EVAL` 忽略方法调用**：`model.eval()` 是 PyTorch 的推理模式切换，`\beval\s*\(` 把 `ml/` 下 11 处训练脚本全报成 high 级代码执行。规则改为要求 `eval(` 前面不是 `.`。 — @fengqiao(枫桥)
+- **HTTP 客户端资源回收**：`Preflight`、登录后复扫、GraphQL introspection 三处新建的 `httpx.Client` 从不关闭（每次调用留一个 idle 连接池）；登录爆破端点里验证码取图每次调用都新建客户端（按尝试次数累积连接）。三处补 `Close()`，爆破改为整段共用一个客户端。 — @fengqiao(枫桥)
+- **版本自报标识对齐**：`httpx` 默认 UA 与批量 webhook UA 一直停在 `SiteLens/3.0.0`，`protochk` 停在 5.3.4。统一跟随 `server.Version`，并加 `TestVersionSingleSource` 断言三处一致。 — @fengqiao(枫桥)
+- **依赖漏洞 GO-2026-7150**：`github.com/gobwas/ws` v1.5.0 的 `wsflate` 无限解压内存放大，升至 v1.6.0 并同步 vendor（`govulncheck ./...` 恢复 0 命中）。 — @fengqiao(枫桥)
+- **`gofmt` 漂移**：`tools/tpl2check/main.go` 过去未过 gofmt（CI 只检查 `internal/` 与 `cmd/`，此前未暴露），已格式化。 — @fengqiao(枫桥)
 
 
-### 5.3.4 之后的扫描链路与纵深（逐条细节）
+### 5.3.4 之后的扫描链路与纵深（逐条细节） — @fengqiao(枫桥)
 
 > 本节逐条记录每轮提交当时的取值与口径；默认值最后一轮整体放开见上方「扫描预算默认值整体放开（#107 后续）」。
 
-#### 弱口令字典排序：admin123 不再被 Admin@123 挤出每账号 3 次额度
+#### 弱口令字典排序：admin123 不再被 Admin@123 挤出每账号 3 次额度 — @fengqiao(枫桥)
 
 `passwordRank` 此前把「同名 + 任意后缀」算同一档（`admin123` 与 `Admin@123` 同档），字典里
 `Admin@huawei` / `Admin@123` / `admin@huawei.com` 都排在 `admin123` 前面 → 每账号 3 次额度
@@ -216,100 +216,100 @@
 < `+123456` < `+@123` …），前 3 次为 `admin` / `password` / `admin123`。字典条目与护栏（每账号
 上限 / 连续失败阈值 / 锁号信号）一律不变。
 
-#### 认证态扫描：爬取页数不再被匿名态默认 4 页截断
+#### 认证态扫描：爬取页数不再被匿名态默认 4 页截断 — @fengqiao(枫桥)
 
 配了 `auth_login`（或带 `auth_cookie`）时入口已是登录后视角，但爬取仍沿用 `crawler.max_pages`
 默认 4 → 只爬到首页 + 两三个入口，后台/管理页（`admin.php` 的增删改表单、审计日志）整块进不了
 队列。现在认证态按 `authCrawlMaxPages`（24）走，匿名态预算不变；`crawler.max_pages` 显式配得
 更大时仍以配置为准。
 
-#### 登录爆破：命中后带会话复扫（登录后可访问页面不再漏）
+#### 登录爆破：命中后带会话复扫（登录后可访问页面不再漏） — @fengqiao(枫桥)
 
 此前弱口令命中只产一条「登录表单弱口令」——命中就结束了：登录之后的页面（后台/账户页/接口）匿名态第一次扫描根本看不到，「低权 → 高权可达性」也只有图里的 `priv_change` 标注、没有实测。
 
-- 命中弱口令后用命中凭据的会话 Cookie 建带认证态客户端，从入口重新浅爬（页数上限 12，追加面不占主预算）。
-- **可达性实测**：逐页做「匿名 vs 登录后」差分——匿名 401/403 或 3xx 跳登录页、带会话 200 → 产一条 `weak-login-privilege`（`src: postlogin`，附匿名状态码与登录后状态码）；仍被拒的记进 `extras["post_login"].still_denied`。
-- 登录后新面（链接/表单）跑参数级 DAST，复用主流程同一套判定与 `cfg.DAST` 预算口径，发现标 `src: postlogin-dast`。
-- `extras["post_login"]` 汇总页数/链接/表单/新增可达/DAST 命中数；无 Set-Cookie、爬不到页面等一律落 `note`（不静默）。
+- 命中弱口令后用命中凭据的会话 Cookie 建带认证态客户端，从入口重新浅爬（页数上限 12，追加面不占主预算）。 — @fengqiao(枫桥)
+- **可达性实测**：逐页做「匿名 vs 登录后」差分——匿名 401/403 或 3xx 跳登录页、带会话 200 → 产一条 `weak-login-privilege`（`src: postlogin`，附匿名状态码与登录后状态码）；仍被拒的记进 `extras["post_login"].still_denied`。 — @fengqiao(枫桥)
+- 登录后新面（链接/表单）跑参数级 DAST，复用主流程同一套判定与 `cfg.DAST` 预算口径，发现标 `src: postlogin-dast`。 — @fengqiao(枫桥)
+- `extras["post_login"]` 汇总页数/链接/表单/新增可达/DAST 命中数；无 Set-Cookie、爬不到页面等一律落 `note`（不静默）。 — @fengqiao(枫桥)
 
-#### 登录页不该拖垮整次扫描
+#### 登录页不该拖垮整次扫描 — @fengqiao(枫桥)
 
-- **入口 401/403 不再终止扫描**：此前首页 401/403 直接 `res.Error = "目标返回 HTTP 401"` 零产出——而登录页/需认证整站是最常见的入口形态。现在记 `extras["auth_gate"]` + 事件流后继续扫（被动检查/DAST/目录探测照常跑）；非认证类 4xx（404）仍按原行为终止。
-- 入口 401 进 Basic 弱口令目标（此前只在目录探测命中里找 401，Basic 认证站点整站爆破不到）。
-- **弱口令审计段整段 panic 隔离**：`defer recover` 收敛成 `extras["weak_audit"].error` + 事件流，后续阶段照常跑；登录后复扫同样带隔离（`extras["post_login"].note`）。
+- **入口 401/403 不再终止扫描**：此前首页 401/403 直接 `res.Error = "目标返回 HTTP 401"` 零产出——而登录页/需认证整站是最常见的入口形态。现在记 `extras["auth_gate"]` + 事件流后继续扫（被动检查/DAST/目录探测照常跑）；非认证类 4xx（404）仍按原行为终止。 — @fengqiao(枫桥)
+- 入口 401 进 Basic 弱口令目标（此前只在目录探测命中里找 401，Basic 认证站点整站爆破不到）。 — @fengqiao(枫桥)
+- **弱口令审计段整段 panic 隔离**：`defer recover` 收敛成 `extras["weak_audit"].error` + 事件流，后续阶段照常跑；登录后复扫同样带隔离（`extras["post_login"].note`）。 — @fengqiao(枫桥)
 
-#### 登录响应语义判定（命中判定加厚）
+#### 登录响应语义判定（命中判定加厚） — @fengqiao(枫桥)
 
 `isSuccess` 只是「不在登录页 + 偏离失败基线」的启发式，JSON 模式更是只认 200 + 偏离：失败响应多吐一行就能误报，成功响应尺寸几乎不变就漏报。
 
-- 新增 `internal/loginbrute/semantic.go`：JSON 语义字段（`success`/`ok`、`error`、`code`/`status`、`token`/`access_token`，大小写不敏感，含数字/布尔/字符串形态）判定，**语义明确失败即否决命中**（压误报），语义明确成功即采信（压漏报）。
-- **Set-Cookie 变动**：命中响应新增了失败基线里没有的 Cookie 名（会话建立最直接的信号）同样采信。
-- 都没有信号时回退既有 `isSuccess` 启发式（既有行为不变）；判定依据追加进命中证据（`Evidence` 末尾「判定依据：…」）。
-- 表单/多步/JSON 三条通道统一走 `judgeLoginSuccess`（多步的单步收尾仍只认 3xx）。
+- 新增 `internal/loginbrute/semantic.go`：JSON 语义字段（`success`/`ok`、`error`、`code`/`status`、`token`/`access_token`，大小写不敏感，含数字/布尔/字符串形态）判定，**语义明确失败即否决命中**（压误报），语义明确成功即采信（压漏报）。 — @fengqiao(枫桥)
+- **Set-Cookie 变动**：命中响应新增了失败基线里没有的 Cookie 名（会话建立最直接的信号）同样采信。 — @fengqiao(枫桥)
+- 都没有信号时回退既有 `isSuccess` 启发式（既有行为不变）；判定依据追加进命中证据（`Evidence` 末尾「判定依据：…」）。 — @fengqiao(枫桥)
+- 表单/多步/JSON 三条通道统一走 `judgeLoginSuccess`（多步的单步收尾仍只认 3xx）。 — @fengqiao(枫桥)
 
-#### 白盒纵深：AST 默认开 + 四语言行级污点
+#### 白盒纵深：AST 默认开 + 四语言行级污点 — @fengqiao(枫桥)
 
-- `audit.ast_enabled` 默认改为 **true**（非 CGO 构建 `astx.Available()=false` 自动静默回退行级，零行为差异）；CLI `-ast=false` 可显式关。
-- 行级污点（TAINT-lite）从 py/php 扩到 **js/ts/jsx/tsx、java、go**：`JS-TAINT-*`、`TS-TAINT-*`、`JAVA-TAINT-*`、`GO-TAINT-*`（sink 覆盖代码执行/命令/ SQL/XSS/路径/反序列化）。含污点传播、重赋常量清污点、净化函数豁免（`parseInt`/`encodeURIComponent`/`Integer.parseInt`/`strconv.Atoi` 等），括号未配平不替换。
+- `audit.ast_enabled` 默认改为 **true**（非 CGO 构建 `astx.Available()=false` 自动静默回退行级，零行为差异）；CLI `-ast=false` 可显式关。 — @fengqiao(枫桥)
+- 行级污点（TAINT-lite）从 py/php 扩到 **js/ts/jsx/tsx、java、go**：`JS-TAINT-*`、`TS-TAINT-*`、`JAVA-TAINT-*`、`GO-TAINT-*`（sink 覆盖代码执行/命令/ SQL/XSS/路径/反序列化）。含污点传播、重赋常量清污点、净化函数豁免（`parseInt`/`encodeURIComponent`/`Integer.parseInt`/`strconv.Atoi` 等），括号未配平不替换。 — @fengqiao(枫桥)
 
-#### 黑盒纵深：PHP 语义类再加深
+#### 黑盒纵深：PHP 语义类再加深 — @fengqiao(枫桥)
 
-- 新增 `php-allowurl`（`data://` 包装器回显确认 `allow_url_include=On`；标记串以 base64 形式进探针，避免明文回显误判）、`php-pearcmd`（`pearcmd.php` 包含链可达，只读特征确认、不写文件不执行）、`php-tpl`（Smarty `{php}`/`{math}`、Twig `_self.env`、Blade `@php` 块）。
-- 三个类都进深度面序列类表（预算口径与进度条同源），判定一律「先求差、后确认」，探针不含命令/读写/外带语义。
+- 新增 `php-allowurl`（`data://` 包装器回显确认 `allow_url_include=On`；标记串以 base64 形式进探针，避免明文回显误判）、`php-pearcmd`（`pearcmd.php` 包含链可达，只读特征确认、不写文件不执行）、`php-tpl`（Smarty `{php}`/`{math}`、Twig `_self.env`、Blade `@php` 块）。 — @fengqiao(枫桥)
+- 三个类都进深度面序列类表（预算口径与进度条同源），判定一律「先求差、后确认」，探针不含命令/读写/外带语义。 — @fengqiao(枫桥)
 
-#### 白盒纵深：随包 OSV 库（SCA 不再恒 unknown）
+#### 白盒纵深：随包 OSV 库（SCA 不再恒 unknown） — @fengqiao(枫桥)
 
-- 新增 `internal/audit/osvdb/osv_db.json`（`go:embed` 内嵌进二进制，约 1.2MB / 7121 条记录，覆盖 npm / PyPI / Go / Packagist 高频包），SCA 在环境变量与仓库约定路径都取不到库时回退到内嵌库，`osv_source` 标 `embedded:internal/audit/osvdb/osv_db.json`。
-- 生成脚本 `tools/build_osv_db.py`（api.osv.dev 公开 API；只收 SEMVER/ECOSYSTEM 区间，GIT hash 区间整条丢弃）。库外的包仍是 `unknown`（不臆造）。
+- 新增 `internal/audit/osvdb/osv_db.json`（`go:embed` 内嵌进二进制，约 1.2MB / 7121 条记录，覆盖 npm / PyPI / Go / Packagist 高频包），SCA 在环境变量与仓库约定路径都取不到库时回退到内嵌库，`osv_source` 标 `embedded:internal/audit/osvdb/osv_db.json`。 — @fengqiao(枫桥)
+- 生成脚本 `tools/build_osv_db.py`（api.osv.dev 公开 API；只收 SEMVER/ECOSYSTEM 区间，GIT hash 区间整条丢弃）。库外的包仍是 `unknown`（不臆造）。 — @fengqiao(枫桥)
 
-#### 登录爆破：直接识别登录请求（不再只认 `<form>`）
+#### 登录爆破：直接识别登录请求（不再只认 `<form>`） — @fengqiao(枫桥)
 
 「登录爆破经常识别不到登录框」的根因是三条：
 ① `htmlx` 只收 `<form>` 内的 `<input>`，React/Vue 受控组件的登录框（无 `form` 标签）在解析层就不可见；
 ② 爬虫对 `<form>` 未写 `action` 的表单登记成空字符串，引擎侧按空值丢弃；
 ③ 无头渲染得到的 DOM 只合并了链接/脚本，**没有合并表单**——SPA 登录框渲染出来也进不了爆破入口。
 
-- `htmlx.Doc` 新增 `LooseInputs`（`<form>` 之外的输入框），`Doc.HasPassword` 一并计入；同时修掉 `</form>` 之后的输入框被漏扫的区间对齐 bug。
-- 爬虫：空 `action` 按 HTML 语义归一为文档自身 URL；渲染后 DOM 的表单/输入框在静态解析为空时并入；游离密码框也登记为登录表单条目。
-- 新增**登录请求自动识别**（`internal/loginbrute/discover.go`）：解析不到 `<form>` 时（或表单是从游离输入框拼出来的），从页面内联脚本、同域外链脚本（≤4 个、单包 256KB）、游离输入框、常见登录路径推断候选端点，**每个端点发一次「故意错误」凭据探测**确认它确实是登录处理器（401/403/422、登录失败语义、JSON 语义字段），再继续爆破；404/405/5xx、把登录页原样吐回的端点一律否决，候选上限 5 个。
-- 识别到的是 JSON 接口时自动转 JSON 模式（模板由字段名合成）；`415/400` 这种「不收表单体」的明确信号会自动改按 JSON 再探一次并回写编码。
-- 识别过程逐候选写进事件流（`login` 类事件 / `OnDiscover`），CLI 扫完能回看「探了哪些端点、为什么否决」，不再是静默跳过或一句「未解析到登录表单」。
-- 新增开关 `Options.AutoDiscover`（默认开）与接口参数 `/api/loginbrute` 的 `auto_discover`（默认 true，传 false 回到「只认 `<form>`」的旧行为）。
-- 弱口令审计：登录页一个表单都没有时也交给 `loginbrute.Brute`（由它走自动识别），并对登记到的登录入口去重。
+- `htmlx.Doc` 新增 `LooseInputs`（`<form>` 之外的输入框），`Doc.HasPassword` 一并计入；同时修掉 `</form>` 之后的输入框被漏扫的区间对齐 bug。 — @fengqiao(枫桥)
+- 爬虫：空 `action` 按 HTML 语义归一为文档自身 URL；渲染后 DOM 的表单/输入框在静态解析为空时并入；游离密码框也登记为登录表单条目。 — @fengqiao(枫桥)
+- 新增**登录请求自动识别**（`internal/loginbrute/discover.go`）：解析不到 `<form>` 时（或表单是从游离输入框拼出来的），从页面内联脚本、同域外链脚本（≤4 个、单包 256KB）、游离输入框、常见登录路径推断候选端点，**每个端点发一次「故意错误」凭据探测**确认它确实是登录处理器（401/403/422、登录失败语义、JSON 语义字段），再继续爆破；404/405/5xx、把登录页原样吐回的端点一律否决，候选上限 5 个。 — @fengqiao(枫桥)
+- 识别到的是 JSON 接口时自动转 JSON 模式（模板由字段名合成）；`415/400` 这种「不收表单体」的明确信号会自动改按 JSON 再探一次并回写编码。 — @fengqiao(枫桥)
+- 识别过程逐候选写进事件流（`login` 类事件 / `OnDiscover`），CLI 扫完能回看「探了哪些端点、为什么否决」，不再是静默跳过或一句「未解析到登录表单」。 — @fengqiao(枫桥)
+- 新增开关 `Options.AutoDiscover`（默认开）与接口参数 `/api/loginbrute` 的 `auto_discover`（默认 true，传 false 回到「只认 `<form>`」的旧行为）。 — @fengqiao(枫桥)
+- 弱口令审计：登录页一个表单都没有时也交给 `loginbrute.Brute`（由它走自动识别），并对登记到的登录入口去重。 — @fengqiao(枫桥)
 
-#### 白盒纵深：净化器（sanitizer）
+#### 白盒纵深：净化器（sanitizer） — @fengqiao(枫桥)
 
 行级正则不看上下文，`echo htmlspecialchars($_GET['name'])` 照样命中 `PHP-XSS` —— 误报压不下来，规则再多也是噪声。
 
-- 新增按通道分类的 PHP 净化器表（`internal/audit/sanitizer.go`）：`htmlspecialchars`/`htmlentities`/`strip_tags`/`urlencode`/`json_encode` → XSS；`intval`/`floatval`/`abs`/`mysqli_real_escape_string`/`pg_escape_string`/`addslashes` → SQL；`escapeshellarg`/`escapeshellcmd` → 命令；`basename`/`realpath` → 路径；`intval` 亦覆盖 SSRF/重定向。
-- 行级规则判定前先做净化豁免：净化调用被整体抹掉后行内不再含请求参数 → 该参数已被对应通道净化，不报（snippet 仍取原行，可读性不变）。括号未配平时不出手，宁可漏净化也不误删整行。
-- PHP 行级污点（`PHP-TAINT-*`）同步：`$x = htmlspecialchars($_GET['x'])` / `$id = intval(...)` 不再标污点；sink 行里被净化器包裹的变量同样不算污点流入。
-- 净化器只作用于自己那条通道（`escapeshellarg` 不净化 XSS、`htmlspecialchars` 不净化命令），白名单外的函数一律不当净化器。
+- 新增按通道分类的 PHP 净化器表（`internal/audit/sanitizer.go`）：`htmlspecialchars`/`htmlentities`/`strip_tags`/`urlencode`/`json_encode` → XSS；`intval`/`floatval`/`abs`/`mysqli_real_escape_string`/`pg_escape_string`/`addslashes` → SQL；`escapeshellarg`/`escapeshellcmd` → 命令；`basename`/`realpath` → 路径；`intval` 亦覆盖 SSRF/重定向。 — @fengqiao(枫桥)
+- 行级规则判定前先做净化豁免：净化调用被整体抹掉后行内不再含请求参数 → 该参数已被对应通道净化，不报（snippet 仍取原行，可读性不变）。括号未配平时不出手，宁可漏净化也不误删整行。 — @fengqiao(枫桥)
+- PHP 行级污点（`PHP-TAINT-*`）同步：`$x = htmlspecialchars($_GET['x'])` / `$id = intval(...)` 不再标污点；sink 行里被净化器包裹的变量同样不算污点流入。 — @fengqiao(枫桥)
+- 净化器只作用于自己那条通道（`escapeshellarg` 不净化 XSS、`htmlspecialchars` 不净化命令），白名单外的函数一律不当净化器。 — @fengqiao(枫桥)
 
-#### 黑盒纵深：PHP 语义类探针
+#### 黑盒纵深：PHP 语义类探针 — @fengqiao(枫桥)
 
-- 深度面新增 `php-ssti`（Twig / Blade / Smarty 模板表达式求值，5 个探针，含 Blade `{!! !!}`、Blade `@php`、Twig `{% set %}`）与 `php-deser`（PHP 序列化对象 / `phar://` 入口，3 个探针）。
-- 判定一律「先求差、后确认」：乘积/特征必须在基线里没有，且不是探针自身字面量回显；探针只含算术表达式与标记串，不含命令执行/读写/外带语义。
-- 两个类都接进深度面序列类表（预算口径与进度条同源）。
+- 深度面新增 `php-ssti`（Twig / Blade / Smarty 模板表达式求值，5 个探针，含 Blade `{!! !!}`、Blade `@php`、Twig `{% set %}`）与 `php-deser`（PHP 序列化对象 / `phar://` 入口，3 个探针）。 — @fengqiao(枫桥)
+- 判定一律「先求差、后确认」：乘积/特征必须在基线里没有，且不是探针自身字面量回显；探针只含算术表达式与标记串，不含命令执行/读写/外带语义。 — @fengqiao(枫桥)
+- 两个类都接进深度面序列类表（预算口径与进度条同源）。 — @fengqiao(枫桥)
 
-#### 审计豁免（AU-04）
+#### 审计豁免（AU-04） — @fengqiao(枫桥)
 
-- `.sitelens.yml` 新增 `audit.waivers`：规则 ID（精确 / `GO-*` 前缀 / `*` 全通配）+ 文件 glob + 理由 + 可选条数上限（`count`，防止一条配置清空整类规则）。被豁免的发现不进 `findings`，但报告新增 `waived` 段（条数 + 规则/文件/行号/来源/理由），豁免必须可审计。
-- 源码注释支持内联豁免：`sitelens:ignore`（同行）/ `sitelens:ignore-next-line`（下一行），可限定规则（`sitelens:ignore GO-TLS`），未写规则时按不限规则处理。
-- `GO-TLS` / `InsecureSkipVerify` 对本仓既有代码的持续误报，可用 `<repo>/.sitelens.yml` 的 waivers 收口（不再需要 `//nolint:gosec`）。
+- `.sitelens.yml` 新增 `audit.waivers`：规则 ID（精确 / `GO-*` 前缀 / `*` 全通配）+ 文件 glob + 理由 + 可选条数上限（`count`，防止一条配置清空整类规则）。被豁免的发现不进 `findings`，但报告新增 `waived` 段（条数 + 规则/文件/行号/来源/理由），豁免必须可审计。 — @fengqiao(枫桥)
+- 源码注释支持内联豁免：`sitelens:ignore`（同行）/ `sitelens:ignore-next-line`（下一行），可限定规则（`sitelens:ignore GO-TLS`），未写规则时按不限规则处理。 — @fengqiao(枫桥)
+- `GO-TLS` / `InsecureSkipVerify` 对本仓既有代码的持续误报，可用 `<repo>/.sitelens.yml` 的 waivers 收口（不再需要 `//nolint:gosec`）。 — @fengqiao(枫桥)
 
-#### PHP 纵深
+#### PHP 纵深 — @fengqiao(枫桥)
 
-- 白盒规则从 4 条扩到 13 条：新增 `PHP-EVAL` / `PHP-XSS` / `PHP-PATH` / `PHP-UPLOAD` / `PHP-HASH` / `PHP-PREG-E` / `PHP-EXTRACT` / `PHP-SSRF` / `PHP-REDIRECT`，全部带 OWASP 与 CWE 映射。
-- 新增 PHP 行级污点追踪（`PHP-TAINT-<sink>`）：`$_GET/$_POST/$_REQUEST/$_COOKIE` 等 source → `system/eval/include/query/unserialize/file/header` sink，含污点传播与「重新赋常量即清污点」。
-- SCA 新增 `composer.lock` 解析（Packagist 生态，packages / packages-dev）。
-- 黑盒新增 `php://filter` 包装器文件包含探针（深度面，base64 解码后比对 `<?php`/passwd 特征，基线求差），6 条 PHP 专项验证 check（Laravel Telescope / Debugbar、composer installed.json、.user.ini、PHP-FPM 状态页、wp-content/debug.log）。
+- 白盒规则从 4 条扩到 13 条：新增 `PHP-EVAL` / `PHP-XSS` / `PHP-PATH` / `PHP-UPLOAD` / `PHP-HASH` / `PHP-PREG-E` / `PHP-EXTRACT` / `PHP-SSRF` / `PHP-REDIRECT`，全部带 OWASP 与 CWE 映射。 — @fengqiao(枫桥)
+- 新增 PHP 行级污点追踪（`PHP-TAINT-<sink>`）：`$_GET/$_POST/$_REQUEST/$_COOKIE` 等 source → `system/eval/include/query/unserialize/file/header` sink，含污点传播与「重新赋常量即清污点」。 — @fengqiao(枫桥)
+- SCA 新增 `composer.lock` 解析（Packagist 生态，packages / packages-dev）。 — @fengqiao(枫桥)
+- 黑盒新增 `php://filter` 包装器文件包含探针（深度面，base64 解码后比对 `<?php`/passwd 特征，基线求差），6 条 PHP 专项验证 check（Laravel Telescope / Debugbar、composer installed.json、.user.ini、PHP-FPM 状态页、wp-content/debug.log）。 — @fengqiao(枫桥)
 
-#### 其他
+#### 其他 — @fengqiao(枫桥)
 
-- `update-nvd feed` 完整刷新 2002–2026 年度数据：435,138 条 CVE，25/25 年度 Feed 成功，19,586 条 NVD Rejected 记录按规则跳过；最新记录为 `CVE-2026-160603`（2026-12-28）。快照 SHA-256：`7c1fd55353585effc1d80efec9ba65a0382537b8a9e2cde3e7b379f308457957`。
-- `/api/stats` 的 NVD 数量此前只统计已解码索引；索引按需加载时会把已存在的快照误报为 0。现在只读取 gzip JSON 头部的 `count` 字段显示准确规模，不解码整库；设置页说明同步修正。
-- 桌面端本机快照已更新到用户数据目录，配置明确指向新文件；原快照与配置均留有备份。此维护提交先同步到源码主分支，当前已发布的 v5.3.4 安装包尚未重打包。
+- `update-nvd feed` 完整刷新 2002–2026 年度数据：435,138 条 CVE，25/25 年度 Feed 成功，19,586 条 NVD Rejected 记录按规则跳过；最新记录为 `CVE-2026-160603`（2026-12-28）。快照 SHA-256：`7c1fd55353585effc1d80efec9ba65a0382537b8a9e2cde3e7b379f308457957`。 — @fengqiao(枫桥)
+- `/api/stats` 的 NVD 数量此前只统计已解码索引；索引按需加载时会把已存在的快照误报为 0。现在只读取 gzip JSON 头部的 `count` 字段显示准确规模，不解码整库；设置页说明同步修正。 — @fengqiao(枫桥)
+- 桌面端本机快照已更新到用户数据目录，配置明确指向新文件；原快照与配置均留有备份。此维护提交先同步到源码主分支，当前已发布的 v5.3.4 安装包尚未重打包。 — @fengqiao(枫桥)
 
 ## v5.3.4（2026-12-28）
 

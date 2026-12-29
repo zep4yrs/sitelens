@@ -30,6 +30,10 @@
 | Linux 桌面 | `dist/wails/SiteLens_<ver>_<arch>.deb`、`dist/wails/linux-<arch>/SiteLens/` | Linux x64/arm64 | 🚧 可构建（CI 已验证 amd64 构建+deb） | 未签名（GPG 待） | ELF 魔数、壳/引擎版本一致、engine/data 存在 |
 | macOS 桌面 | `dist/wails/SiteLens_<ver>_<arch>.dmg`、`SiteLens.app` | macOS arm64/x64 | 🚧 代码已移植，待 macOS 实机验证 | 计划 Developer ID + 公证 | Mach-O 魔数、壳/引擎版本一致 |
 
+> 发行说明与 `CHANGELOG.md` 的**每条改动末尾署作者**：`— @nickname(昵称)`。
+> 平台把提交 author 统一记成仓库身份，看不出谁写的；不署名就只能靠翻 PR 记录。
+> 署名口径（按仓库现状）：NPC 出的改动记 `@fengqiao(枫桥)`，外部贡献记 `@Planto-AI(Rey)`，双方各自独立的改动都记。
+
 ## 3. 检查项（`check.ps1` 实现）
 
 | 编号 | 检查 | 失败级别 | 说明 |
