@@ -223,6 +223,12 @@ main:
               # mingw：引擎 CGO 构建（白盒 AST），build-engine.js 会优先走
               # Linux + x86_64-w64-mingw32-gcc 交叉编译路径
               apt-get install -y -qq --no-install-recommends gcc-mingw-w64-x86-64 >/dev/null
+              # .NET SDK：release_local.sh 用 dotnet publish 打包自写安装器与卸载器。
+              # 镜像里没有 .NET，不装会在打包那一步 dotnet: command not found（5.3.4/5.3.5
+              # 三次 tag 构建全部卡在这，Release 只剩下没有附件的空壳）。重试 3 次。
+              for i in 1 2 3; do curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh && bash /tmp/dotnet-install.sh --channel 8.0 --install-dir "$HOME/.dotnet" --no-path && break; echo "× .NET SDK 安装失败（第 $i/3 次），10s 后重试"; sleep 10; done
+              test -x "$HOME/.dotnet/dotnet" || { echo "× .NET SDK 安装 3 次均失败：检查 dot.net 可达性"; exit 1; }
+              export DOTNET_CLI_TELEMETRY_OPTOUT=1 PATH="$HOME/.dotnet:$PATH"
               export USE_SYSTEM_WINE=true WINEARCH=win64 WINEDEBUG=-all
               xvfb-run -a wineboot --init >/dev/null 2>&1 || true
               # 1) Windows 安装包（壳 + 引擎 + NSIS；只构建，不在这里上传）
