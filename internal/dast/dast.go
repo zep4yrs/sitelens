@@ -690,10 +690,19 @@ func (r *Runner) RunForms(targets []FormTarget) []Finding {
 			}
 		}
 		baseBody := ""
+		baseStatus := 0
 		if base := r.benignFormPost(p.ft.Action, baseData); base != nil {
 			baseBody = strings.ToLower(base.Body)
+			baseStatus = base.Status
 		}
 		tick(label)
+		// 表单通道同样要带基线状态码 + 报错状态差分开关：POST 表单型
+		// 注入（sqli-labs Less-11..16）在 display_errors=off 时只回一个
+		// 空 500，正文没有任何 SQL 报错特征——此前 probeJudge 拿到的
+		// Target 里 Status=0 / ErrorStatus=false，状态差分通道恒不成立，
+		// 这类关卡一条 SQLi 都报不出来。
+		ftgt := Target{URL: p.ft.Action, Param: p.field,
+			Status: baseStatus, ErrorStatus: r.errorStatusEnabled()}
 
 		formCases := []struct {
 			kind   string
@@ -742,7 +751,7 @@ func (r *Runner) RunForms(targets []FormTarget) []Finding {
 				if resp == nil {
 					continue
 				}
-				hit := probeJudge(pc.kind, resp, baseBody, Target{URL: p.ft.Action, Param: p.field}, value)
+				hit := probeJudge(pc.kind, resp, baseBody, ftgt, value)
 				if hit == nil {
 					continue
 				}
