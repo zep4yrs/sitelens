@@ -1514,6 +1514,12 @@ window.exportHits = function () {
   var left = document.getElementById("tw-left");
   if (!split || !left) return;
   var st = window.__slSplitState || (window.__slSplitState = { on: false, x: 0, w: 0 });
+  // 字号档位走 html{zoom}（见 app.css 的 html[data-fs]）：rect 是缩放后的值，
+  // clientX 差值是屏幕像素、style.width 是不缩放的 CSS 像素，两者必须除以 zoom 才能对上。
+  function splitZoom() {
+    var z = parseFloat(window.getComputedStyle(document.documentElement).zoom);
+    return z > 0 ? z : 1;
+  }
   try {
     var saved = parseInt(localStorage.getItem("tw-left-w") || "", 10);
     if (saved >= 240 && saved <= 520) left.style.width = saved + "px";
@@ -1527,7 +1533,9 @@ window.exportHits = function () {
   if (window.__slSplitMove) document.removeEventListener("mousemove", window.__slSplitMove);
   window.__slSplitMove = function (e) {
     if (!st.on) return;
-    left.style.width = Math.min(520, Math.max(240, st.w + e.clientX - st.x)) + "px";
+    var z = splitZoom();
+    var next = (st.w + e.clientX - st.x) / z;
+    left.style.width = Math.min(520, Math.max(240, next)) + "px";
   };
   document.addEventListener("mousemove", window.__slSplitMove);
   if (window.__slSplitUp) document.removeEventListener("mouseup", window.__slSplitUp);
@@ -1536,7 +1544,7 @@ window.exportHits = function () {
     st.on = false;
     split.classList.remove("on");
     document.body.style.cursor = "";
-    try { localStorage.setItem("tw-left-w", String(left.getBoundingClientRect().width)); } catch (e) {}
+    try { localStorage.setItem("tw-left-w", String(Math.round(left.getBoundingClientRect().width / splitZoom()))); } catch (e) {}
   };
   document.addEventListener("mouseup", window.__slSplitUp);
 })();

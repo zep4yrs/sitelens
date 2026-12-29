@@ -37,6 +37,14 @@ type advField struct {
 	URL bool `json:"url,omitempty"`
 	// Reboot 为真表示该项需重启引擎才生效（页面标「重启生效」）。
 	Reboot bool `json:"reboot,omitempty"`
+	// Default 内置默认值（配置缺省时的取值），设置页「恢复默认」用。
+	// 不是当前值 —— 当前值在 GET 的 advanced 段里。
+	Default any `json:"default"`
+	// Tier 档位：1=基础（平铺）/ 2=进阶（按组折叠）/ 3=专家（默认整块隐藏）。
+	// 99 项各自在 advTiers 表里显式标档，漏标会被 TestAdvancedFieldsTiered 拦下。
+	Tier int `json:"tier"`
+	// Danger 为真：放宽安全闸或主动对外发送数据，必属 T3。
+	Danger bool `json:"danger,omitempty"`
 
 	ptr func(*config.Config) any // 取字段地址（*int / *bool / *string / *[]string）
 }
@@ -68,8 +76,156 @@ func advList(key, group, label, hint string, p func(*config.Config) *[]string) a
 	return advField{Key: key, Group: group, Label: label, Hint: hint, Kind: advKindList, ptr: func(c *config.Config) any { return p(c) }}
 }
 
-// advFields 高级设置白名单（顺序即页面渲染顺序）。
+// advFields 高级设置白名单（顺序即页面渲染顺序），带档位与默认值。
 func advFields() []advField {
+	fields := advFieldList()
+	def := config.Default()
+	for i := range fields {
+		f := &fields[i]
+		f.Tier = advTiers[f.Key]
+		f.Danger = advDanger[f.Key]
+		f.Default = advValue(*f, def)
+	}
+	return fields
+}
+
+// advTiers 档位表（Issue #113 分档设计，见 PR 描述）。
+//
+//	T1 基础：从 advanced 里提到平铺区的四个高频项；
+//	T2 进阶：资源上限、并发、超时、各探测开关 —— 按组折叠；
+//	T3 专家：放宽安全闸、主动外发、执行外部路径、默认关的发包探测 —— 默认整块隐藏。
+var advTiers = map[string]int{
+	// T1
+	"crawler.max_depth":   1,
+	"scan.max_concurrent": 1,
+	"scan.rate_mode":      1,
+	"checks.level":        1,
+
+	// T3
+	"scan.resolve":               3,
+	"scan.allow_hosts":           3,
+	"scan.user_agent":            3,
+	"active.dir_bypass_403":      3,
+	"oob.enabled":                3,
+	"oob.mode":                   3,
+	"oob.callback":               3,
+	"oob.csv_path":               3,
+	"oob.token_host":             3,
+	"oob.max_probes":             3,
+	"ssrf.beacon_enabled":        3,
+	"ssrf.beacon_base":           3,
+	"ssrf.max_probes":            3,
+	"batch.webhook_url":          3,
+	"batch.use_worker_pool":      3,
+	"feedback.endpoint":          3,
+	"dast.deep_probes":           3,
+	"dast.proto":                 3,
+	"dast.deser":                 3,
+	"dast.logic":                 3,
+	"dast.upload":                3,
+	"dast.idor":                  3,
+	"crawler.headless_exec_path": 3,
+	"checks.nuclei_dir":          3,
+	"checks.plugin_dir":          3,
+	"active.wordlist_dir":        3,
+	"ml.assets_dir":              3,
+	"ml.onnxrt_dll":              3,
+	"web.shutdown_sec":           3,
+
+	// T2（其余全部显式列出，漏标即测试红）
+	"scan.rate_max_rps":                  2,
+	"scan.opsec":                         2,
+	"scan.preflight":                     2,
+	"scan.deep":                          2,
+	"scan.max_hops":                      2,
+	"scan.max_body_mb":                   2,
+	"scan.max_memory_mb":                 2,
+	"scan.pages_retained":                2,
+	"crawler.headless_all_pages":         2,
+	"crawler.auth_max_pages":             2,
+	"crawler.post_login_max_pages":       2,
+	"crawler.post_login_max_anon_checks": 2,
+	"checks.workers":                     2,
+	"dast.max_params":                    2,
+	"dast.max_probes_per_class":          2,
+	"dast.blind_threshold_ms":            2,
+	"dast.sleep_seconds":                 2,
+	"dast.max_url_len":                   2,
+	"dast.max_requests":                  2,
+	"dast.time_blind":                    2,
+	"dast.bool_blind":                    2,
+	"dast.cmd_inject":                    2,
+	"dast.crlf":                          2,
+	"dast.error_status":                  2,
+	"dast.random_diff":                   2,
+	"dast.stored_xss":                    2,
+	"dast.cache_hygiene":                 2,
+	"dast.weak_cookie":                   2,
+	"dast.captcha_replay":                2,
+	"dast.authz_bypass":                  2,
+	"dast.api_audit":                     2,
+	"dast.crypto_probe":                  2,
+	"dast.upload_bypass":                 2,
+	"batch.max_urls":                     2,
+	"batch.workers":                      2,
+	"audit.max_files":                    2,
+	"audit.max_file_kb":                  2,
+	"audit.max_archive_mb":               2,
+	"audit.max_findings_per_rule":        2,
+	"audit.ast_enabled":                  2,
+	"active.dir_max_paths":               2,
+	"active.sub_max_words":               2,
+	"active.sub_workers":                 2,
+	"active.shell_max_paths":             2,
+	"active.fp_max_requests":             2,
+	"active.takeover_max":                2,
+	"active.probe_workers":               2,
+	"active.probe_timeout_ms":            2,
+	"netsec.tls_timeout_sec":             2,
+	"netsec.mail_check":                  2,
+	"store.max_records":                  2,
+	"store.archive_keep":                 2,
+	"intel.search_limit":                 2,
+	"intel.update_hours":                 2,
+	"web.history_limit":                  2,
+	"web.history_cap":                    2,
+	"modules.subdomain":                  2,
+	"modules.dir_scan":                   2,
+	"modules.webshell":                   2,
+	"modules.service_probe":              2,
+	"modules.netsec":                     2,
+	"modules.browser_ua":                 2,
+	"modules.passive":                    2,
+	"modules.active_fp":                  2,
+	"modules.weak_audit":                 2,
+	"feedback.timeout":                   2,
+}
+
+// advDanger 危险项（放宽安全闸 / 主动外发 / 执行外部文件），必须全部落在 T3。
+var advDanger = map[string]bool{
+	"scan.resolve":               true,
+	"scan.allow_hosts":           true,
+	"scan.user_agent":            true,
+	"active.dir_bypass_403":      true,
+	"oob.enabled":                true,
+	"oob.callback":               true,
+	"oob.token_host":             true,
+	"oob.csv_path":               true,
+	"ssrf.beacon_enabled":        true,
+	"ssrf.beacon_base":           true,
+	"batch.webhook_url":          true,
+	"batch.use_worker_pool":      true,
+	"feedback.endpoint":          true,
+	"crawler.headless_exec_path": true,
+	"checks.nuclei_dir":          true,
+	"checks.plugin_dir":          true,
+	"active.wordlist_dir":        true,
+	"ml.assets_dir":              true,
+	"ml.onnxrt_dll":              true,
+}
+
+// advFieldList 白名单条目（未标档，advFields 补 Tier/Default）。
+func advFieldList() []advField {
 	const (
 		gScan    = "扫描（scan）"
 		gCrawl   = "爬取（crawler）"
@@ -237,11 +393,9 @@ func advIndex() map[string]*advField {
 	return m
 }
 
-// advancedSchema 返回给前端的字段元数据（不含取值）。
+// advancedSchema 返回给前端的字段元数据（含档位与默认值，不含当前取值）。
 func advancedSchema() []advField {
-	fields := advFields()
-	// 去掉内部的 ptr 闭包不需要处理：json 不序列化未导出字段。
-	return fields
+	return advFields()
 }
 
 // advancedState 取当前配置在高级白名单上的取值（GET /api/settings 的 advanced 段）。
@@ -290,9 +444,6 @@ func advCoerce(f advField, raw any) (any, error) {
 		}
 		if n < f.Min || n > f.Max {
 			return nil, fmt.Errorf("%s 应在 %d 到 %d 之间", label, f.Min, f.Max)
-		}
-		if f.ptr(config.Default()) != nil {
-			// 需要区分 *int 与 *int64：用类型 switch 落到各自的 setter
 		}
 		return n, nil
 	case advKindBool:

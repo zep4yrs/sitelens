@@ -317,3 +317,94 @@ func TestSettingsZeroValuesNotLostNorOverwritten(t *testing.T) {
 		t.Errorf("字段缺省时 scan.rate_interval_ms 被改：%d", got)
 	}
 }
+
+// TestAdvancedFieldsTiered 档位契约（Issue #113 分档设计）：
+//  1. 每个白名单字段都必须显式标档（1/2/3），且档位表里不许多出未知键；
+//  2. 危险项必须全在 T3 —— 放宽安全闸 / 主动外发的东西不许挂在人人可见的档位；
+//  3. 每个字段必须带 default（设置页「恢复默认」的数据来源），且不带当前值；
+//  4. 三档都要有内容（T1 平铺、T2 折叠、T3 默认隐藏）。
+func TestAdvancedFieldsTiered(t *testing.T) {
+	fields := advFields()
+	if len(fields) == 0 {
+		t.Fatal("advFields 为空")
+	}
+	var t1, t2, t3, danger int
+	for _, f := range fields {
+		if f.Tier != 1 && f.Tier != 2 && f.Tier != 3 {
+			t.Errorf("%s 未标档（tier=%d）", f.Key, f.Tier)
+		}
+		if f.Danger {
+			danger++
+			if f.Tier != 3 {
+				t.Errorf("%s 标了 danger 却不在 T3（tier=%d）", f.Key, f.Tier)
+			}
+		}
+		if f.Default == nil {
+			t.Errorf("%s 缺 default", f.Key)
+		}
+		switch f.Tier {
+		case 1:
+			t1++
+		case 2:
+			t2++
+		case 3:
+			t3++
+		}
+	}
+	if t1 == 0 || t2 == 0 || t3 == 0 {
+		t.Errorf("三档都要有内容：T1=%d T2=%d T3=%d", t1, t2, t3)
+	}
+	if danger == 0 {
+		t.Error("danger 项一个都没有，档位表可疑")
+	}
+	// 档位表键集合必须与白名单完全一致（多一个键 = 表写错了没人发现）。
+	keys := map[string]bool{}
+	for _, f := range fields {
+		keys[f.Key] = true
+	}
+	for k := range advTiers {
+		if !keys[k] {
+			t.Errorf("advTiers 含白名单里不存在的键：%s", k)
+		}
+	}
+	for k := range advDanger {
+		if !keys[k] {
+			t.Errorf("advDanger 含白名单里不存在的键：%s", k)
+		}
+	}
+}
+
+// TestAdvancedSchemaCarriesTierAndDefault GET /api/settings 的字段元数据要带
+// tier/danger/default，前端分档与「恢复默认」全靠它；且不得把当前值塞进元数据。
+func TestAdvancedSchemaCarriesTierAndDefault(t *testing.T) {
+	_, api := newServer(t)
+	code, body := getJSON(t, api.URL+"/api/settings")
+	if code != 200 {
+		t.Fatalf("GET /api/settings = %d", code)
+	}
+	fields, _ := body["advanced_fields"].([]any)
+	seen := map[string]bool{}
+	for _, raw := range fields {
+		f, _ := raw.(map[string]any)
+		key, _ := f["key"].(string)
+		if key == "" {
+			t.Errorf("字段元数据缺 key：%v", raw)
+			continue
+		}
+		seen[key] = true
+		tier, ok := f["tier"].(float64)
+		if !ok || tier < 1 || tier > 3 {
+			t.Errorf("%s 元数据 tier 非法：%v", key, f["tier"])
+		}
+		if _, ok := f["default"]; !ok {
+			t.Errorf("%s 元数据缺 default", key)
+		}
+		// 元数据不该带当前值（当前值在 advanced 段）。
+		if _, bad := f["value"]; bad {
+			t.Errorf("%s 元数据不应带 value", key)
+		}
+	}
+	if !seen["crawler.max_depth"] || !seen["dast.idor"] || !seen["scan.resolve"] {
+		t.Errorf("字段表缺关键键：%v", seen)
+	}
+}
