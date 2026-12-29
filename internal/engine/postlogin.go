@@ -104,6 +104,7 @@ func (e *Engine) runPostLoginScan(cfg *config.Config, opts Options, baseURL, log
 	sessOpts := opts
 	sessOpts.AuthCookie = cookie
 	sc := e.newClientWith(cfg, sessOpts)
+	defer sc.Close() // 复扫结束释放连接池（带会话客户端只在本次复扫内有效）
 
 	// 1) 带会话从首页重新浅爬
 	homeURL := baseURL

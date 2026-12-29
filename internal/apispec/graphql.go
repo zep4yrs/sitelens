@@ -80,6 +80,7 @@ func DiscoverGraphQL(endpoint string, opts ...DiscoverOptions) (*Spec, error) {
 		Resolve:      opt.Resolve,
 		AllowedHosts: opt.AllowedHosts,
 	})
+	defer client.Close() // 单次 introspection 客户端：用完即释放 idle 连接
 	resp, err := client.PostJSON(u.String(), string(reqBody))
 	if err != nil {
 		return nil, fmt.Errorf("apispec: GraphQL introspection 失败: %w", err)
