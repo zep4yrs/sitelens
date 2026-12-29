@@ -187,7 +187,7 @@
     // expand/collapse, never on the per-frame pointer or idle animation path.
     function setCompact(next, animate) {
       const parts = animate && !quiet() && button.animate ?
-        all(".sl-art,.sl-wordmark,.empty-title,.wb-hero-actions,.wb-hero-recent",hero) : [];
+        all(".sl-art,.sl-wordmark,.empty-title,.empty-desc,.wb-hero-actions,.wb-hero-recent",hero) : [];
       const before = parts.map(el => el.getBoundingClientRect());
       cancelLayout();
       compact = next;
