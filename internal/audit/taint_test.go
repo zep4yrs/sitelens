@@ -75,3 +75,34 @@ os.system("echo " + q)
 		t.Fatalf("Run 应包含 TAINT 发现: %+v", rep.Findings)
 	}
 }
+
+// TestPythonTaintPropagationAndAssignedSink 验证 Python 变量间传播、重赋常量清污点，
+// 以及 `y = eval(input())` / `y = eval(b)` 等带返回值赋值语句正常命中。
+func TestPythonTaintPropagationAndAssignedSink(t *testing.T) {
+	src := `import os
+raw = input("cmd: ")
+cmd = "echo " + raw
+res = os.system(cmd)
+direct = eval(input("expr: "))
+clean = input("x: ")
+clean = "safe_const"
+eval(clean)
+`
+	fs := taintFile("p.py", strings.Split(src, "\n"))
+	byLine := map[int]Finding{}
+	for _, f := range fs {
+		byLine[f.Line] = f
+		if f.OWASP == "" {
+			t.Errorf("Python TAINT 发现缺 OWASP 映射: %+v", f)
+		}
+	}
+	if byLine[4].Rule != "TAINT-os.system" || byLine[4].Match != "cmd" {
+		t.Errorf("第 4 行经变量传播的 os.system 应命中: %+v", fs)
+	}
+	if byLine[5].Rule != "TAINT-eval" {
+		t.Errorf("第 5 行 y = eval(input()) 应命中 TAINT-eval: %+v", fs)
+	}
+	if _, ok := byLine[8]; ok {
+		t.Errorf("第 8 行重赋常量后不应再报: %+v", byLine[8])
+	}
+}

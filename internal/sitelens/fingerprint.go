@@ -90,19 +90,18 @@ type compiledTech struct {
 // pattern 字面量或正则的单个匹配模式。
 type pattern struct {
 	re       *regexp.Regexp // isLit=false 时可用
-	gate     string         // isLit=false 时：正则必然包含的最长字面量（小写预筛）
-	gateTree *gateNode      // isLit=false 时：正文通道必含字面量条件树（见 gate.go）
+	gateTree *gateNode      // isLit=false 时：语法树推导的必含字面量条件树（见 gate.go）
 	lit      string         // isLit=true 时的小写子串
 	raw      string         // 原始文本（证据显示用）
 	isLit    bool
 }
 
 // compilePats 编译模式组：无正则元字符的按字面量快路径处理；
-// 正则模式提取字面量门控（gate），门不命中即跳过正则执行。
+// 正则模式经语法树推导必含字面量条件树（gateTree），条件不成立即跳过正则执行。
 // 编译失败的模式跳过不 panic——社区指纹库（千级条目）里个别
 // RE2 不支持的形态（反向引用/环视）不该炸掉整个扫描进程。
 func compilePats(patterns []string) []pattern {
-	return compilePatsMode(patterns, false, nil)
+	return compilePatsMode(patterns, false, nil, nil)
 }
 
 // compilePatsMode exact=true 时全部按字面量精确包含处理（EHole 等
@@ -110,7 +109,7 @@ func compilePats(patterns []string) []pattern {
 // intern 非 nil 时按原始 pattern 串复用已编译正则：同一指纹库内 1980 条
 // 正则 pattern 实为 1759 条唯一模式，复用 *regexp.Regexp 还能让单次 Match
 // 内的正文正则结果缓存跨技术命中（缓存以 *regexp.Regexp 为键）。
-func compilePatsMode(patterns []string, exact bool, intern map[string]pattern) []pattern {
+func compilePatsMode(patterns []string, exact bool, intern map[string]pattern, gateCache map[string]*gateNode) []pattern {
 	out := make([]pattern, 0, len(patterns))
 	for _, p := range patterns {
 		if p == "" {
@@ -127,31 +126,12 @@ func compilePatsMode(patterns []string, exact bool, intern map[string]pattern) [
 			}
 		}
 		if re, err := regexp.Compile("(?i)" + p); err == nil {
-			pat := pattern{re: re, raw: p, gate: literalGate(p)}
+			pat := pattern{re: re, raw: p, gateTree: gateTreeFor(p, gateCache)}
 			if intern != nil {
 				intern[p] = pat
 			}
 			out = append(out, pat)
 		}
-	}
-	return out
-}
-
-func compilePatsLegacy(patterns []string) []pattern {
-	out := make([]pattern, 0, len(patterns))
-	for _, p := range patterns {
-		if p == "" {
-			continue
-		}
-		if isSimpleLiteral(p) {
-			out = append(out, pattern{lit: strings.ToLower(p), raw: p, isLit: true})
-			continue
-		}
-		re, err := regexp.Compile("(?i)" + p)
-		if err != nil {
-			continue
-		}
-		out = append(out, pattern{re: re, raw: p, gate: literalGate(p)})
 	}
 	return out
 }
@@ -174,56 +154,14 @@ func (p pattern) findIn(s, sLow string) (string, []string) {
 		}
 		return "", nil
 	}
-	if p.gate != "" && !strings.Contains(sLow, p.gate) {
-		return "", nil // 字面量门控：正则必然含该子串，门不过直接跳过
+	if p.gateTree != nil && p.gateTree.missIn(sLow) {
+		return "", nil // 语法树必含字面量门控：条件不成立直接跳过
 	}
 	m := p.re.FindStringSubmatch(s)
 	if m == nil {
 		return "", nil
 	}
 	return m[0], m
-}
-
-// literalGate 提取正则中必然出现在匹配结果里的最长字面量运行。
-// 保守策略：遇元字符结束当前运行；(…) […] {…} 整段跳过（其中内容
-// 不保证逐字出现）；转义字符取字面量。短于 3 字节不设门控。
-func literalGate(p string) string {
-	var best, cur []byte
-	flush := func() {
-		if len(cur) > len(best) {
-			best = append(best[:0], cur...)
-		}
-		cur = cur[:0]
-	}
-	for i := 0; i < len(p); i++ {
-		switch c := p[i]; c {
-		case '\\':
-			i++
-			if i < len(p) {
-				cur = append(cur, p[i])
-			}
-		case '.', '+', '*', '?', '|', '^', '$', ')':
-			flush()
-		case '(', '[', '{':
-			flush()
-			close := byte(')')
-			if c == '[' {
-				close = ']'
-			} else if c == '{' {
-				close = '}'
-			}
-			for i < len(p) && p[i] != close {
-				i++
-			}
-		default:
-			cur = append(cur, c)
-		}
-	}
-	flush()
-	if len(best) < 3 {
-		return ""
-	}
-	return strings.ToLower(string(best))
 }
 
 // Hit 一次指纹命中。
@@ -271,41 +209,38 @@ func loadFrom(data json.RawMessage) ([]*compiledTech, error) {
 		if !ok {
 			continue // 规则格式不符的指纹跳过，不阻塞加载
 		}
-		ct := &compiledTech{tech: &Technology{Name: t.Name, Cats: t.Cats, Conf: t.Conf}}
+		ct := &compiledTech{tech: &Technology{Name: t.Name, Cats: t.Cats, Conf: t.Conf, Website: t.Website}}
 		for name, pats := range rules.Headers {
-			if ps := compilePatsMode(pats, t.Exact, intern); len(ps) > 0 {
+			if ps := compilePatsMode(pats, t.Exact, intern, gateCache); len(ps) > 0 {
 				if ct.headers == nil {
 					ct.headers = make(map[string][]pattern)
 				}
 				ct.headers[strings.ToLower(unescapeName(name))] = ps
 			}
 		}
-		ct.cookies = compilePatsMode(rules.Cookies, t.Exact, intern)
+		ct.cookies = compilePatsMode(rules.Cookies, t.Exact, intern, gateCache)
 		for name, p := range rules.Meta {
 			if p == "" {
+				continue
+			}
+			// 键名是 meta 名而非正则：反转义历史导出中的 \. \- 序列。
+			// 值仍按正则处理（含简单字面量）；编译失败跳过不 panic。
+			raw := p
+			re, err := regexp.Compile("(?i)" + raw)
+			if err != nil {
 				continue
 			}
 			if ct.meta == nil {
 				ct.meta = make(map[string]pattern)
 			}
-			// 键名是 meta 名而非正则：反转义历史导出中的 \. \- 序列。
-			// 值仍按正则处理（含简单字面量）。门控只用语法树条件树：旧
-			// literalGate 会把 `\s`/`\d` 之类转义当字面量字符（WordPress 的
-			// `WordPress\s*([\d.]+)?` 会推出 "wordpresss"），而 meta 通道历史上
-			// 没有门控，套用旧门会改变判定（实测漏 WordPress）。
-			raw := p
 			ct.meta[strings.ToLower(unescapeName(name))] = pattern{
-				re: regexp.MustCompile("(?i)" + raw), raw: raw,
+				re: re, raw: raw,
 				gateTree: gateTreeFor(raw, gateCache),
 			}
 		}
-		ct.html = compilePatsMode(rules.HTML, t.Exact, intern)
-		ct.src = compilePatsMode(rules.Scripts.Src, false, intern)
-		ct.inline = compilePatsMode(rules.Scripts.Content, false, intern)
-		// 正文通道（html/inline）正则挂「必含字面量」条件树：加载期推导一次，
-		// 匹配期只做字面量存在性判定，避免在 40KB 正文上白跑 NFA。
-		attachGateTrees(ct.html, gateCache)
-		attachGateTrees(ct.inline, gateCache)
+		ct.html = compilePatsMode(rules.HTML, t.Exact, intern, gateCache)
+		ct.src = compilePatsMode(rules.Scripts.Src, false, intern, gateCache)
+		ct.inline = compilePatsMode(rules.Scripts.Content, false, intern, gateCache)
 		ct.iconHashes = rules.IconHash
 		ct.usable = len(ct.headers) > 0 || len(ct.cookies) > 0 ||
 			len(ct.meta) > 0 || len(ct.html) > 0 ||
@@ -336,6 +271,8 @@ type matchCtx struct {
 	hdrVal      map[string]string              // 小写头名 → 原始头值（对齐 EqualFold 取头语义）
 	hdrLow      map[string]string              // 小写头名 → 小写头值
 	hdrList     []headerPair                   // 通配头分支：原始头名/值/小写值
+	cookieLow   []string                       // Cookie 名小写缓存（支持直接构造 Evidence 的混合大小写）
+	srcLow      []string                       // 外链脚本 URL 小写缓存（匹配字面量/门控用）
 	metaPresent map[string]func(string) bool   // meta 名 → 该 meta 内容的小写字面量存在性判定
 }
 
@@ -363,6 +300,18 @@ func newMatchCtx(ev *Evidence) *matchCtx {
 				mc.hdrLow[lk] = low
 			}
 			mc.hdrList = append(mc.hdrList, headerPair{name: k, val: v, low: low})
+		}
+	}
+	if len(ev.CookieNames) > 0 {
+		mc.cookieLow = make([]string, len(ev.CookieNames))
+		for i, cn := range ev.CookieNames {
+			mc.cookieLow[i] = strings.ToLower(cn)
+		}
+	}
+	if len(ev.ScriptSrcs) > 0 {
+		mc.srcLow = make([]string, len(ev.ScriptSrcs))
+		for i, src := range ev.ScriptSrcs {
+			mc.srcLow[i] = strings.ToLower(src)
 		}
 	}
 	if len(ev.Metas) > 0 {
@@ -471,8 +420,8 @@ func (ct *compiledTech) match(ev *Evidence, mc *matchCtx) (string, string, bool)
 	}
 	if len(ct.cookies) > 0 {
 		for _, p := range ct.cookies {
-			for _, cn := range ev.CookieNames {
-				if text, subs := p.findIn(cn, cn); text != "" {
+			for i, cn := range ev.CookieNames {
+				if text, subs := p.findIn(cn, mc.cookieLow[i]); text != "" {
 					return fmt.Sprintf("cookie %s", cn), versionFromMatch(subs), true
 				}
 			}
@@ -548,16 +497,6 @@ func (ct *compiledTech) match(ev *Evidence, mc *matchCtx) (string, string, bool)
 			return fmt.Sprintf("关键词 %s", truncate(strongSeen[0], 40)), "", true
 		}
 		_ = fallback // 仅弱/单条产品名证据不足以识别，继续其它通道
-		if len(ct.src) > 0 {
-			for _, p := range ct.src {
-				for _, src := range ev.ScriptSrcs {
-					if text, subs := p.findIn(src, src); text != "" {
-						return fmt.Sprintf("src %s", truncate(src, 80)),
-							versionFromMatch(subs), true
-					}
-				}
-			}
-		}
 		if len(ct.inline) > 0 {
 			for _, p := range ct.inline {
 				if !p.isLit && p.gateMiss(mc.gatePresent) {
@@ -565,6 +504,18 @@ func (ct *compiledTech) match(ev *Evidence, mc *matchCtx) (string, string, bool)
 				}
 				if text, subs := mc.findBodyPattern(p, ev.Body); text != "" {
 					return fmt.Sprintf("内联JS %s", truncate(text, 40)),
+						versionFromMatch(subs), true
+				}
+			}
+		}
+	}
+	// 外链脚本 src 通道独立于 html/inline：仅配置 scripts.src 的指纹
+	// （如 Alpine.js 等）也必须能正常参与匹配，且门控/字面量基于小写 URL。
+	if len(ct.src) > 0 {
+		for _, p := range ct.src {
+			for i, src := range ev.ScriptSrcs {
+				if text, subs := p.findIn(src, mc.srcLow[i]); text != "" {
+					return fmt.Sprintf("src %s", truncate(src, 80)),
 						versionFromMatch(subs), true
 				}
 			}

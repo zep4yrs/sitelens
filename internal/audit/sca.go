@@ -17,8 +17,9 @@
 //	           "ecosystem":"Go","package":"golang.org/x/text",
 //	           "affected":">=0.3.0,<0.3.8"}]}
 //
-// affected 为空 = 该系统/包的所有版本受影响；否则复用 versioncmp.VersionIn
-// 的区间语法（>=x,<y / <=x / =x 等）。
+// affected 为 "*" 表示该生态/包的所有版本受影响；为空视为影响范围未知，
+// 不盲目命中（防止缺区间记录对所有已修复版本误报）；其余复用
+// versioncmp.VersionIn 的区间语法（>=x,<y / <=x / =x 等）。
 package audit
 
 import (
@@ -27,6 +28,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -176,7 +178,9 @@ func ScanDependencies(root string) *SCAReport {
 			if !scaSamePackage(rec, *d) {
 				continue
 			}
-			if rec.Affected != "" && !versioncmp.VersionIn(d.Version, rec.Affected) {
+			// 仅显式 "*" 或合法受影响区间才判定命中；affected 为空表示区间缺失，
+			// 不再盲目通配所有版本（避免已修复版本产生大面积误报）。
+			if strings.TrimSpace(rec.Affected) == "" || !versioncmp.VersionIn(d.Version, rec.Affected) {
 				continue
 			}
 			d.Vulns = append(d.Vulns, SCAVuln{
@@ -204,7 +208,19 @@ func ScanDependencies(root string) *SCAReport {
 	return rep
 }
 
-// scaSamePackage 依赖与本地库记录是否同一生态+包名。
+var pypiNormRe = regexp.MustCompile(`[-_.]+`)
+
+// normalizePackageName 按生态归一化包名：PyPI 遵循 PEP 503 将连续 `-` / `_` / `.`
+// 折为单个 `-`，其余生态按小写匹配。
+func normalizePackageName(eco, name string) string {
+	n := strings.ToLower(strings.TrimSpace(name))
+	if strings.EqualFold(strings.TrimSpace(eco), "PyPI") {
+		n = pypiNormRe.ReplaceAllString(n, "-")
+	}
+	return n
+}
+
+// scaSamePackage 依赖与本地库记录是否同一生态+包名（PyPI 做 PEP 503 归一化）。
 func scaSamePackage(rec osvRecord, d SCADependency) bool {
 	if rec.ID == "" || rec.Package == "" {
 		return false
@@ -212,7 +228,7 @@ func scaSamePackage(rec osvRecord, d SCADependency) bool {
 	if !strings.EqualFold(strings.TrimSpace(rec.Ecosystem), d.Ecosystem) {
 		return false
 	}
-	return strings.EqualFold(strings.TrimSpace(rec.Package), d.Name)
+	return normalizePackageName(d.Ecosystem, rec.Package) == normalizePackageName(d.Ecosystem, d.Name)
 }
 
 // scaManifest 一个待解析清单。
@@ -261,10 +277,60 @@ func findManifests(root string) []scaManifest {
 	return out
 }
 
-// parseGoMod 解析 go.mod 的 require（单行与块语法），标记 // indirect。
+// parseGoMod 解析 go.mod 的 require 与 replace（单行与块语法），标记 // indirect，
+// 并将 replace 替换应用到最终模块名与版本上（本地路径替换清空版本避免误报旧版本）。
 func parseGoMod(data []byte, source string) []SCADependency {
+	type goRepTarget struct {
+		name  string
+		ver   string
+		local bool
+	}
 	var out []SCADependency
-	inBlock := false
+	repExact := map[string]goRepTarget{} // "old@ver" -> target
+	repAny := map[string]goRepTarget{}   // "old" -> target
+
+	isBlockOpen := func(line, kw string) bool {
+		if !strings.HasPrefix(line, kw) {
+			return false
+		}
+		rest := strings.TrimSpace(line[len(kw):])
+		return rest == "("
+	}
+	parseReplaceEntry := func(fields []string) {
+		arrow := -1
+		for i, f := range fields {
+			if f == "=>" {
+				arrow = i
+				break
+			}
+		}
+		if arrow < 1 || arrow+1 >= len(fields) {
+			return
+		}
+		lhs := fields[:arrow]
+		rhs := fields[arrow+1:]
+		oldName := lhs[0]
+		oldVer := ""
+		if len(lhs) >= 2 {
+			oldVer = lhs[1]
+		}
+		newTarget := rhs[0]
+		var target goRepTarget
+		if strings.HasPrefix(newTarget, ".") || strings.HasPrefix(newTarget, "/") ||
+			strings.HasPrefix(newTarget, `\`) || (len(newTarget) >= 2 && newTarget[1] == ':') ||
+			len(rhs) < 2 {
+			target = goRepTarget{local: true}
+		} else {
+			target = goRepTarget{name: newTarget, ver: rhs[1]}
+		}
+		if oldVer != "" {
+			repExact[oldName+"@"+oldVer] = target
+		} else {
+			repAny[oldName] = target
+		}
+	}
+
+	mode := "" // "" | "require" | "replace"
 	for _, line := range strings.Split(string(data), "\n") {
 		raw := line
 		t := strings.TrimSpace(raw)
@@ -274,45 +340,81 @@ func parseGoMod(data []byte, source string) []SCADependency {
 		if t == "" {
 			continue
 		}
-		if !inBlock && t == "require (" {
-			inBlock = true
-			continue
-		}
-		if inBlock && t == ")" {
-			inBlock = false
-			continue
-		}
-		fields := strings.Fields(t)
-		if !inBlock {
-			if len(fields) < 3 || fields[0] != "require" {
+		if mode == "" {
+			switch {
+			case isBlockOpen(t, "require"):
+				mode = "require"
+				continue
+			case isBlockOpen(t, "replace"):
+				mode = "replace"
 				continue
 			}
-			fields = fields[1:]
-		}
-		if len(fields) < 2 {
+		} else if t == ")" {
+			mode = ""
 			continue
 		}
-		name, ver := fields[0], fields[1]
-		out = append(out, SCADependency{
-			Ecosystem: "Go", Name: name, Version: ver,
-			Direct:  !strings.Contains(raw, "// indirect"),
-			Sources: []string{source},
-		})
+
+		fields := strings.Fields(t)
+		switch mode {
+		case "require":
+			if len(fields) < 2 {
+				continue
+			}
+			out = append(out, SCADependency{
+				Ecosystem: "Go", Name: fields[0], Version: fields[1],
+				Direct:  !strings.Contains(raw, "// indirect"),
+				Sources: []string{source},
+			})
+		case "replace":
+			parseReplaceEntry(fields)
+		default:
+			if len(fields) >= 3 && fields[0] == "require" {
+				out = append(out, SCADependency{
+					Ecosystem: "Go", Name: fields[1], Version: fields[2],
+					Direct:  !strings.Contains(raw, "// indirect"),
+					Sources: []string{source},
+				})
+			} else if len(fields) >= 4 && fields[0] == "replace" {
+				parseReplaceEntry(fields[1:])
+			}
+		}
+	}
+
+	// 应用 replace 覆盖：具体版本优先，其次按模块名覆盖。
+	for i := range out {
+		target, ok := repExact[out[i].Name+"@"+out[i].Version]
+		if !ok {
+			target, ok = repAny[out[i].Name]
+		}
+		if !ok {
+			continue
+		}
+		if target.local {
+			out[i].Spec = "replace(local)"
+			out[i].Version = ""
+		} else {
+			out[i].Name = target.name
+			out[i].Version = target.ver
+		}
 	}
 	return out
 }
 
-// parsePackageLock 解析 npm package-lock.json（v1 dependencies / v2+ packages）。
+type npmLockDep struct {
+	Version      string                `json:"version"`
+	Dev          bool                  `json:"dev"`
+	Dependencies map[string]npmLockDep `json:"dependencies"`
+}
+
+// parsePackageLock 解析 npm package-lock.json（v1 递归 dependencies / v2+ packages 含别名 name）。
 func parsePackageLock(data []byte, source string) ([]SCADependency, error) {
 	var lock struct {
 		Packages map[string]struct {
+			Name    string `json:"name"`
 			Version string `json:"version"`
 			Dev     bool   `json:"dev"`
 		} `json:"packages"`
-		Dependencies map[string]struct {
-			Version string `json:"version"`
-			Dev     bool   `json:"dev"`
-		} `json:"dependencies"`
+		Dependencies map[string]npmLockDep `json:"dependencies"`
 	}
 	if err := json.Unmarshal(data, &lock); err != nil {
 		return nil, fmt.Errorf("package-lock.json 解析失败")
@@ -322,7 +424,10 @@ func parsePackageLock(data []byte, source string) ([]SCADependency, error) {
 		if key == "" { // 根包（被审计项目自身）不计入依赖
 			continue
 		}
-		name := npmNameFromPath(key)
+		name := strings.TrimSpace(pkg.Name)
+		if name == "" {
+			name = npmNameFromPath(key)
+		}
 		if name == "" || pkg.Version == "" {
 			continue
 		}
@@ -331,16 +436,22 @@ func parsePackageLock(data []byte, source string) ([]SCADependency, error) {
 			Sources: []string{source},
 		})
 	}
-	for name, dep := range lock.Dependencies {
-		if name == "" || dep.Version == "" {
-			continue
+	var walkV1 func(deps map[string]npmLockDep)
+	walkV1 = func(deps map[string]npmLockDep) {
+		for name, dep := range deps {
+			if name != "" && dep.Version != "" {
+				// v1 结构无 packages 时才有意义；v2+ 两者并存会由 mergeDeps 去重。
+				out = append(out, SCADependency{
+					Ecosystem: "npm", Name: name, Version: dep.Version,
+					Sources: []string{source},
+				})
+			}
+			if len(dep.Dependencies) > 0 {
+				walkV1(dep.Dependencies)
+			}
 		}
-		// v1 结构无 packages 时才有意义；v2+ 两者并存会由 mergeDeps 去重。
-		out = append(out, SCADependency{
-			Ecosystem: "npm", Name: name, Version: dep.Version,
-			Sources: []string{source},
-		})
 	}
+	walkV1(lock.Dependencies)
 	return out, nil
 }
 
@@ -390,12 +501,57 @@ func npmNameFromPath(key string) string {
 	return key[idx+len("node_modules/"):]
 }
 
+// joinRequirementContinuations 拼接 requirements*.txt 中行尾 `\` 续行（如 pip-compile --generate-hashes）。
+func joinRequirementContinuations(text string) []string {
+	rawLines := strings.Split(text, "\n")
+	var out []string
+	var cur strings.Builder
+	for _, raw := range rawLines {
+		line := strings.TrimRight(raw, "\r")
+		trimmed := strings.TrimSpace(line)
+		if cur.Len() == 0 && (trimmed == "" || strings.HasPrefix(trimmed, "#")) {
+			continue
+		}
+		if strings.HasSuffix(trimmed, `\`) {
+			piece := strings.TrimSpace(strings.TrimSuffix(trimmed, `\`))
+			if cur.Len() > 0 && piece != "" {
+				cur.WriteByte(' ')
+			}
+			cur.WriteString(piece)
+			continue
+		}
+		if cur.Len() > 0 {
+			if trimmed != "" {
+				cur.WriteByte(' ')
+				cur.WriteString(trimmed)
+			}
+			out = append(out, cur.String())
+			cur.Reset()
+		} else {
+			out = append(out, trimmed)
+		}
+	}
+	if cur.Len() > 0 {
+		out = append(out, cur.String())
+	}
+	return out
+}
+
+// stripRequirementOptions 剥离需求行尾部的 pip 选项（--hash=... / --global-option=... 等）。
+func stripRequirementOptions(s string) string {
+	for i := 0; i < len(s); i++ {
+		if (s[i] == ' ' || s[i] == '\t') && i+2 < len(s) && s[i+1] == '-' && s[i+2] == '-' {
+			return strings.TrimSpace(s[:i])
+		}
+	}
+	return strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(s), `\`))
+}
+
 // parseRequirements 解析 requirements*.txt：只认 name==version（精确版本）；
-// 其它约束（>=、~=、无版本）记为 Spec 且 Version 空（漏洞状态 unknown）。
+// 其它约束（===、>=、~=、无版本）记为 Spec 且 Version 空（漏洞状态 unknown）。
 func parseRequirements(data []byte, source string) []SCADependency {
 	var out []SCADependency
-	for _, line := range strings.Split(string(data), "\n") {
-		t := strings.TrimSpace(line)
+	for _, t := range joinRequirementContinuations(string(data)) {
 		if t == "" || strings.HasPrefix(t, "#") || strings.HasPrefix(t, "-") {
 			continue
 		}
@@ -405,28 +561,32 @@ func parseRequirements(data []byte, source string) []SCADependency {
 		if i := strings.Index(t, ";"); i >= 0 { // 环境标记
 			t = strings.TrimSpace(t[:i])
 		}
+		t = stripRequirementOptions(t)
 		if t == "" {
 			continue
 		}
-		if i := strings.Index(t, "=="); i > 0 {
-			name := strings.TrimSpace(t[:i])
-			ver := strings.TrimSpace(t[i+2:])
-			// 去掉 extras：requests[security]==2.0
-			if b := strings.IndexByte(name, '['); b > 0 {
-				name = name[:b]
-			}
-			if name == "" || ver == "" {
+		// 先判 `===`（PEP 440 任意字面等号，非版本区间约束），避免被 `==` 提前截出 `=2.0.0`。
+		if !strings.Contains(t, "===") {
+			if i := strings.Index(t, "=="); i > 0 {
+				name := strings.TrimSpace(t[:i])
+				ver := stripRequirementOptions(t[i+2:])
+				// 去掉 extras：requests[security]==2.0
+				if b := strings.IndexByte(name, '['); b > 0 {
+					name = name[:b]
+				}
+				if name == "" || ver == "" {
+					continue
+				}
+				out = append(out, SCADependency{
+					Ecosystem: "PyPI", Name: name, Version: ver,
+					Sources: []string{source},
+				})
 				continue
 			}
-			out = append(out, SCADependency{
-				Ecosystem: "PyPI", Name: name, Version: ver,
-				Sources: []string{source},
-			})
-			continue
 		}
 		// 非精确约束：保留名称与原始约束，版本不可比对。
 		name, spec := t, ""
-		for _, op := range []string{">=", "<=", "~=", "!=", ">", "<", "==="} {
+		for _, op := range []string{"===", ">=", "<=", "~=", "!=", ">", "<"} {
 			if i := strings.Index(name, op); i > 0 {
 				spec = strings.TrimSpace(name[i:])
 				name = strings.TrimSpace(name[:i])
@@ -447,13 +607,13 @@ func parseRequirements(data []byte, source string) []SCADependency {
 	return out
 }
 
-// mergeDeps 按 ecosystem|name|version 去重并合并来源清单。
+// mergeDeps 按 ecosystem|归一化包名|version 去重并合并来源清单。
 func mergeDeps(deps []SCADependency) []SCADependency {
 	type key struct{ eco, name, ver, spec string }
 	idx := map[key]int{}
 	out := make([]SCADependency, 0, len(deps))
 	for _, d := range deps {
-		k := key{d.Ecosystem, strings.ToLower(d.Name), d.Version, d.Spec}
+		k := key{d.Ecosystem, normalizePackageName(d.Ecosystem, d.Name), d.Version, d.Spec}
 		if i, ok := idx[k]; ok {
 			out[i].Sources = append(out[i].Sources, d.Sources...)
 			out[i].Direct = out[i].Direct || d.Direct

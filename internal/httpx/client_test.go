@@ -696,3 +696,105 @@ func TestHappyEyeballsThroughHTTPClient(t *testing.T) {
 		t.Fatalf("应恰好尝试黑洞地址与可达地址各一次，实际 %d 次", calls.Load())
 	}
 }
+
+// TestSetTimeoutConcurrentSafeAndEffective 回归：SetTimeout 使用原子纳秒值 +
+// per-request context.WithTimeout，并发调用与请求之间无竞态且超时真实生效。
+func TestSetTimeoutConcurrentSafeAndEffective(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/slow" {
+			time.Sleep(300 * time.Millisecond)
+		}
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer srv.Close()
+
+	c := NewWithOptions(ClientOptions{Timeout: 2 * time.Second})
+	defer c.Close()
+
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 20; j++ {
+				c.SetTimeout(time.Duration(1000+j*10) * time.Millisecond)
+			}
+		}()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 10; j++ {
+				if resp, err := c.GetDirect(srv.URL + "/fast"); err != nil || resp.Body != "ok" {
+					t.Errorf("并发 GetDirect 失败: resp=%+v err=%v", resp, err)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+
+	// 缩短超时后，慢响应必须触发超时错误
+	c.SetTimeout(50 * time.Millisecond)
+	if _, err := c.GetDirect(srv.URL + "/slow"); err == nil {
+		t.Fatal("SetTimeout(50ms) 后 300ms 慢响应应超时报错")
+	}
+	// Close 对 nil 和正常实例均安全
+	var nilClient *Client
+	nilClient.Close()
+}
+
+// TestMethodFollowWithMaxHopsAndBodyCap 回归：
+// 1) 达到 maxHops 时保留最后一跳的未关闭响应体与实际 FinalURL（不超前指向未请求的下跳）；
+// 2) ClientOptions.MaxBodyBytes 在 GetFollow / GetDirect 中真实生效。
+func TestMethodFollowWithMaxHopsAndBodyCap(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/hop1", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "/hop2")
+		w.WriteHeader(http.StatusFound)
+		_, _ = w.Write([]byte("body-hop1"))
+	})
+	mux.HandleFunc("/hop2", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "/hop3")
+		w.WriteHeader(http.StatusFound)
+		_, _ = w.Write([]byte("body-hop2-preserved"))
+	})
+	mux.HandleFunc("/hop3", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("should-not-reach"))
+	})
+	mux.HandleFunc("/big", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("A", 1024)))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := NewWithOptions(ClientOptions{MaxHops: 2, MaxBodyBytes: 64})
+	defer c.Close()
+
+	resp, err := c.GetFollow(srv.URL + "/hop1")
+	if err != nil {
+		t.Fatalf("GetFollow 失败: %v", err)
+	}
+	if resp.Status != http.StatusFound {
+		t.Fatalf("达到 MaxHops=2 应停在第 2 跳 302，实际 %d", resp.Status)
+	}
+	if resp.FinalURL != srv.URL+"/hop2" {
+		t.Fatalf("FinalURL 应为实际请求的第 2 跳 /hop2，实际 %q", resp.FinalURL)
+	}
+	if resp.Body != "body-hop2-preserved" {
+		t.Fatalf("最后一跳响应体不得被提前排空关闭，实际 %q", resp.Body)
+	}
+
+	bigFollow, err := c.GetFollow(srv.URL + "/big")
+	if err != nil {
+		t.Fatalf("GetFollow(/big): %v", err)
+	}
+	if len(bigFollow.Body) != 64 {
+		t.Fatalf("GetFollow 应遵守 MaxBodyBytes=64，实际 %d", len(bigFollow.Body))
+	}
+	bigDirect, err := c.GetDirect(srv.URL + "/big")
+	if err != nil {
+		t.Fatalf("GetDirect(/big): %v", err)
+	}
+	if len(bigDirect.Body) != 64 {
+		t.Fatalf("GetDirect 应遵守 MaxBodyBytes=64，实际 %d", len(bigDirect.Body))
+	}
+}

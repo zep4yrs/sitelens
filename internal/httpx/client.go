@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"cnb.cool/feng-qiao/sitelens/internal/target"
@@ -96,6 +97,7 @@ type ClientOptions struct {
 // Client 限速 HTTP 客户端（自动重定向禁用，逐跳校验后手动跟随）。
 type Client struct {
 	http      *http.Client
+	timeoutNS atomic.Int64 // 单请求超时（纳秒），供 send 派生 per-request ctx，避免并发读写 http.Client.Timeout 竞态
 	resolve   bool
 	allowed   []string
 	mu        sync.Mutex
@@ -176,16 +178,46 @@ func NewWithOptions(o ClientOptions) *Client {
 		c.limiterCfg.base = o.Interval
 	}
 	// 拨号层接管域名解析：一次解析、全量校验、按已校验 IP 拨号（BUG-021）。
+	// 超时经 per-request context.WithTimeout 施加（不再修改 http.Client.Timeout），
+	// 避免并发请求与 SetTimeout 竞态。
+	c.timeoutNS.Store(int64(o.Timeout))
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.DialContext = c.dialContext
 	c.http = &http.Client{
-		Timeout:   o.Timeout,
 		Transport: tr,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse // 禁自动重定向，逐跳手动校验
 		},
 	}
 	return c
+}
+
+// Close 关闭底层连接池的空闲连接，释放文件描述符与后台连接协程。
+func (c *Client) Close() {
+	if c != nil && c.http != nil {
+		c.http.CloseIdleConnections()
+	}
+}
+
+// bodyCap 返回单次请求的正文留存上限：不超过客户端配置的 maxBody。
+func (c *Client) bodyCap(limit int) int {
+	if c.maxBody > 0 && (limit <= 0 || c.maxBody < limit) {
+		return c.maxBody
+	}
+	return limit
+}
+
+// cancelBody 包装响应体：在 Body.Close() 后释放 per-request 超时上下文，
+// 保证超时覆盖响应头与正文完整读取且不泄漏 timer。
+type cancelBody struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b *cancelBody) Close() error {
+	err := b.ReadCloser.Close()
+	b.cancel()
+	return err
 }
 
 // dialContext 一次解析 + 全量校验 + 按已校验 IP 拨号（SSRF 防 DNS 重绑定）。
@@ -442,13 +474,31 @@ func (c *Client) send(req *http.Request) (*http.Response, error) {
 	}
 	c.mu.Unlock()
 
+	timeout := time.Duration(c.timeoutNS.Load())
+	var cancel context.CancelFunc
+	if timeout > 0 {
+		var ctx context.Context
+		ctx, cancel = context.WithTimeout(req.Context(), timeout)
+		req = req.WithContext(ctx)
+	}
+
 	resp, err := c.http.Do(req)
 	lim := hostLimiterByRequest(req)
 	if err != nil {
+		if cancel != nil {
+			cancel()
+		}
 		if lim != nil {
 			lim.onUnclean() // 连接失败/超时：不加速
 		}
 		return nil, err
+	}
+	if cancel != nil {
+		if resp.Body != nil {
+			resp.Body = &cancelBody{ReadCloser: resp.Body, cancel: cancel}
+		} else {
+			cancel()
+		}
 	}
 	if lim != nil && lim.onRTT(time.Since(start), resp.StatusCode) {
 		c.mu.Lock()
@@ -612,11 +662,9 @@ func (c *Client) SetHeader(name, value string) {
 	c.mu.Unlock()
 }
 
-// SetTimeout 运行时调整单请求超时。
+// SetTimeout 运行时调整单请求超时（并发安全，不影响进行中请求的 ctx）。
 func (c *Client) SetTimeout(d time.Duration) {
-	c.mu.Lock()
-	c.http.Timeout = d
-	c.mu.Unlock()
+	c.timeoutNS.Store(int64(d))
 }
 
 // GetFollow 手动跟随重定向的 GET：每一跳都过 target.Validate SSRF 校验
@@ -658,6 +706,9 @@ func (c *Client) MethodFollowWith(method, rawURL string, extra map[string]string
 		if !isRedirect(resp.StatusCode) {
 			break
 		}
+		if hop == c.maxHops-1 {
+			break // 已达最大跳数：保留最后一次响应体与实际请求 URL，不再跟随
+		}
 		loc := resp.Header.Get("Location")
 		if loc == "" {
 			break
@@ -682,7 +733,7 @@ func (c *Client) MethodFollowWith(method, rawURL string, extra map[string]string
 		drainAndClose(resp.Body)
 		cur = next
 	}
-	return c.finish(resp, cur, defaultMaxBodyBytes), nil
+	return c.finish(resp, cur, c.maxBody), nil
 }
 
 // drainAndClose 排空并关闭中间跳响应体。
@@ -711,7 +762,7 @@ func (c *Client) GetDirect(rawURL string) (*Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.finish(resp, rawURL, 1_000_000), nil
+	return c.finish(resp, rawURL, c.bodyCap(1_000_000)), nil
 }
 
 // GetWithHeaders 带自定义请求头的 GET（单请求，不跟随重定向；Cookie/头注入探测用）。
@@ -728,7 +779,7 @@ func (c *Client) GetWithHeaders(rawURL string, headers map[string]string) (*Resp
 	if err != nil {
 		return nil, err
 	}
-	return c.finish(resp, rawURL, 512_000), nil
+	return c.finish(resp, rawURL, c.bodyCap(512_000)), nil
 }
 
 // PostForm POST 表单提交（单请求，不跟随重定向；登录爆破用）。
@@ -750,7 +801,7 @@ func (c *Client) PostForm(rawURL string, fields map[string]string) (*Response, e
 	if err != nil {
 		return nil, err
 	}
-	return c.finish(resp, rawURL, 512_000), nil
+	return c.finish(resp, rawURL, c.bodyCap(512_000)), nil
 }
 
 // PostRaw POST 自定义 Content-Type 的原始请求体（Nuclei POST 模板等）。
@@ -767,7 +818,7 @@ func (c *Client) PostRaw(rawURL, contentType, body string) (*Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.finish(resp, rawURL, 512_000), nil
+	return c.finish(resp, rawURL, c.bodyCap(512_000)), nil
 }
 
 // PostMultipart 多段表单上传（单请求，不跟随重定向；上传面探测用）。
@@ -806,7 +857,7 @@ func (c *Client) postMultipart(rawURL, fileField, fileName, content, contentType
 	if err != nil {
 		return nil, err
 	}
-	return c.finish(resp, rawURL, 512_000), nil
+	return c.finish(resp, rawURL, c.bodyCap(512_000)), nil
 }
 
 // PostMultipartCT 与 PostMultipart 相同，但显式指定文件字段的 Content-Type。
@@ -830,7 +881,7 @@ func (c *Client) PostJSON(rawURL, body string) (*Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.finish(resp, rawURL, 512_000), nil
+	return c.finish(resp, rawURL, c.bodyCap(512_000)), nil
 }
 
 func isRedirect(code int) bool {

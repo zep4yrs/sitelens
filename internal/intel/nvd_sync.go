@@ -292,15 +292,19 @@ func cveToEntry(c nvdCVEJSON) NVDEntry {
 	for _, cfgItem := range c.Configurations {
 		for _, node := range cfgItem.Nodes {
 			for _, m := range node.CpeMatch {
-				if m.Criteria == "" || seen[m.Criteria] {
+				if m.Criteria == "" {
 					continue
 				}
-				seen[m.Criteria] = true
 				vp, _, ok := cpeVendorProduct(m.Criteria)
 				if !ok {
 					continue
 				}
-				// A2：只留 vendor/product（版本边界无消费方，见 NVDProd 注释）
+				key := strings.ToLower(vp)
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				// A2：只留去重后的 vendor/product（版本边界无消费方，见 NVDProd 注释）
 				e.Prods = append(e.Prods, NVDProd{VP: vp})
 			}
 		}

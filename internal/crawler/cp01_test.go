@@ -290,3 +290,47 @@ func TestDefaultMaxDepthConstant(t *testing.T) {
 	}
 	// 0 值 = 默认 2 的行为由 TestCrawlMountDepth 覆盖。
 }
+
+// TestCrawlSharedScriptFetchedOnceAcrossPages 回归：跨多页引用的公共 bundle
+// （/shared.js）在整次爬取内只应拉取一次，不重复消耗外链脚本预算，从而后续页面
+// 独有的脚本（/page3.js）仍能被拉取并提取出隐藏路由。
+func TestCrawlSharedScriptFetchedOnceAcrossPages(t *testing.T) {
+	var sharedHits, page3Hits int
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`<html><script src="/shared.js"></script><a href="/p1">1</a><a href="/p2">2</a><a href="/p3">3</a></html>`))
+	})
+	mux.HandleFunc("/p1", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`<html><script src="/shared.js"></script></html>`))
+	})
+	mux.HandleFunc("/p2", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`<html><script src="/shared.js"></script></html>`))
+	})
+	mux.HandleFunc("/p3", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`<html><script src="/shared.js"></script><script src="/page3.js"></script></html>`))
+	})
+	mux.HandleFunc("/shared.js", func(w http.ResponseWriter, r *http.Request) {
+		sharedHits++
+		_, _ = w.Write([]byte(`console.log("shared");`))
+	})
+	mux.HandleFunc("/page3.js", func(w http.ResponseWriter, r *http.Request) {
+		page3Hits++
+		_, _ = w.Write([]byte(`fetch("/secret-from-page3");`))
+	})
+	mux.HandleFunc("/secret-from-page3", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`<html>secret</html>`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	res := crawlSite(t, srv, func(c *Crawler) { c.opts.MaxPages = 10 })
+	if sharedHits != 1 {
+		t.Fatalf("/shared.js 跨 4 页应仅拉取 1 次，实际 %d 次", sharedHits)
+	}
+	if page3Hits != 1 {
+		t.Fatalf("/page3.js 应拉取 1 次，实际 %d 次", page3Hits)
+	}
+	if !hasPage(res, "/secret-from-page3") {
+		t.Fatalf("应从 /page3.js 发现并抓取 /secret-from-page3，实际页面: %v", pageURLs(res))
+	}
+}

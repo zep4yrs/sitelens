@@ -124,19 +124,9 @@ func mustScanLits(t *testing.T, ps *litPrescreen, sLow string) map[string]bool {
 func TestLitPrescreenGateHitsExact(t *testing.T) {
 	techs := loadTestTechs(t)
 	ps := buildLitPrescreen(techs)
-	// 收集索引里的全部门控字面量（html/inline 正则的旧门 + 语法树条件字面量）
+	// 收集索引里的全部门控字面量（html/inline 正则的语法树条件字面量）
 	gateLits := map[string]bool{}
 	for _, ct := range techs {
-		for _, p := range ct.html {
-			if !p.isLit && p.gate != "" {
-				gateLits[p.gate] = true
-			}
-		}
-		for _, p := range ct.inline {
-			if !p.isLit && p.gate != "" {
-				gateLits[p.gate] = true
-			}
-		}
 		for _, p := range ct.html {
 			if p.gateTree != nil {
 				p.gateTree.literals(gateLits)

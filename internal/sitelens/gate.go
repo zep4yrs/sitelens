@@ -8,7 +8,10 @@
 // 这类必然字面量条件后，绝大多数不可能命中的正则直接被跳过。
 package sitelens
 
-import "regexp/syntax"
+import (
+	"regexp/syntax"
+	"strings"
+)
 
 // gateNode 必含字面量条件树：叶子是字面量，内部节点是 AND / OR。
 // 语义：正则命中 ⇒ 条件成立。条件不成立 ⇒ 正则必不命中（可跳过）。
@@ -137,8 +140,38 @@ func (n *gateNode) miss(present func(string) bool) bool {
 		}
 		return false
 	}
+	if len(n.or) == 0 {
+		return false
+	}
 	for _, sub := range n.or {
 		if !sub.miss(present) {
+			return false
+		}
+	}
+	return true
+}
+
+// missIn 直接在已小写的输入串上判断条件是否确定不成立（零闭包分配）。
+func (n *gateNode) missIn(sLow string) bool {
+	if n == nil {
+		return false
+	}
+	if n.lit != "" {
+		return !strings.Contains(sLow, n.lit)
+	}
+	if len(n.and) > 0 {
+		for _, sub := range n.and {
+			if sub.missIn(sLow) {
+				return true
+			}
+		}
+		return false
+	}
+	if len(n.or) == 0 {
+		return false
+	}
+	for _, sub := range n.or {
+		if !sub.missIn(sLow) {
 			return false
 		}
 	}
@@ -164,33 +197,23 @@ func (n *gateNode) literals(out map[string]bool) {
 
 // gateTreeFor 取原始 pattern 串对应的门控条件树（同一串共享一份，加载期解析一次）。
 func gateTreeFor(raw string, cache map[string]*gateNode) *gateNode {
-	if n, ok := cache[raw]; ok {
-		return n
+	if cache != nil {
+		if n, ok := cache[raw]; ok {
+			return n
+		}
 	}
 	n := buildGateNode(raw)
-	cache[raw] = n
+	if cache != nil {
+		cache[raw] = n
+	}
 	return n
 }
 
-// attachGateTrees 给正文通道正则挂必含字面量条件树（同一 raw 串共享一份）。
-func attachGateTrees(pats []pattern, cache map[string]*gateNode) {
-	for i := range pats {
-		p := &pats[i]
-		if p.isLit || p.re == nil {
-			continue
-		}
-		p.gateTree = gateTreeFor(p.raw, cache)
-	}
-}
-
 // gateMiss 正则的跳过判定：true ⇒ 该正则不可能在 present 描述的输入里命中。
-// present == nil（无预筛信息）时一律不跳，保持旧的逐模式执行行为。
+// present == nil（无预筛信息）时一律不跳，保持逐模式执行行为。
 func (p pattern) gateMiss(present func(string) bool) bool {
 	if present == nil {
 		return false
-	}
-	if p.gate != "" && !present(p.gate) {
-		return true
 	}
 	return p.gateTree != nil && p.gateTree.miss(present)
 }

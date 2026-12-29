@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 
 	"cnb.cool/feng-qiao/sitelens/internal/config"
@@ -88,18 +89,30 @@ func (e *Engine) sevAssetsDirWith(cfg *config.Config) string {
 
 // mlSevScorer 惰性取 sev-prior ONNX 打分器（独立入口用：取当前快照）。
 func (e *Engine) mlSevScorer() *ml.SevScorer {
-	return e.mlSevScorerWith(e.Config())
+	s, _ := e.mlSevScorerWith(e.Config())
+	return s
+}
+
+// onnxRuntimeLibName 按目标平台返回 onnxruntime 默认共享库文件名。
+func onnxRuntimeLibName() string {
+	switch runtime.GOOS {
+	case "windows":
+		return "onnxruntime.dll"
+	case "darwin":
+		return "libonnxruntime.dylib"
+	default:
+		return "libonnxruntime.so"
+	}
 }
 
 // mlSevScorerWith 用显式配置快照惰性取 sev-prior ONNX 打分器
 // （阶段 B，§10.8）。一次尝试：未启用/无 onnx 构建标签/资产或共享库
-// 缺失，返回 nil 并带降级原因（引擎回退 NVD CVSS 先验；原因落
-// extras["ml_sev"] 可解释）。
-func (e *Engine) mlSevScorerWith(cfg *config.Config) *ml.SevScorer {
+// 缺失，返回 nil 并带降级原因（锁内快照返回，避免调用方无锁读 mlSevReason）。
+func (e *Engine) mlSevScorerWith(cfg *config.Config) (*ml.SevScorer, string) {
 	e.mlMu.Lock()
 	defer e.mlMu.Unlock()
 	if e.mlSevTried {
-		return e.mlSev
+		return e.mlSev, e.mlSevReason
 	}
 	e.mlSevTried = true
 	if cfg == nil {
@@ -107,7 +120,7 @@ func (e *Engine) mlSevScorerWith(cfg *config.Config) *ml.SevScorer {
 	}
 	if !cfg.ML.SevONNX {
 		e.mlSevReason = "sev_onnx 未启用"
-		return nil
+		return nil, e.mlSevReason
 	}
 	assets := e.sevAssetsDirWith(cfg)
 	// 集成清单：双种子 fp32 对 → int8 对 → 旧单文件（兼容既往资产布局）
@@ -128,9 +141,10 @@ func (e *Engine) mlSevScorerWith(cfg *config.Config) *ml.SevScorer {
 	}
 	vocab := filepath.Join(assets, "sev-prior-v3.1.vocab.txt")
 	// 共享库候选：配置 → 运行时路径 → 仓库内建 ml/models/（克隆即用）
+	libName := onnxRuntimeLibName()
 	dll := cfg.ML.OnnxrtDLL
-	dllCands := []string{dll, filepath.Join("data", "onnxruntime", "onnxruntime.dll"),
-		filepath.Join("ml", "models", "onnxruntime", "onnxruntime.dll")}
+	dllCands := []string{dll, filepath.Join("data", "onnxruntime", libName),
+		filepath.Join("ml", "models", "onnxruntime", libName)}
 	dll = ""
 	for _, cand := range dllCands {
 		if cand != "" {
@@ -142,15 +156,16 @@ func (e *Engine) mlSevScorerWith(cfg *config.Config) *ml.SevScorer {
 	}
 	if dll == "" {
 		e.mlSevReason = "onnxruntime 共享库缺失"
-		return nil
+		return nil, e.mlSevReason
 	}
 	s, err := ml.NewSevScorer(vocab, dll, onnx)
 	if err != nil {
 		e.mlSevReason = err.Error()
-		return nil
+		return nil, e.mlSevReason
 	}
 	e.mlSev = s
-	return s
+	e.mlSevReason = ""
+	return s, ""
 }
 
 // InvalidateMLSev 作废 sev 打分器的一次性尝试缓存（设置页翻转
@@ -232,7 +247,7 @@ func (e *Engine) mlEnrichWith(cfg *config.Config, res *Result, kb *intel.KB) {
 		}
 		return assets
 	}
-	sevScorer := e.mlSevScorerWith(cfg) // nil = ONNX 未启用/不可用
+	sevScorer, sevReason := e.mlSevScorerWith(cfg) // nil = ONNX 未启用/不可用
 	sevBroken := false
 	sevStats := map[string]int{"nvd": 0, "linear": 0, "onnx": 0, "none": 0}
 	techStats := map[string]int{"nvd": 0, "intel": 0, "model": 0, "none": 0}
@@ -335,7 +350,7 @@ func (e *Engine) mlEnrichWith(cfg *config.Config, res *Result, kb *intel.KB) {
 		"cwe":    cweStats,  // 5.2 阶段 2：CWE 来源计数（nvd/model/none）
 	}
 	if cfg.ML.SevONNX && sevScorer == nil {
-		info["reason"] = e.mlSevReason
+		info["reason"] = sevReason
 	} else if sevBroken {
 		info["reason"] = "onnx 推理失败，已回退线性/NVD"
 	}

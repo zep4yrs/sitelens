@@ -64,7 +64,7 @@ func applyOpsecChecks(opts Options, opsec string) Options {
 	if NormalizeOpsec(opsec) != OpsecStealth {
 		return opts
 	}
-	if opts.Checks != "none" {
+	if opts.Checks != "" && opts.Checks != "none" {
 		opts.Checks = "core"
 	}
 	opts.NucleiSubset = false

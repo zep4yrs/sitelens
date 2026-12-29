@@ -41,19 +41,29 @@ func TestLangTaintJS(t *testing.T) {
 	}
 }
 
-// TestLangTaintJSClean 净化豁免：encodeURIComponent / parseInt 包过的右值不算污点。
+// TestLangTaintJSClean 同通道净化豁免（parseInt → sql、encodeURIComponent → xss）；
+// 跨通道净化（encodeURIComponent → eval）必须继续报污点。
 func TestLangTaintJSClean(t *testing.T) {
 	src := []string{
 		`const id = parseInt(req.query.id)`,
 		`db.query("select " + id)`,
-		`const name = encodeURIComponent(req.query.n)`,
+		`const safeHtml = encodeURIComponent(req.query.n)`,
+		`el.innerHTML = safeHtml`,
+		`const name = encodeURIComponent(req.query.e)`,
 		`eval(name)`,
 	}
 	fs := langTaintFile("a.js", src, "js")
+	hitCrossEval := false
 	for _, f := range fs {
-		if f.Match == "id" || f.Match == "name" {
-			t.Fatalf("净化过的变量不应报污点：%+v", f)
+		if f.Match == "id" || f.Match == "safeHtml" {
+			t.Fatalf("同通道净化过的变量不应报污点：%+v", f)
 		}
+		if f.Rule == "JS-TAINT-eval" && f.Match == "name" {
+			hitCrossEval = true
+		}
+	}
+	if !hitCrossEval {
+		t.Fatalf("encodeURIComponent 不能净化 eval 通道，应命中 JS-TAINT-eval：%+v", fs)
 	}
 }
 
@@ -124,6 +134,78 @@ func TestRunIncludesLangTaint(t *testing.T) {
 	for _, want := range []string{"JS-TAINT-eval", "JAVA-TAINT-cmd", "GO-TAINT-cmd"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("主流程应产出 %s，实得 %v", want, got)
+		}
+	}
+}
+
+// TestLangTaintAssignedSinksAndMultiLHS 回归：
+//  1. 带返回值赋值的 sink 调用（const rows = db.query(...) 等）不被 continue 跳过；
+//  2. Go 多返回值赋值（body, err := io.ReadAll(r.Body)）正常标污点；
+//  3. stripCleanCalls 在 JS 行内净化（parseInt(id)）及后续调用并存时不发生括号偏移吞参；
+//  4. 局部净化不掩盖同行其余未净化输入；
+//  5. cmd/xss/path 通道均带 OWASP 映射。
+func TestLangTaintAssignedSinksAndMultiLHS(t *testing.T) {
+	jsSrc := []string{
+		`const uid = req.query.id`,
+		`const rows = db.query("SELECT * FROM users WHERE id=" + uid)`,
+		`const v = eval(req.query.code)`,
+		`const q = "SELECT * FROM users WHERE id=" + parseInt(req.query.a) + " AND name='" + req.query.b + "'"`,
+		`const res = db.query(q)`,
+		`const safeId = req.query.sid`,
+		`db.query("SELECT * FROM users WHERE id=" + parseInt(safeId))`,
+		`db.query(parseInt(safeId), run(uid))`,
+	}
+	jsFs := langTaintFile("app.js", jsSrc, "js")
+	hitByLine := map[int]Finding{}
+	for _, f := range jsFs {
+		hitByLine[f.Line] = f
+		if f.OWASP == "" {
+			t.Errorf("JS 污点发现缺 OWASP 映射: %+v", f)
+		}
+	}
+	if hitByLine[2].Rule != "JS-TAINT-sql" {
+		t.Errorf("第 2 行带返回值赋值 db.query 应命中 JS-TAINT-sql: %+v", jsFs)
+	}
+	if hitByLine[3].Rule != "JS-TAINT-eval" {
+		t.Errorf("第 3 行直接 source 进赋值 eval 应命中 JS-TAINT-eval: %+v", jsFs)
+	}
+	if hitByLine[5].Rule != "JS-TAINT-sql" {
+		t.Errorf("第 5 行局部净化后的混合 SQL 仍应命中 JS-TAINT-sql: %+v", jsFs)
+	}
+	if _, ok := hitByLine[7]; ok {
+		t.Errorf("第 7 行行内 parseInt(safeId) 应被正确剥离，不应误报: %+v", hitByLine[7])
+	}
+	if hitByLine[8].Rule != "JS-TAINT-sql" || hitByLine[8].Match != "uid" {
+		t.Errorf("第 8 行 parseInt(safeId) 后紧跟 run(uid) 不得吞掉 uid: %+v", jsFs)
+	}
+
+	javaSrc := []string{
+		`String id = request.getParameter("id");`,
+		`ResultSet rs = stmt.executeQuery("SELECT * FROM u WHERE id=" + id);`,
+	}
+	javaFs := langTaintFile("A.java", javaSrc, "java")
+	if len(javaFs) != 1 || javaFs[0].Rule != "JAVA-TAINT-sql" || javaFs[0].OWASP == "" {
+		t.Fatalf("Java 带返回值赋值 executeQuery 应命中 JAVA-TAINT-sql: %+v", javaFs)
+	}
+
+	goSrc := []string{
+		`body, err := io.ReadAll(r.Body)`,
+		`cmd := exec.Command("sh", "-c", string(body))`,
+		`p := r.FormValue("f")`,
+		`html := template.HTML(p)`,
+		`data, _ := os.ReadFile(p)`,
+	}
+	goFs := langTaintFile("a.go", goSrc, "go")
+	gotGo := map[string]Finding{}
+	for _, f := range goFs {
+		gotGo[f.Rule] = f
+		if f.OWASP == "" {
+			t.Errorf("Go 污点发现 %s 缺 OWASP 映射", f.Rule)
+		}
+	}
+	for _, want := range []string{"GO-TAINT-cmd", "GO-TAINT-xss", "GO-TAINT-path"} {
+		if _, ok := gotGo[want]; !ok {
+			t.Errorf("Go 多值赋值/带返回值 sink 应命中 %s（实得 %+v）", want, goFs)
 		}
 	}
 }

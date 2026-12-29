@@ -144,6 +144,9 @@ func LoadShardCheckpoint(data []byte) ([]Shard, error) {
 func MergeShardCheckpoint(plan, checkpoint []Shard) []Shard {
 	saved := make(map[int][]string, len(checkpoint))
 	for _, c := range checkpoint {
+		if !c.Done {
+			continue
+		}
 		saved[c.ID] = c.Items
 	}
 	out := make([]Shard, len(plan))

@@ -2,9 +2,10 @@
 //
 // 区间语法：
 //
-//	">=8.3,<8.3.7"  多条件逗号分隔，全部满足才命中
+//	">=8.3,<8.3.7"         多条件逗号分隔，全部满足才命中
+//	">=2.0-beta9,<2.15.0"  支持 SemVer / PEP440 预发布与 Go 伪版本边界
 //	"<=2.4.1" / ">1.0" / "=3.2" / "!=1.9"
-//	"*"             任意版本
+//	"*"                    任意版本
 package versioncmp
 
 import (
@@ -13,19 +14,182 @@ import (
 	"strings"
 )
 
-// Parse 版本字符串 → 数字段切片（每段取前导数字，忽略非数字后缀）。
+// 预发布/后发布标签优先级：数值越小越早，0 表示正式版。
+const (
+	prePseudo    = -6 // Go 伪版本（v0.0.0-YYYYMMDDHHMMSS-hash / vX.Y.Z-0.YYYYMMDDHHMMSS-hash）
+	preDev       = -5 // dev
+	preAlpha     = -4 // alpha / a
+	preBeta      = -3 // beta / b
+	preMilestone = -2 // m / milestone / pre / preview / snapshot / canary / nightly
+	preRC        = -1 // rc / cr
+	preNone      = 0  // 正式版（或非预发布平台后缀如 7-jre）
+	prePost      = 1  // PEP440 post
+)
+
+type preInfo struct {
+	kind     int
+	nums     []int
+	pseudoTS string
+	valid    bool // 是否识别为合法预发布/伪版本标签
+}
+
+type parsedVersion struct {
+	core  []int
+	pre   preInfo
+	valid bool // 是否为合法可比版本形态（versionLike 依据）
+}
+
+var (
+	goPseudoRe = regexp.MustCompile(`^(?:(?:[a-z0-9.]+\.)?0\.)?(\d{14})-[0-9a-f]{12,}$`)
+	preTagRe   = regexp.MustCompile(`^(dev|alpha|a|beta|b|milestone|m|preview|pre|snapshot|canary|nightly|rc|cr|post)(?:[._-]?(\d+(?:\.\d+)*))?$`)
+)
+
+// Parse 版本字符串 → 数字核心段切片（不含预发布/构建后缀）。
 //
 // 段数不设上限（BUG-007）：Windows 补丁号 10.0.19041.1234、Java/Oracle
 // 方案号等是 4 段版本，旧实现只取前 3 段会把「4 段补丁号」与「3 段基版本」
 // 判为相等，进而把不在受影响区间的目标误报成 confirmed。
 func Parse(v string) []int {
-	v = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(v)), "v")
-	segs := strings.Split(v, ".")
-	out := make([]int, len(segs))
-	for i, seg := range segs {
-		out[i] = parseSeg(seg)
+	pv := parseFull(v)
+	return pv.core
+}
+
+func isAllDigits(s string) bool {
+	if s == "" {
+		return false
 	}
-	return out
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func parsePreTag(suffix string, sep byte, hasDotInCore bool) preInfo {
+	if suffix == "" {
+		return preInfo{}
+	}
+	if sep == '-' {
+		if m := goPseudoRe.FindStringSubmatch(suffix); m != nil {
+			return preInfo{kind: prePseudo, pseudoTS: m[1], valid: true}
+		}
+	}
+	m := preTagRe.FindStringSubmatch(suffix)
+	if m == nil {
+		return preInfo{}
+	}
+	tag := m[1]
+	// 无分隔符的单字母缩写（如 1a2）要求核心至少含点号（如 1.2a1），
+	// 防止短 commit hash 被误认成 PEP440 预发布版本。
+	if sep == 0 && len(tag) == 1 && !hasDotInCore {
+		return preInfo{}
+	}
+	var kind int
+	switch tag {
+	case "dev":
+		kind = preDev
+	case "alpha", "a":
+		kind = preAlpha
+	case "beta", "b":
+		kind = preBeta
+	case "milestone", "m", "preview", "pre", "snapshot", "canary", "nightly":
+		kind = preMilestone
+	case "rc", "cr":
+		kind = preRC
+	case "post":
+		kind = prePost
+	default:
+		return preInfo{}
+	}
+	var nums []int
+	if m[2] != "" {
+		for _, seg := range strings.Split(m[2], ".") {
+			nums = append(nums, parseSeg(seg))
+		}
+	}
+	return preInfo{kind: kind, nums: nums, valid: true}
+}
+
+// parseFull 解析版本核心数字段 + 可选预发布/伪版本信息，并判定是否满足
+// 可比较版本形态（versionLike）。
+func parseFull(v string) parsedVersion {
+	s := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(v)), "v")
+	if i := strings.IndexByte(s, '+'); i >= 0 {
+		s = s[:i] // SemVer build metadata（含 Go +incompatible）不影响版本序
+	}
+	if s == "" {
+		return parsedVersion{core: []int{0}, valid: false}
+	}
+
+	var coreStr, suffix string
+	var sep byte
+	if i := strings.IndexAny(s, "-_"); i >= 0 {
+		coreStr = s[:i]
+		sep = s[i]
+		suffix = s[i+1:]
+	} else {
+		segs := strings.Split(s, ".")
+		splitAt := -1
+		for idx, seg := range segs {
+			if !isAllDigits(seg) {
+				splitAt = idx
+				break
+			}
+		}
+		if splitAt < 0 {
+			coreStr = s
+		} else {
+			seg := segs[splitAt]
+			d := 0
+			for d < len(seg) && seg[d] >= '0' && seg[d] <= '9' {
+				d++
+			}
+			if d > 0 {
+				// PEP440 紧凑形态（如 2.0.0rc1 / 1.2.3a1）：段内前导数字归核心，尾部归后缀
+				coreParts := append(append([]string(nil), segs[:splitAt]...), seg[:d])
+				coreStr = strings.Join(coreParts, ".")
+				tail := seg[d:]
+				if splitAt+1 < len(segs) {
+					tail += "." + strings.Join(segs[splitAt+1:], ".")
+				}
+				suffix = tail
+			} else {
+				// 点号分隔后缀（如 1.2.3.dev0 / 1.2.3.post1 / 8.2.5.release）
+				coreStr = strings.Join(segs[:splitAt], ".")
+				sep = '.'
+				suffix = strings.Join(segs[splitAt:], ".")
+			}
+		}
+	}
+
+	if coreStr == "" {
+		segs := strings.Split(s, ".")
+		core := make([]int, len(segs))
+		for i, seg := range segs {
+			core[i] = parseSeg(seg)
+		}
+		return parsedVersion{core: core, valid: false}
+	}
+
+	coreSegs := strings.Split(coreStr, ".")
+	core := make([]int, len(coreSegs))
+	coreValid := true
+	for i, seg := range coreSegs {
+		if !isAllDigits(seg) {
+			coreValid = false
+		}
+		core[i] = parseSeg(seg)
+	}
+	if suffix == "" {
+		return parsedVersion{core: core, valid: coreValid}
+	}
+	pre := parsePreTag(suffix, sep, len(coreSegs) > 1)
+	return parsedVersion{
+		core:  core,
+		pre:   pre,
+		valid: coreValid && pre.valid,
+	}
 }
 
 // parseSeg 取段内前导数字并转 int。
@@ -51,7 +215,9 @@ func parseSeg(seg string) int {
 }
 
 // Cmp a<b 返回 -1，相等 0，a>b 返回 1（逐段比较，与 Python 元组比较一致：
-// 公共前缀相等时短者为小，即 4.17.3.0 > 4.17.3、1.2.3.4 > 1.2.3）。
+// 公共前缀相等时短者为小，即 4.17.3.0 > 4.17.3、1.2.3.4 > 1.2.3；
+// 核心段相等时按预发布顺序 alpha < beta < rc < 正式版 < post 比较，
+// Go 伪版本按 14 位时间戳比较）。
 //
 // 不做零补齐——这是 BUG-007 验收表的直接要求（docs/bug清单-5.1.0.md
 // BUG-007）：`1.2.3.4 <=1.2.3`、`10.0.19041.1234 <=10.0.19041`、
@@ -59,46 +225,66 @@ func parseSeg(seg string) int {
 // 4.17.3.0 会与 4.17.3 判等 → `<=` 成立 → 与验收表相反。前缀语义下
 // 多出的段一律视为「更晚」，宁可漏报受影响（少报）也不误报 confirmed。
 func Cmp(a, b string) int {
-	pa, pb := Parse(a), Parse(b)
-	for i := 0; i < len(pa) && i < len(pb); i++ {
-		if pa[i] < pb[i] {
+	pa, pb := parseFull(a), parseFull(b)
+	for i := 0; i < len(pa.core) && i < len(pb.core); i++ {
+		if pa.core[i] < pb.core[i] {
 			return -1
 		}
-		if pa[i] > pb[i] {
+		if pa.core[i] > pb.core[i] {
 			return 1
 		}
 	}
 	switch {
-	case len(pa) < len(pb):
+	case len(pa.core) < len(pb.core):
 		return -1
-	case len(pa) > len(pb):
+	case len(pa.core) > len(pb.core):
+		return 1
+	}
+	return cmpPre(pa.pre, pb.pre)
+}
+
+func cmpPre(a, b preInfo) int {
+	if a.kind < b.kind {
+		return -1
+	}
+	if a.kind > b.kind {
+		return 1
+	}
+	if a.kind == prePseudo {
+		return strings.Compare(a.pseudoTS, b.pseudoTS)
+	}
+	if a.kind == preNone {
+		return 0
+	}
+	for i := 0; i < len(a.nums) && i < len(b.nums); i++ {
+		if a.nums[i] < b.nums[i] {
+			return -1
+		}
+		if a.nums[i] > b.nums[i] {
+			return 1
+		}
+	}
+	switch {
+	case len(a.nums) < len(b.nums):
+		return -1
+	case len(a.nums) > len(b.nums):
 		return 1
 	}
 	return 0
 }
 
-// VersionIn version 是否命中 affected 区间串；空区间 = 不判定（false）。
-// versionLike 判断区间值是否为可比较的版本号形态：每个点分段必须是
-// 纯数字。commit hash（如 14c49408…）会被 parseSeg 取前导数字误判成
-// 小版本号，造成虚假 confirmed——这类值直接判不可比（宁少报）。
+// versionLike 判断区间值是否为可比较的版本号形态：纯数字核心段，可选合法
+// SemVer/PEP440 预发布后缀或 Go 伪版本。commit hash（如 14c49408…）或
+// 任意非预发布字母段（如 8.2.5.RELEASE）仍判不可比（宁少报）。
 func versionLike(val string) bool {
+	val = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(val)), "v")
 	if val == "" {
 		return false
 	}
-	for _, seg := range strings.Split(val, ".") {
-		if seg == "" {
-			return false
-		}
-		for i := 0; i < len(seg); i++ {
-			c := seg[i]
-			if c < '0' || c > '9' {
-				return false
-			}
-		}
-	}
-	return true
+	return parseFull(val).valid
 }
 
+// VersionIn version 是否命中 affected 区间串；空区间 = 不判定（false）。
 func VersionIn(version, affected string) bool {
 	if version == "" || affected == "" {
 		return false
@@ -119,6 +305,7 @@ func VersionIn(version, affected string) bool {
 				break
 			}
 		}
+		val = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(val)), "v")
 		if !versionLike(val) {
 			return false // hash/非版本段：不可比即不命中（宁少报）
 		}

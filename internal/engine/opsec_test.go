@@ -45,4 +45,13 @@ func TestOpsecStealthNarrowsChecks(t *testing.T) {
 		same.Exploit != in.Exploit || same.DAST != in.DAST {
 		t.Fatalf("balanced 不应改动 Options: %+v", same)
 	}
+	// Checks 为空（调用方未开启主动 checks）时，stealth 不得反向开启 "core"。
+	empty := applyOpsecChecks(Options{Checks: "", DAST: true}, "stealth")
+	if empty.Checks != "" || empty.DAST {
+		t.Fatalf("stealth 不应把空 Checks 升级为 core: %+v", empty)
+	}
+	none := applyOpsecChecks(Options{Checks: "none"}, "stealth")
+	if none.Checks != "none" {
+		t.Fatalf("stealth 不应改动 Checks=none: %+v", none)
+	}
 }

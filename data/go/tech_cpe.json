@@ -1,9 +1,8 @@
 {
- "count": 466,
+ "count": 465,
  "cpe": {
   "AMP for WordPress": "cpe:2.3:a:ampforwp:accelerated_mobile_pages:*:*:*:*:*:wordpress:*:*",
   "AOLserver": "cpe:2.3:a:aol:aolserver:*:*:*:*:*:*:*:*",
-  "AWS Certificate Manager": "cpe:2.3:a:awstats:awstats:*:*:*:*:*:*:*:*",
   "AWStats": "cpe:2.3:a:laurent_destailleur:awstats:*:*:*:*:*:*:*:*",
   "Adminer": "cpe:2.3:a:adminer:adminer:*:*:*:*:*:*:*:*",
   "Adobe ColdFusion": "cpe:2.3:a:adobe:coldfusion:*:*:*:*:*:*:*:*",

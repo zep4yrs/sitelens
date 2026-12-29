@@ -42,7 +42,7 @@ var (
 	wordRe   = regexp.MustCompile(`\w+`)
 )
 
-// taintFile 对单个 py 文件做行级污点追踪。filePath 用于发现定位。
+// taintFile 对单个 py 文件做行级污点追踪（含变量间传播与带返回值 sink 赋值）。filePath 用于发现定位。
 func taintFile(filePath string, lines []string) []Finding {
 	var out []Finding
 	tainted := map[string]int{} // 变量名 → 赋值行号（1 起）
@@ -53,40 +53,81 @@ func taintFile(filePath string, lines []string) []Finding {
 		}
 		lineNo := ln + 1
 
-		// 赋值：变量 ← 污点表达式
-		if m := assignRe.FindStringSubmatch(code); m != nil && srcRe.MatchString(m[2]) {
-			tainted[m[1]] = lineNo
-			continue
+		isAssign := false
+		var assignVar, assignRHS string
+		if m := assignRe.FindStringSubmatch(code); m != nil && !strings.HasPrefix(m[2], "=") {
+			isAssign = true
+			assignVar = m[1]
+			assignRHS = m[2]
 		}
 
-		// sink 调用：行内出现任一污点变量
+		// 1) sink 调用：在更新本行赋值目标前检查，避免 `y = eval(input())` /
+		// `y = eval(x)` 被赋值分支跳过。
+		checkExpr := code
+		if isAssign {
+			checkExpr = assignRHS
+		}
 		var sink string
 		for _, s := range sinkRes {
-			if s.re.MatchString(code) {
+			if s.re.MatchString(checkExpr) {
 				sink = s.name
 				break
 			}
 		}
-		if sink == "" {
-			continue
-		}
-		reported := map[string]bool{}
-		for _, w := range wordRe.FindAllString(code, -1) {
-			defLine, ok := tainted[w]
-			if !ok || defLine >= lineNo || reported[w] {
-				continue
+		if sink != "" {
+			reported := map[string]bool{}
+			for _, w := range wordRe.FindAllString(checkExpr, -1) {
+				defLine, ok := tainted[w]
+				if !ok || defLine >= lineNo || reported[w] {
+					continue
+				}
+				reported[w] = true
+				out = append(out, Finding{
+					Rule: "TAINT-" + sink, Severity: "high",
+					Title:   "污点数据流入危险函数 " + sink,
+					File:    filePath,
+					Line:    lineNo,
+					Snippet: truncateStr(code, 160),
+					Match:   w,
+					Advice: "变量 " + w + "（第 " + strconv.Itoa(defLine) +
+						" 行）来自不可信输入；先做白名单校验或类型转换再进入 " + sink,
+					OWASP: owaspTaint(sink),
+				})
 			}
-			reported[w] = true
-			out = append(out, Finding{
-				Rule: "TAINT-" + sink, Severity: "high",
-				Title:   "污点数据流入危险函数 " + sink,
-				File:    filePath,
-				Line:    lineNo,
-				Snippet: truncateStr(code, 160),
-				Match:   w,
-				Advice: "变量 " + w + "（第 " + strconv.Itoa(defLine) +
-					" 行）来自不可信输入；先做白名单校验或类型转换再进入 " + sink,
-			})
+			// source 直接写入 sink（例如 `y = eval(input())`）
+			if len(reported) == 0 && srcRe.MatchString(checkExpr) {
+				out = append(out, Finding{
+					Rule: "TAINT-" + sink, Severity: "high",
+					Title:   "污点数据流入危险函数 " + sink,
+					File:    filePath,
+					Line:    lineNo,
+					Snippet: truncateStr(code, 160),
+					Match:   "<direct>",
+					Advice:  "不可信输入直接流入危险函数 " + sink + "；先做白名单校验或类型转换",
+					OWASP:   owaspTaint(sink),
+				})
+			}
+		}
+
+		// 2) 赋值污点更新：支持 source 赋值、变量间传播（y = x / y = "cmd " + x）
+		// 与重赋常量清污点。
+		if isAssign {
+			if srcRe.MatchString(assignRHS) {
+				tainted[assignVar] = lineNo
+			} else {
+				prop := false
+				for _, w := range wordRe.FindAllString(assignRHS, -1) {
+					if _, ok := tainted[w]; ok {
+						prop = true
+						break
+					}
+				}
+				if prop {
+					tainted[assignVar] = lineNo
+				} else {
+					delete(tainted, assignVar)
+				}
+			}
 		}
 	}
 	return out

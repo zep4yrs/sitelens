@@ -2,10 +2,15 @@
 package engine
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
+	"cnb.cool/feng-qiao/sitelens/internal/config"
 	"cnb.cool/feng-qiao/sitelens/internal/httpx"
 	"cnb.cool/feng-qiao/sitelens/internal/sitelens"
 )
@@ -127,5 +132,55 @@ func TestCalibrateTechnologies(t *testing.T) {
 	// 空输入安全
 	if got := calibrateTechnologies(nil, signals); got != nil {
 		t.Errorf("空技术列表应返回 nil：%v", got)
+	}
+}
+
+// TestScanChecksPreservesCalibratedConfidence 回归：开启 Checks（步骤 6）时，
+// 末尾回填版本不得用未校准的 acc.list() 覆盖步骤 4 的置信度校准结果与证据原因。
+func TestScanChecksPreservesCalibratedConfidence(t *testing.T) {
+	techPath := filepath.Join(t.TempDir(), "techs.json")
+	techJSON := `{"technologies":[
+		{"name":"Nginx","cats":["Web servers"],"conf":90,"website":"https://nginx.org",
+		 "rules":{"headers":{"Server":["nginx(?:/([\\d.]+))?"]}}}
+	]}`
+	if err := os.WriteFile(techPath, []byte(techJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	matcher, err := sitelens.LoadMatcher(techPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Server", "nginx/1.25.3")
+		if r.URL.Path == "/" {
+			_, _ = w.Write([]byte(`<html><title>ok</title><body>hi</body></html>`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	cfg := config.Default()
+	cfg.Scan.Resolve = false
+	cfg.Scan.RateIntervalMS = 0
+	cfg.Scan.Preflight = false
+	cfg.ML.Predict = false
+	eng := New(cfg, matcher, nil)
+
+	res := eng.Scan(srv.URL, Options{Checks: "core", Deep: false}, nil, nil)
+	if res.Error != "" {
+		t.Fatalf("扫描不应报错: %s", res.Error)
+	}
+	if len(res.Technologies) != 1 || res.Technologies[0].Name != "Nginx" {
+		t.Fatalf("应检出 Nginx: %+v", res.Technologies)
+	}
+	tech := res.Technologies[0]
+	if tech.Website != "https://nginx.org" {
+		t.Fatalf("Nginx Website 应保留: %q", tech.Website)
+	}
+	joined := strings.Join(tech.Evidence, ";")
+	if !strings.Contains(joined, "证据") || !strings.Contains(joined, "通道") {
+		t.Fatalf("开启 Checks 后应保留置信度校准原因（不能被 acc.list() 覆盖）: %+v", tech)
 	}
 }

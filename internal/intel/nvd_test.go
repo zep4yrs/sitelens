@@ -417,3 +417,63 @@ func TestNVDFillTriggersLazyLoad(t *testing.T) {
 		t.Errorf("CWE 应被补全，实得 %v", f.CWEs)
 	}
 }
+
+// TestNVDProdsDedupSyncAndLoad 回归：
+// 1) cveToEntry 必须按小写 vendor/product 去重（而非按原始 CPE Criteria），避免同产品百个版本重复入库；
+// 2) LoadNVD 加载既有旧快照时同样原地按 vendor/product 去重并 intern 字符串。
+func TestNVDProdsDedupSyncAndLoad(t *testing.T) {
+	var raw nvdCVEJSON
+	rawJSON := `{
+		"id": "CVE-2099-9999",
+		"descriptions": [{"lang": "en", "value": "dup cpe test"}],
+		"configurations": [{"nodes": [{"cpeMatch": [
+			{"criteria": "cpe:2.3:a:apache:http_server:2.4.1:*:*:*:*:*:*:*"},
+			{"criteria": "cpe:2.3:a:apache:http_server:2.4.2:*:*:*:*:*:*:*"},
+			{"criteria": "cpe:2.3:a:Apache:HTTP_Server:2.4.3:*:*:*:*:*:*:*"},
+			{"criteria": "cpe:2.3:a:nginx:nginx:1.25.0:*:*:*:*:*:*:*"}
+		]}]}]
+	}`
+	if err := json.Unmarshal([]byte(rawJSON), &raw); err != nil {
+		t.Fatal(err)
+	}
+
+	entry := cveToEntry(raw)
+	if len(entry.Prods) != 2 {
+		t.Fatalf("cveToEntry 应按 vendor/product 去重为 2 条，实际 %+v", entry.Prods)
+	}
+
+	// 旧快照含大量重复 VP（含大小写差异）：LoadNVD 必须原地去重
+	legacy := []NVDEntry{
+		{
+			CVE: "CVE-2099-9998",
+			Prods: []NVDProd{
+				{VP: "apache/http_server"},
+				{VP: "apache/http_server"},
+				{VP: "Apache/HTTP_Server"},
+				{VP: "nginx/nginx"},
+			},
+		},
+		{
+			CVE:   "CVE-2099-9999",
+			Prods: []NVDProd{{VP: "apache/http_server"}},
+		},
+	}
+	out := filepath.Join(t.TempDir(), "dup.json.gz")
+	if err := writeNVDFile(out, legacy); err != nil {
+		t.Fatal(err)
+	}
+	store, err := LoadNVD(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, ok := store.ByCVE("CVE-2099-9998")
+	if !ok {
+		t.Fatal("CVE-2099-9998 应在库")
+	}
+	if len(e.Prods) != 2 || e.Prods[0].VP != "apache/http_server" || e.Prods[1].VP != "nginx/nginx" {
+		t.Fatalf("LoadNVD 应原地按 vendor/product 去重，实际 %+v", e.Prods)
+	}
+	if hits := store.ByProduct("http_server", 10); len(hits) != 2 {
+		t.Fatalf("ByProduct(http_server) 应命中 2 条去重后的 CVE，实际 %d", len(hits))
+	}
+}

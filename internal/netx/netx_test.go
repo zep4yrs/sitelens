@@ -1,6 +1,13 @@
 package netx
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"math/big"
 	"net"
 	"strconv"
 	"strings"
@@ -171,5 +178,102 @@ func TestDefaultsFallback(t *testing.T) {
 	cfg := Config{}
 	if cfg.timeout() != 5*time.Second || cfg.maxRead() != 64*1024 || cfg.maxRounds() != 4 {
 		t.Errorf("零值默认回退不对: %+v", cfg)
+	}
+}
+
+func selfSignedLoopbackCert(t *testing.T) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "sitelens-test.local"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		DNSNames:     []string{"localhost", "sitelens-test.local"},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
+// TestTLSHandshakeSendRecvAndSummary 回归：tls:// 拨号必须底层拨 tcp 再升级
+// 为 *tls.Conn，保存加密连接用于 Send/Recv 与 TLSSummary，并在未跳校验时拒绝自签证书。
+func TestTLSHandshakeSendRecvAndSummary(t *testing.T) {
+	cert := selfSignedLoopbackCert(t)
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		MinVersion:   tls.VersionTLS12,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				buf := make([]byte, 1024)
+				_ = c.SetDeadline(time.Now().Add(2 * time.Second))
+				n, err := c.Read(buf)
+				if err != nil && n == 0 {
+					return
+				}
+				_, _ = c.Write(append([]byte("TLS-ECHO "), buf[:n]...))
+			}(conn)
+		}
+	}()
+
+	host, portS, _ := net.SplitHostPort(ln.Addr().String())
+	port, _ := strconv.Atoi(portS)
+	tgt := Target{Scheme: "tls", Host: host, Port: port}
+
+	// 1) TLSSkipVerify=true：握手成功、TLSSummary 返回证书摘要、Send/Recv 走密文通道
+	conn, err := DialForTest(tgt, Config{TimeoutMS: 2000, TLSSkipVerify: true})
+	if err != nil {
+		t.Fatalf("TLS 拨号失败: %v", err)
+	}
+	defer conn.Close()
+
+	summary, ok := conn.TLSSummary()
+	if !ok {
+		t.Fatal("TLS 连接的 TLSSummary 应返回 true（nc 必须保存 *tls.Conn）")
+	}
+	if !strings.Contains(summary, "sitelens-test.local") || !strings.Contains(summary, "version=TLS 1.") {
+		t.Fatalf("TLSSummary 内容不符: %q", summary)
+	}
+
+	if err := conn.Send([]byte("HELLO")); err != nil {
+		t.Fatalf("TLS Send 失败: %v", err)
+	}
+	got, err := conn.Recv()
+	if err != nil {
+		t.Fatalf("TLS Recv 失败: %v", err)
+	}
+	if string(got) != "TLS-ECHO HELLO" {
+		t.Fatalf("TLS 加密回包不符: %q", got)
+	}
+
+	// 2) TLSSkipVerify=false：自签证书必须被校验拒绝
+	if badConn, err := DialForTest(tgt, Config{TimeoutMS: 2000, TLSSkipVerify: false}); err == nil {
+		_ = badConn.Close()
+		t.Fatal("TLSSkipVerify=false 时自签证书应握手失败")
+	}
+
+	// 3) 非法协议应直接报错
+	if _, err := DialForTest(Target{Scheme: "ftp", Host: host, Port: port}, Config{TimeoutMS: 1000}); err == nil {
+		t.Fatal("不支持的协议应报错")
 	}
 }

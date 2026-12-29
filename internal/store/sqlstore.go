@@ -388,11 +388,12 @@ func BackfillScanSummary(db *sql.DB, dialect Dialect, batch int) (int, error) {
 		batch = 1000
 	}
 	total := 0
+	var lastID int64
 	for {
 		q := "SELECT id, result_json FROM " + ScansTable +
-			" WHERE result_json IS NOT NULL AND tech_names = ''" +
-			" ORDER BY id LIMIT " + dialect.placeholder(1)
-		rows, err := db.Query(q, batch)
+			" WHERE result_json IS NOT NULL AND tech_names = '' AND id > " + dialect.placeholder(1) +
+			" ORDER BY id LIMIT " + dialect.placeholder(2)
+		rows, err := db.Query(q, lastID, batch)
 		if err != nil {
 			return total, fmt.Errorf("BackfillScanSummary: 查询失败：%w", err)
 		}
@@ -434,6 +435,7 @@ func BackfillScanSummary(db *sql.DB, dialect Dialect, batch int) (int, error) {
 			}
 			total++
 		}
+		lastID = jobs[len(jobs)-1].id
 		if len(jobs) < batch {
 			return total, nil
 		}

@@ -386,6 +386,27 @@ func TestRunShardsNilFunc(t *testing.T) {
 	}
 }
 
+// TestMergeShardCheckpointIgnoresUndone 回归：checkpoint 中 Done=false 的未完成分片
+// 绝不能在 MergeShardCheckpoint 后被误标为 Done=true（否则续扫会永久跳过未跑完的分片）。
+func TestMergeShardCheckpointIgnoresUndone(t *testing.T) {
+	plan := SplitShards([]string{"a", "b", "c", "d"}, 2)
+	checkpoint := []Shard{
+		{ID: 0, Items: []string{"a", "b"}, Done: true},
+		{ID: 1, Items: []string{"c", "d"}, Done: false},
+	}
+	merged := MergeShardCheckpoint(plan, checkpoint)
+	if !merged[0].Done {
+		t.Fatalf("已完成分片 0 应保持 Done=true: %+v", merged[0])
+	}
+	if merged[1].Done {
+		t.Fatalf("未完成分片 1 不得被误标 Done=true: %+v", merged[1])
+	}
+	pending := PendingShards(merged)
+	if len(pending) != 1 || pending[0].ID != 1 {
+		t.Fatalf("待续扫分片应只有 ID=1，实际 %+v", pending)
+	}
+}
+
 // cloneShards 深拷贝分片计划（并发用例复用同一计划模板）。
 func cloneShards(plan []Shard) []Shard {
 	out := make([]Shard, len(plan))

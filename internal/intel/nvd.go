@@ -335,6 +335,7 @@ func LoadNVD(path string) (*NVDStore, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer gz.Close()
 	var box struct {
 		Cves []NVDEntry `json:"cves"`
 	}
@@ -351,16 +352,40 @@ func LoadNVD(path string) (*NVDStore, error) {
 		byCVE:  make(map[string]*NVDEntry, len(box.Cves)),
 		byProd: make(map[string][]*NVDEntry, 4096),
 	}
+	vpIntern := make(map[string]string, 4096)
 	for i := range s.list {
 		e := &s.list[i] // 排序已定，指针稳定
 		s.byCVE[strings.ToUpper(e.CVE)] = e
-		seen := map[string]bool{}
+		if len(e.Prods) == 0 {
+			continue
+		}
+		seen := make(map[string]bool, len(e.Prods))
+		uniq := e.Prods[:0]
 		for _, p := range e.Prods {
-			if seen[p.VP] {
+			if p.VP == "" {
 				continue
 			}
-			seen[p.VP] = true
-			s.byProd[strings.ToLower(p.VP)] = append(s.byProd[strings.ToLower(p.VP)], e)
+			low := strings.ToLower(p.VP)
+			if seen[low] {
+				continue
+			}
+			seen[low] = true
+			if interned, ok := vpIntern[low]; ok {
+				low = interned
+			} else {
+				vpIntern[low] = low
+			}
+			uniq = append(uniq, NVDProd{VP: low})
+			s.byProd[low] = append(s.byProd[low], e)
+		}
+		if len(uniq) == 0 {
+			e.Prods = nil
+		} else if len(uniq) < cap(e.Prods) {
+			trimmed := make([]NVDProd, len(uniq))
+			copy(trimmed, uniq)
+			e.Prods = trimmed
+		} else {
+			e.Prods = uniq
 		}
 	}
 	return s, nil

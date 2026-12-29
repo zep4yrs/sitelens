@@ -142,24 +142,44 @@ func TestRunCheckListCheckpoint(t *testing.T) {
 	}
 }
 
-// TestRunCheckListShardedCancel 取消时不再继续发请求（片内取消检查生效）。
+// TestRunCheckListShardedCancel 取消时不再继续发请求，且取消的分片保持
+// Done=false（Pending > 0），后续带着该 checkpoint 续扫能重新跑完未完成分片。
 func TestRunCheckListShardedCancel(t *testing.T) {
 	var requests int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		atomic.AddInt32(&requests, 1)
+		if r.URL.Path == "/hit" {
+			_, _ = w.Write([]byte("hello hit marker"))
+			return
+		}
 		_, _ = w.Write([]byte("nothing"))
 	}))
 	defer srv.Close()
 	c := httpx.NewWithOptions(httpx.ClientOptions{})
-	hits, runs, info := runCheckList(c, srv.URL, templateChecks(), 4,
-		func() bool { return true }, nil, nil, 2, nil)
+	list := templateChecks()
+
+	hits, runs, info := runCheckList(c, srv.URL, list, 4,
+		func() bool { return true }, nil, nil, 2, []byte("[]"))
 	if len(hits) != 0 || len(runs) != 0 {
 		t.Fatalf("取消后不应有命中/执行证据：%d/%d", len(hits), len(runs))
 	}
 	if info == nil || !info.Enabled {
 		t.Fatalf("取消路径仍应返回摘要：%+v", info)
 	}
+	if info.Pending != info.Shards || info.Stats.Completed != 0 {
+		t.Fatalf("取消的分片不得被标为 Done（应保留 Pending=%d，Completed=0）：%+v", info.Shards, info)
+	}
 	if atomic.LoadInt32(&requests) != 0 {
 		t.Errorf("取消后不应发请求，实际 %d", requests)
+	}
+
+	// 带着取消时落盘的 checkpoint 续扫：必须重新执行全部未完成分片并命中 c-hit。
+	resHits, resRuns, resInfo := runCheckList(c, srv.URL, list, 4,
+		func() bool { return false }, nil, nil, 2, info.Checkpoint)
+	if len(resHits) != 1 || resHits[0].Check != "c-hit" || len(resRuns) != len(list) {
+		t.Fatalf("续扫应补跑未完成分片并命中 c-hit：hits=%+v runs=%d", resHits, len(resRuns))
+	}
+	if resInfo == nil || resInfo.Pending != 0 || resInfo.Stats.Completed != resInfo.Shards {
+		t.Fatalf("续扫完成后应全部 Done：%+v", resInfo)
 	}
 }

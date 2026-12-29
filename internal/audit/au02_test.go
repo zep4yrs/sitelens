@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"cnb.cool/feng-qiao/sitelens/internal/config"
+	"cnb.cool/feng-qiao/sitelens/internal/cwe"
 )
 
 // 拼接构造假密钥：避免测试源码本身出现完整凭据字面量（被当作真实泄露）。
@@ -312,5 +313,54 @@ func g(db *DB, id string) {
 	}
 	if !hit {
 		t.Fatal("GO-SQLI-CONCAT 未命中字符串拼接 SQL")
+	}
+}
+
+// TestSecretPrefixCaseSensitive 云厂商密钥前缀必须区分大小写，避免普通英文小写词误报。
+func TestSecretPrefixCaseSensitive(t *testing.T) {
+	dir := t.TempDir()
+	writeAuditFile(t, dir, "doc.txt", "asianizationexample1 aiza1234567890abcdefghijklmnopqrstuvwxy GHP_1234567890abcdefghijklmnopqrstuvwxyz XOXB-1234567890-abcdefghij\n")
+	rep, err := Run(dir, config.AuditConfig{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range rep.Findings {
+		switch f.Rule {
+		case "GEN-AWSKEY", "GEN-GCPKEY", "GEN-GITHUBTOKEN", "GEN-SLACKTOKEN":
+			t.Errorf("大小写不符的普通词不应命中 %s: %+v", f.Rule, f)
+		}
+	}
+}
+
+// TestAllAuditRulesHaveCWE 验收：全量静态规则（含 AU-02）与污点规则均已登记 CWE 映射。
+func TestAllAuditRulesHaveCWE(t *testing.T) {
+	for _, r := range auditRules {
+		if len(cwe.ForRule(r.ID)) == 0 {
+			t.Errorf("规则 %s 在 internal/cwe 中缺少 CWE 映射", r.ID)
+		}
+	}
+	if len(cwe.ForRule("GEN-ENTROPY")) == 0 {
+		t.Error("GEN-ENTROPY 缺少 CWE 映射")
+	}
+	for _, s := range sinkRes {
+		if len(cwe.ForRule("TAINT-"+s.name)) == 0 {
+			t.Errorf("TAINT-%s 缺少 CWE 映射", s.name)
+		}
+	}
+	for _, s := range phpSinks {
+		if len(cwe.ForRule("PHP-TAINT-"+s.name)) == 0 {
+			t.Errorf("PHP-TAINT-%s 缺少 CWE 映射", s.name)
+		}
+	}
+	for _, spec := range langTaintSpecs {
+		for _, s := range spec.sinks {
+			id := spec.prefix + "-TAINT-" + s.name
+			if len(cwe.ForRule(id)) == 0 {
+				t.Errorf("%s 缺少 CWE 映射", id)
+			}
+			if owaspTaint(s.name) == "" {
+				t.Errorf("%s 缺少 OWASP 映射", id)
+			}
+		}
 	}
 }

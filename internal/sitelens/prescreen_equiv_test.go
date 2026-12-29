@@ -45,7 +45,7 @@ func TestRegexInternSharesCompiledPattern(t *testing.T) {
 	if p0.re != p1.re {
 		t.Fatal("相同 raw 正则未复用同一 *regexp.Regexp（intern 失效，结果缓存无法跨技术命中）")
 	}
-	if p0.gate != p1.gate || p0.raw != p1.raw {
+	if p0.gateTree != p1.gateTree || p0.raw != p1.raw {
 		t.Fatalf("intern 后 pattern 字段不一致: %+v %+v", p0, p1)
 	}
 	// 命中仍正常并抽版本
@@ -56,12 +56,12 @@ func TestRegexInternSharesCompiledPattern(t *testing.T) {
 	}
 }
 
-// TestPrescreenGateEquivalenceOldSemantics 新门控（旧 literalGate + 语法树条件树）
-// 与旧语义（仅 literalGate）在全库 × 语料上命中集合、命中证据文本完全一致。
+// TestPrescreenGateEquivalenceOldSemantics 语法树门控与无门控纯正则参照
+// 在全库 × 语料上命中集合、命中证据文本完全一致。
 func TestPrescreenGateEquivalenceOldSemantics(t *testing.T) {
 	techs := loadTestTechs(t)
 	ps := buildLitPrescreen(techs)
-	// 参照实现：清空语法树门控，其余（旧门控/预筛/正则）完全相同
+	// 参照实现：清空全部语法树门控（纯正则），验证门控永不误跳
 	refTechs := cloneTechsNoGateTree(techs)
 	refPS := buildLitPrescreen(refTechs)
 

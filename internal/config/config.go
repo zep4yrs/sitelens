@@ -455,6 +455,7 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		if os.IsNotExist(err) {
 			applyEnvOverrides(cfg)
+			cfg.fillDefaults()
 			return cfg, nil
 		}
 		return cfg, err

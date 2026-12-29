@@ -34,6 +34,7 @@ import (
 	"strings"
 
 	"cnb.cool/feng-qiao/sitelens/internal/config"
+	"cnb.cool/feng-qiao/sitelens/internal/resource"
 	"cnb.cool/feng-qiao/sitelens/internal/seedcmd"
 	"cnb.cool/feng-qiao/sitelens/internal/server"
 )
@@ -88,6 +89,8 @@ func main() {
 	}
 
 	cfg := config.LoadOrDefault(*cfgPath)
+	// 4.0 Track A / A1：与 CLI 入口对齐，对常驻引擎进程启用 GC 软上限治理。
+	applyEngineResourceLimits()
 	srv, err := server.New(cfg, *cfgPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "服务装配失败:", err)
@@ -136,4 +139,13 @@ func rescanConfigFlag(argv []string, cfg *string) []string {
 		*cfg = val
 	}
 	return out
+}
+
+// applyEngineResourceLimits 在 SITLENS_RESOURCE_OFF!=1 时应用进程级 GC 软上限治理。
+func applyEngineResourceLimits() bool {
+	if os.Getenv("SITLENS_RESOURCE_OFF") == "1" {
+		return false
+	}
+	resource.Apply(resource.DefaultGCConfig())
+	return true
 }

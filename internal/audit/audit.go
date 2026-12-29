@@ -44,6 +44,12 @@ func mustRule(id, sev, lang, title, pattern, advice string) rule {
 		Re: regexp.MustCompile("(?i)" + pattern), Advice: advice, OWASP: owaspOf(id)}
 }
 
+// mustCaseRule 同 mustRule，但保留大小写敏感（供云厂商密钥前缀等大小写敏感模式使用）。
+func mustCaseRule(id, sev, lang, title, pattern, advice string) rule {
+	return rule{ID: id, Sev: sev, Lang: lang, Title: title,
+		Re: regexp.MustCompile(pattern), Advice: advice, OWASP: owaspOf(id)}
+}
+
 // mustRawRule 同 mustRule，但命中判定跳过 PHP 净化器剥离（见 rule.Raw）。
 func mustRawRule(id, sev, lang, title, pattern, advice string) rule {
 	r := mustRule(id, sev, lang, title, pattern, advice)
@@ -157,7 +163,13 @@ type Report struct {
 func CollectSources(root string) (sources []string, contents map[string]string) {
 	contents = map[string]string{}
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if skipDirs[d.Name()] && path != root {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		rel, rerr := filepath.Rel(root, path)
@@ -404,7 +416,7 @@ func run(root string, cfg config.AuditConfig, opts RunOptions,
 				evalLine := line
 				if ruleExt == "php" && !r.Raw {
 					var done bool
-					evalLine, done = phpSanitizedLine(line)
+					evalLine, done = phpSanitizedLineForRule(line, r.ID)
 					if done {
 						continue
 					}

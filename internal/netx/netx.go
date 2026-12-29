@@ -123,29 +123,36 @@ func Dial(t Target, cfg Config, resolve bool) (*Conn, error) {
 func DialForTest(t Target, cfg Config) (*Conn, error) { return dial(t, cfg) }
 
 func dial(t Target, cfg Config) (*Conn, error) {
+	scheme := strings.ToLower(t.Scheme)
+	network := scheme
+	switch scheme {
+	case "tls":
+		network = "tcp"
+	case "tcp", "udp":
+	default:
+		return nil, fmt.Errorf("netx: 不支持的协议 %q", t.Scheme)
+	}
 	addr := net.JoinHostPort(t.Host, strconv.Itoa(t.Port))
 	d := net.Dialer{Timeout: cfg.timeout()}
-	nc, err := d.Dial(strings.ToLower(t.Scheme), addr)
+	nc, err := d.Dial(network, addr)
 	if err != nil {
 		return nil, err
 	}
-	switch strings.ToLower(t.Scheme) {
-	case "tls":
+	if scheme == "tls" {
 		tc := tls.Client(nc, &tls.Config{
 			ServerName:         t.Host,
 			MinVersion:         tls.VersionTLS12,  // 客户端安全基线；旧协议探测留显式开关（3.1）
 			InsecureSkipVerify: cfg.TLSSkipVerify, //nolint:gosec // 模板显式配置项，默认 false
 		})
-		nc.SetDeadline(time.Now().Add(cfg.timeout()))
-		if err := tc.HandshakeContext(context.Background()); err != nil {
-			nc.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), cfg.timeout())
+		err = tc.HandshakeContext(ctx)
+		cancel()
+		if err != nil {
+			_ = tc.Close()
 			return nil, fmt.Errorf("tls 握手失败: %w", err)
 		}
-	case "udp", "tcp":
-		// 原样
-	default:
-		nc.Close()
-		return nil, fmt.Errorf("netx: 不支持的协议 %q", t.Scheme)
+		_ = tc.SetDeadline(time.Time{})
+		nc = tc
 	}
 	return &Conn{nc: nc, cfg: cfg}, nil
 }

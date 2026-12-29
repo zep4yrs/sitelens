@@ -186,6 +186,7 @@ func (c *Crawler) Crawl(home *httpx.Response, extraSeeds []string) *Result {
 	// JS 路由候选上限与脚本拉取预算在整次爬取内共享。
 	jsRouteBudget := MaxJSRoutes
 	jsScriptBudget := maxJSScriptFetches
+	seenScripts := map[string]bool{}
 
 	// 种子独立预算：API 端点/sitemap 种子不挤占普通页面预算
 	//（额外允许 16 个种子页；仍受 robots/同域/总时长约束）
@@ -372,7 +373,7 @@ func (c *Crawler) Crawl(home *httpx.Response, extraSeeds []string) *Result {
 		if renderedHTML != "" {
 			srcs = append(srcs, extractScriptSrcs(renderedHTML)...)
 		}
-		jsRoutes = append(jsRoutes, c.fetchScriptRoutes(srcs, base, &jsScriptBudget)...)
+		jsRoutes = append(jsRoutes, c.fetchScriptRoutes(srcs, base, &jsScriptBudget, seenScripts)...)
 		for _, route := range jsRoutes {
 			if jsRouteBudget <= 0 {
 				res.Skipped++

@@ -38,19 +38,25 @@ func Compile(expr string) (*Regexp, error) {
 		return nil, err
 	}
 	re := &Regexp{root: root, ncap: p.ncap, Budget: defaultBudget}
-	switch c := root.(type) {
-	case *concatNode:
-		if len(c.subs) > 0 {
-			if a, ok := c.subs[0].(*assertNode); ok && a.kind == asBot {
-				re.anchored = true
-			}
-		}
+	re.anchored = startsWithBot(root)
+	return re, nil
+}
+
+// startsWithBot 判断 AST 是否以文本起点断言（^ / \A）开头，跳过前导空节点
+// （如 (?i) / (?s) 标志组产出的空 concatNode）。
+func startsWithBot(n node) bool {
+	switch c := n.(type) {
 	case *assertNode:
-		if c.kind == asBot {
-			re.anchored = true
+		return c.kind == asBot
+	case *concatNode:
+		for _, sub := range c.subs {
+			if sc, ok := sub.(*concatNode); ok && len(sc.subs) == 0 {
+				continue
+			}
+			return startsWithBot(sub)
 		}
 	}
-	return re, nil
+	return false
 }
 
 // MatchString 报告 s 中是否存在匹配。
@@ -103,7 +109,13 @@ func (re *Regexp) findImpl(s string) (int, int, []int) {
 			m.caps[i] = -1
 		}
 		end := -1
-		if m.match(re.root, start, func(p int) bool { end = p; return true }) {
+		if m.match(re.root, start, func(p int) bool {
+			if m.exhausted {
+				return false
+			}
+			end = p
+			return true
+		}) && !m.exhausted {
 			return start, end, m.caps
 		}
 		if m.exhausted {
@@ -214,25 +226,28 @@ func (m *matcher) rep(n *repNode, count, pos int, k cont) bool {
 		return false
 	}
 	canMore := n.max < 0 || count < n.max
-	if canMore {
-		var ok bool
-		if n.lazy {
-			// 懒惰：先尝试收口，再进循环体
-			if count >= n.min && k(pos) {
-				return true
-			}
-			ok = m.match(n.sub, pos, m.repCont(n, count, pos, k))
-		} else {
-			ok = m.match(n.sub, pos, m.repCont(n, count, pos, k))
-		}
-		if ok {
+	if n.lazy {
+		// 懒惰：先尝试收口（含 count == n.max 无法继续扩展时），再进循环体
+		if count >= n.min && k(pos) {
 			return true
 		}
+		if m.exhausted {
+			return false
+		}
+		if canMore {
+			return m.match(n.sub, pos, m.repCont(n, count, pos, k))
+		}
+		return false
 	}
-	if !n.lazy {
-		return count >= n.min && k(pos)
+	if canMore {
+		if m.match(n.sub, pos, m.repCont(n, count, pos, k)) {
+			return true
+		}
+		if m.exhausted {
+			return false
+		}
 	}
-	return false
+	return count >= n.min && k(pos)
 }
 
 // repCont 量词循环体的延续：处理空迭代收口与递归计数。
@@ -281,11 +296,15 @@ func (m *matcher) look(n *lookNode, pos int, k cont) bool {
 	saved := append([]int(nil), m.caps...)
 	var hit bool
 	if n.ahead {
-		hit = m.match(n.sub, pos, func(int) bool { return true })
+		hit = m.match(n.sub, pos, func(int) bool { return !m.exhausted })
 	} else {
-		for j := pos; j >= 0 && !hit; j-- {
-			hit = m.match(n.sub, j, func(p int) bool { return p == pos })
+		for j := pos; j >= 0 && !hit && !m.exhausted; j-- {
+			hit = m.match(n.sub, j, func(p int) bool { return !m.exhausted && p == pos })
 		}
+	}
+	if m.exhausted {
+		copy(m.caps, saved)
+		return false
 	}
 	if n.neg || !hit {
 		copy(m.caps, saved)

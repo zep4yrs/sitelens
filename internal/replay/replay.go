@@ -7,6 +7,7 @@ package replay
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -29,11 +30,7 @@ func NewFetcher(timeoutMS int) dast.Fetcher {
 
 type noRedirectClient struct{ client *http.Client }
 
-func (c noRedirectClient) GetSmall(rawURL string) *dast.Resp {
-	resp, err := c.client.Get(rawURL)
-	if err != nil {
-		return nil
-	}
+func readSmallResp(resp *http.Response) *dast.Resp {
 	defer resp.Body.Close()
 	buf := make([]byte, 0, 64*1024)
 	tmp := make([]byte, 8192)
@@ -49,8 +46,29 @@ func (c noRedirectClient) GetSmall(rawURL string) *dast.Resp {
 	}, Body: string(buf)}
 }
 
+func (c noRedirectClient) GetSmall(rawURL string) *dast.Resp {
+	resp, err := c.client.Get(rawURL)
+	if err != nil {
+		return nil
+	}
+	return readSmallResp(resp)
+}
+
 func (c noRedirectClient) PostFormSmall(rawURL string, data map[string]string) *dast.Resp {
-	return c.GetSmall(rawURL)
+	form := url.Values{}
+	for k, v := range data {
+		form.Set(k, v)
+	}
+	req, err := http.NewRequest(http.MethodPost, rawURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil
+	}
+	return readSmallResp(resp)
 }
 
 // PostRawSmall 重放层不做原始体 POST（XXE 通道在此层不适用）。
@@ -70,6 +88,7 @@ const (
 	Present     Status = "present"     // 仍在：原探针再次命中
 	Gone        Status = "gone"        // 已修复：原探针不再命中
 	Unsupported Status = "unsupported" // 类别不可单请求复现（不计分母）
+	Error       Status = "error"       // 请求失败：网络异常/超时（不计入已修复或回归分母）
 )
 
 // Stats 批量重放统计。
@@ -78,6 +97,7 @@ type Stats struct {
 	Present     int `json:"present"`
 	Gone        int `json:"gone"`
 	Unsupported int `json:"unsupported"`
+	Errors      int `json:"errors,omitempty"`
 }
 
 // RegressionRate 回归率（1.0 = 全部仍在；分母为可重放条数）。
@@ -107,7 +127,7 @@ func One(f dast.Fetcher, v map[string]any) (Status, string) {
 	probe := dast.SetParam(url, param, payload)
 	resp := f.GetSmall(probe)
 	if resp == nil {
-		return Gone, "请求失败（目标不可达或响应为空）"
+		return Error, "请求失败（目标不可达或响应为空）"
 	}
 	body := strings.ToLower(resp.Body)
 	loc := resp.Header("Location")
@@ -155,6 +175,8 @@ func Batch(f dast.Fetcher, entries []map[string]any) (Stats, []Result) {
 			st.Present++
 		case Gone:
 			st.Gone++
+		case Error:
+			st.Errors++
 		default:
 			st.Unsupported++
 		}

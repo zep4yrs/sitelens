@@ -185,3 +185,24 @@ func TestMLSevDefaultsAndYAML(t *testing.T) {
 		t.Fatalf("sev_linear/sev_onnx 是合法键，不应报未知: %v", unknown)
 	}
 }
+
+// TestLoadMissingFileAppliesEnvOverridesAndFillDefaults 回归：配置文件不存在时，
+// SITLENS_DATA_DIR 生效后仍须调用 fillDefaults 把 Intel.OverridesPath 归一到数据目录，
+// 防止桌面安装态（Program Files 只读）下默认路径写 EPERM。
+func TestLoadMissingFileAppliesEnvOverridesAndFillDefaults(t *testing.T) {
+	dataDir := filepath.Join(t.TempDir(), "user-data")
+	t.Setenv("SITLENS_DATA_DIR", dataDir)
+
+	cfg, err := Load(filepath.Join(t.TempDir(), "absent.yml"))
+	if err != nil {
+		t.Fatalf("缺省配置文件不应报错: %v", err)
+	}
+	if cfg.Store.DataDir != dataDir {
+		t.Fatalf("SITLENS_DATA_DIR 未生效: got %q want %q", cfg.Store.DataDir, dataDir)
+	}
+	wantOverrides := filepath.Join(dataDir, "intel_overrides.json")
+	if cfg.Intel.OverridesPath != wantOverrides {
+		t.Fatalf("缺配置文件时 OverridesPath 未归一到数据目录: got %q want %q",
+			cfg.Intel.OverridesPath, wantOverrides)
+	}
+}
