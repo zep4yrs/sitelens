@@ -116,7 +116,7 @@ func passwordCandidates(user string, passwords []string) []string {
 	var derived []string
 	if u := strings.TrimSpace(user); u != "" {
 		for _, pw := range raw {
-			if passwordRank(u, pw) <= 2 {
+			if passwordRank(u, pw) < rankUnrelated {
 				derived = append(derived, pw)
 			}
 		}
@@ -145,25 +145,36 @@ func passwordCandidates(user string, passwords []string) []string {
 	return out
 }
 
+// rankUnrelated passwordRank 的「与用户名无关」取值（>= 此值一律不进派生组）。
+const rankUnrelated = 100
+
 // passwordRank 口令与用户名的相关度（越小越优先）。
+//
+// 只按「同不同名」分档不够：`admin123` 与 `Admin@123` 都算「同名+后缀」，
+// 若同档，字典里先出现的 `Admin@123`（华为系字典第 8 位）会把最典型的
+// `admin123` 挤到每账号 3 次额度之外。这里按后缀的典型程度再细分：
+// 同名 < 同名+123 < 同名+123456 < 同名+@123 < … < 同名作前缀 < 无关。
 func passwordRank(user, pw string) int {
 	u := strings.ToLower(strings.TrimSpace(user))
 	p := strings.ToLower(strings.TrimSpace(pw))
 	if u == "" || p == "" {
-		return 3
+		return rankUnrelated
 	}
 	if p == u {
 		return 0
 	}
-	for _, suf := range userDerivedSuffixes {
+	for i, suf := range userDerivedSuffixes {
+		if suf == "" {
+			continue
+		}
 		if p == u+suf {
-			return 1
+			return 1 + i // 后缀在名单里越靠前，越像典型弱口令
 		}
 	}
 	if strings.HasPrefix(p, u) {
-		return 2
+		return rankUnrelated - 1 // 同名作前缀但后缀不典型：仍属派生，排最后
 	}
-	return 3
+	return rankUnrelated
 }
 
 // resolveGuard 解析护栏默认值：0 → 默认；负值 → 关闭/不限制（显式退出）。
