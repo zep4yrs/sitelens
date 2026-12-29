@@ -23,8 +23,6 @@
   .row .hint.inline{flex-basis:auto;padding-left:0}
   .badge{display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:700;
     font-family:var(--font-mono);letter-spacing:.04em}
-  .badge.hot{color:var(--ok);border:1px solid color-mix(in srgb,var(--ok) 40%,transparent);
-    background:color-mix(in srgb,var(--ok) 8%,transparent)}
   .badge.reboot{color:var(--warn);border:1px solid color-mix(in srgb,var(--warn) 40%,transparent);
     background:color-mix(in srgb,var(--warn) 8%,transparent)}
   .badge.danger{color:var(--danger);border:1px solid color-mix(in srgb,var(--danger) 40%,transparent);
@@ -138,7 +136,6 @@
   <div id="tabs" class="tabs" role="tablist" aria-label="设置分组"></div>
   <header class="sl-section-head">
     <h1 id="sl-section-name">外观与个性化</h1>
-    <p id="sl-section-hint" class="sub" aria-live="polite">更改后立即生效</p>
   </header>
   <div class="sl-no-settings" id="sl-no-settings" hidden>
     <span class="sl-mini-stack" aria-hidden="true"></span>
@@ -212,7 +209,6 @@
         <button class="btn danger small" id="clearHist">清空全部扫描历史</button>
         <span id="clearMsg" style="font-size:13px"></span>
       </div>
-      <p class="note">清空不可恢复。</p>
     </div>
 
     <div class="sec">
@@ -223,7 +219,6 @@
         <input type="file" id="prefFile" accept="application/json,.json" style="display:none">
         <span id="prefMsg" style="font-size:13px"></span>
       </div>
-      <p class="note">不含 Token，可跨机迁移。</p>
     </div>
 
     <div class="sec">
@@ -248,13 +243,11 @@
       <div class="row">
         <label>API Token</label>
         <input type="password" id="api_token" placeholder="空 = 不启用鉴权" autocomplete="new-password">
-        <span class="badge hot">立即生效</span>
       </div>
       <p class="note" id="api_token_note">设置后 /api/* 需 X-Token（前端自动携带，存 sitelens-token）。</p>
       <div class="row">
         <label>清除 Token</label>
         <input type="checkbox" id="api_token_clear">
-        <span class="hint inline">勾选后保存将关闭鉴权</span>
       </div>
       <p class="note" id="api_token_local" style="display:none">
         本机 Token 与服务端不一致。
@@ -263,22 +256,20 @@
     </div>
 
     <div class="sec">
-      <div class="sec-title">目标安全（target）</div>
+      <div class="sec-title">目标安全</div>
       <div class="row" style="border:1px solid color-mix(in srgb,var(--warn) 40%,transparent);background:color-mix(in srgb,var(--warn) 6%,transparent);border-radius:8px;padding:10px 12px">
         <label>允许扫描内网/本机地址（allow_private）</label>
         <input type="checkbox" id="allow_private">
         <span class="badge danger">安全闸</span>
-        <span class="badge hot">立即生效</span>
-        <span class="hint inline">默认关闭：目标解析到私网/回环/保留地址会被拦截。仅对自有或已书面授权的内网/本机靶场开启，合规责任自负；gov.cn 与云厂商元数据端点永久阻断，不受本开关影响。</span>
+        <span class="hint inline">仅对自有或已书面授权的内网/本机靶场开启</span>
       </div>
     </div>
 
     <div class="sec">
-      <div class="sec-title">网络层检测（netsec）</div>
+      <div class="sec-title">网络层检测</div>
       <div class="row">
         <label for="netsec_port_scan">端口探测</label>
         <input type="checkbox" id="netsec_port_scan">
-        <span class="hint inline">额外发 TCP connect 探测常见端口；仅限已授权目标（默认关）。</span>
       </div>
     </div>
 
@@ -287,64 +278,53 @@
       <div class="row">
         <label>max_pages</label>
         <input type="number" id="max_pages" min="1">
-        <span class="badge hot">立即生效</span>
       </div>
       <div class="row">
         <label>max_links_per_page</label>
         <input type="number" id="max_links_per_page" min="1">
-        <span class="badge hot">立即生效</span>
       </div>
       <div class="row">
         <label>爬取总时长（秒）</label>
         <input type="number" id="crawl_timeout" min="0">
-        <span class="badge hot">立即生效</span>
         <span class="hint inline">0 = 不限</span>
       </div>
       <div class="row">
         <label>遵循 robots.txt</label>
         <input type="checkbox" id="respect_robots">
-        <span class="badge hot">立即生效</span>
         <span class="hint inline">本地/靶场（robots 禁爬）需关闭</span>
       </div>
       <div class="row">
         <label for="headless">无头浏览器渲染</label>
         <input type="checkbox" id="headless">
-        <span class="badge hot">立即生效</span>
-        <span class="hint inline">用本机 Chrome/Edge 渲染 SPA 页面（动态登录框、指纹更准）；未装浏览器自动降级。</span>
       </div>
       <div class="row">
         <label for="headless_timeout_sec">渲染超时（秒）</label>
         <input type="number" id="headless_timeout_sec" min="1" max="120" value="20">
-        <span class="hint inline">单页渲染等待上限（1–120）。</span>
       </div>
     </div>
 
     <div class="sec">
-      <div class="sec-title">AI / 模型（ml）</div>
+      <div class="sec-title">AI / 模型</div>
       <div class="row">
         <label>AI 总闸（predict）</label>
         <input type="checkbox" id="ml_predict">
-        <span class="hint inline">开启：按产品先验增量调度检测项并输出 AI 预测；关闭即 4.0 行为。</span>
       </div>
       <div class="row">
         <label>线性严重度兜底（sev_linear）</label>
         <input type="checkbox" id="ml_sev_linear">
-        <span class="hint inline">默认开：无 CVSS 分时线性模型给 sev_score（±1.19，徽章「线性模型」）；缺资产静默跳过。</span>
       </div>
       <div class="row">
         <label>严重度模型推理（sev_onnx）</label>
         <input type="checkbox" id="ml_sev_onnx">
-        <span class="hint inline">可选高级包：ONNX 双种子集成（±1.07，徽章「模型推理」）；默认不含模型，失败自动回退。</span>
       </div>
     </div>
 
     <div class="sec">
-      <div class="sec-title">利用级验证（exploit）</div>
+      <div class="sec-title">利用级验证</div>
       <div class="row" style="border:1px solid color-mix(in srgb,var(--danger) 40%,transparent);background:color-mix(in srgb,var(--danger) 6%,transparent);border-radius:8px;padding:10px 12px">
         <label>利用级验证</label>
         <input type="checkbox" id="exploit_enabled">
         <span class="badge danger">危险</span>
-        <span class="hint inline">开启后对已验证发现发只读影响证明探针；gov.cn 硬拒绝；授权与责任自负。</span>
       </div>
     </div>
 
@@ -353,45 +333,35 @@
       <div class="row">
         <label>rate_interval_ms</label>
         <input type="number" id="rate_interval_ms" min="0">
-        <span class="badge hot">立即生效</span>
-        <span class="hint inline">请求最小间隔（0 = 不限）</span>
+        <span class="hint inline">0 = 不限</span>
       </div>
       <div class="row">
         <label>单请求超时（秒）</label>
         <input type="number" id="scan_timeout" min="1">
-        <span class="badge hot">立即生效</span>
       </div>
       <div class="row">
         <label>nuclei_cap</label>
         <input type="number" id="nuclei_cap" min="1">
-        <span class="badge hot">立即生效</span>
-        <span class="hint inline">Nuclei 模板子集上限</span>
       </div>
     </div>
 
     <div class="sec">
-      <div class="sec-title" id="loginbrute-settings">登录爆破（loginbrute）</div>
-      <p class="note">仅对已获书面授权的目标使用；爆破刻意顺序执行，命中即停。保存后对下一次爆破 / 弱口令审计生效。</p>
+      <div class="sec-title" id="loginbrute-settings">登录爆破</div>
       <div class="row">
         <label for="lb_max_tries">总尝试次数上限</label>
         <input type="number" id="lb_max_tries" min="1" max="5000" value="400">
-        <span class="badge hot">立即生效</span>
-        <span class="hint inline">一次爆破最多发出的登录请求数（1–5000）。</span>
       </div>
       <div class="row">
         <label for="lb_max_users">用户名截取上限</label>
         <input type="number" id="lb_max_users" min="1" max="500" value="8">
-        <span class="hint inline">从用户名（账号）字典里最多取多少条。</span>
       </div>
       <div class="row">
         <label for="lb_max_passwords">口令截取上限</label>
         <input type="number" id="lb_max_passwords" min="1" max="5000" value="50">
-        <span class="hint inline">从密码字典里最多取多少条。</span>
       </div>
       <div class="row">
         <label for="lb_interval_ms">尝试间隔（毫秒）</label>
         <input type="number" id="lb_interval_ms" min="1" max="60000" value="150">
-        <span class="hint inline">相邻两次尝试之间等待的毫秒数（降低触发账号锁定风险）。</span>
       </div>
       <div class="row">
         <label for="lb_captcha_type">验证码形态</label>
@@ -399,29 +369,27 @@
           <option value="digits">数字 / 字母识别（digits）</option>
           <option value="calc">算术计算（calc）</option>
         </select>
-        <span class="hint inline">仅在配置了 OCR 地址时生效；未配置则遇到验证码表单即跳过。</span>
       </div>
       <div class="row">
         <label for="lb_captcha_ocr_url">验证码 OCR 地址</label>
         <input type="text" id="lb_captcha_ocr_url" placeholder="http://127.0.0.1:9898" style="width:320px">
-        <span class="hint inline">ddddocr sidecar 地址（python tools/ocr_server.py）；留空 = 不做 OCR。</span>
+        <span class="hint inline">python tools/ocr_server.py · 留空 = 不做 OCR</span>
       </div>
       <div class="row">
         <label for="lb_captcha_replay">验证码重放探测</label>
         <input type="checkbox" id="lb_captcha_replay">
-        <span class="hint inline">侧信道探测「验证码校验结果被跨步骤复用」，不需要 OCR。</span>
       </div>
       <div class="row">
         <label for="lb_wl_users">用户名字典</label>
         <input type="file" id="lb_wl_users" accept=".txt,.lst,.dic,.conf,text/plain">
         <button class="btn ghost small" type="button" id="lb_wl_users_clear">恢复内置</button>
-        <span class="hint inline" id="lb_wl_users_note">每行一个用户名；上传后保存到数据目录，覆盖内置词表。</span>
+        <span class="hint inline" id="lb_wl_users_note">每行一个词条</span>
       </div>
       <div class="row">
         <label for="lb_wl_passwords">密码字典</label>
         <input type="file" id="lb_wl_passwords" accept=".txt,.lst,.dic,.conf,text/plain">
         <button class="btn ghost small" type="button" id="lb_wl_passwords_clear">恢复内置</button>
-        <span class="hint inline" id="lb_wl_passwords_note">每行一个口令；上传后保存到数据目录，覆盖内置词表。</span>
+        <span class="hint inline" id="lb_wl_passwords_note">每行一个词条</span>
       </div>
       <p class="note" id="lb_wl_msg" role="status"></p>
     </div>
@@ -431,18 +399,14 @@
       <div class="row">
         <label for="autofix_enabled">生成修复建议</label>
         <input type="checkbox" id="autofix_enabled">
-        <span class="badge hot">下次审计生效</span>
       </div>
-      <p class="note">在当前 SiteLens 服务上核对源文件，预览建议改动。不会写入原文件。导出的差异可能包含相邻源码，分享前请复核。</p>
       <div class="row">
         <label for="autofix_limit">建议数量上限</label>
         <input type="number" id="autofix_limit" min="1" max="500" value="200">
-        <span class="hint inline">1–500 条，优先展示有补丁的建议</span>
       </div>
       <div class="row">
         <label for="autofix_sarif">SARIF 包含修复建议</label>
         <input type="checkbox" id="autofix_sarif">
-        <span class="hint inline">同时导出补丁时，附加尚未验证的高置信度建议</span>
       </div>
     </div>
 
@@ -452,7 +416,6 @@
         <button class="btn ghost" id="osvBtn">从 OSV.dev 同步</button>
         <span id="osvMsg"></span>
       </div>
-      <p class="note">为 vuln_kb 补全影响区间与 CVSS（api.osv.dev）；写入 overrides 并即时合并。</p>
     </div>
 
     <div class="sec">
@@ -468,8 +431,7 @@
          引擎配置页此前只覆盖十几个键，crawler.max_depth / dast.max_params /
          batch.workers / audit.max_files 等几十个键只能手改 yml（Issue #113）。 -->
     <div class="sec" id="adv-settings" hidden>
-      <div class="sec-title">高级设置（其余可调项）<span class="count" id="adv-count"></span></div>
-      <p class="note">按档位分组；保存后对下一次扫描/审计/批量生效。字段与取值范围由引擎的配置白名单给出（未知键不会落盘）。</p>
+      <div class="sec-title">高级设置<span class="count" id="adv-count"></span></div>
       <div class="adv-bar">
         <input type="search" class="tb" id="adv-search" placeholder="搜索高级设置项（名称 / 键 / 分组）" aria-label="搜索高级设置项" autocomplete="off">
         <label class="adv-check"><input type="checkbox" id="adv-only-changed"> 只看已改过的</label>
@@ -520,7 +482,6 @@
         <div class="cell"><span>漏洞情报</span><b id="stIntel">-</b></div>
         <div class="cell"><span>NVD 字典</span><b id="stNvd">-</b></div>
       </div>
-      <p class="note">NVD 数量从快照头部读取；完整索引仍按需加载，不会因查看统计而占用大量内存。</p>
     </div>
   </div>
 
@@ -553,11 +514,10 @@
         <li><b>桌面版怎么手动检查更新？</b>托盘图标右键 → 检查更新。</li>
         <li><b>换电脑迁移？</b>导出偏好；扫描历史整目录拷贝 %APPDATA%\SiteLens-Wails\state。</li>
       </ul>
-      <p class="note">反馈请附引擎版本、环境特征与脱敏摘要；勿附未授权目标数据。</p>
     </div>
 
     <div class="sec">
-      <div class="sec-title">服务与协议（点选阅读全文）</div>
+      <div class="sec-title">服务与协议</div>
       <div class="seg" id="docSeg">
         <button data-v="tos">用户服务协议</button>
         <button data-v="privacy">隐私政策</button>
@@ -758,7 +718,6 @@
           </tbody>
         </table>
       </div>
-      <p class="note">主要组件摘要；全文见「服务与协议」→《开源软件声明》。</p>
     </div>
   </div>
 
@@ -787,12 +746,10 @@
       <div class="row">
         <label>开机自启</label>
         <input type="checkbox" id="dkAutoStart">
-        <span class="hint inline">登录后后台启动（引擎随壳）。</span>
       </div>
       <div class="row">
         <label>自动更新</label>
         <input type="checkbox" id="dkAutoUpdate">
-        <span class="hint inline">启动/每 6 小时检查；发现新版本自动下载安装（安装器会请求一次管理员权限 UAC）。</span>
       </div>
       <div class="row">
         <label>点击窗口 × 时</label>
@@ -846,15 +803,7 @@
   var search = $("set-search");
   var pageRoot = settingsNav.closest(".tw-app");
   var pageCanvas = pageRoot.querySelector(".tw-canvas");
-  var sectionName = $("sl-section-name"), sectionHint = $("sl-section-hint");
-  var hints = {
-    look: "更改后立即生效",
-    data: "管理保存在本机的历史记录和数据。",
-    engine: "保存后在下一次扫描时生效。修改监听地址后需要重启。",
-    desktop: "管理这台电脑上的启动和窗口偏好。",
-    about: "查看当前版本、更新与运行信息。",
-    legal: "查看用户协议、隐私政策和开源软件声明。"
-  };
+  var sectionName = $("sl-section-name");
   var managed = new AbortController();
   var cleanups = [];
   var bridgeBound = false;
@@ -867,7 +816,6 @@
   function titleFor(key) {
     var item = TABS.find(function (t) { return key === t[0]; }) || TABS[0];
     sectionName.textContent = item[1];
-    sectionHint.textContent = hints[item[0]];
   }
 
   var noMatch = $("sl-no-settings");
@@ -906,7 +854,6 @@
     });
     noMatch.hidden = count > 0;
     sectionName.textContent = "搜索结果";
-    sectionHint.textContent = "共 " + count + " 个相关分组";
   }
   search.addEventListener("input", filterSettings);
   $("sl-clear-search").addEventListener("click", function () {
@@ -1638,7 +1585,6 @@
     hint.className = "hint inline";
     var bits = [];
     if (f.hint) bits.push(f.hint);
-    if (f.kind === "int" && f.min != null && f.max != null) bits.push("范围 " + f.min + "–" + f.max);
     if (f.reboot) bits.push("重启生效");
     bits.push(f.key);
     hint.textContent = bits.join(" · ");

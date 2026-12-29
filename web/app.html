@@ -12,7 +12,6 @@
   /* ============ text-well 式布局：单顶带（模式行|工具条）+ 可拖分割 + 画布 ============ */
   /* 轻感对齐：近无彩色、软填充选中、羽毛按钮、发丝分割、大留白 */
   /* .tw-left / .tw-modes 公共样式已上移 app.css（工作台与被动页同款侧边栏单一来源） */
-  .tw-note{font-size:11.5px;color:var(--muted-fg);opacity:.75;line-height:1.7;margin:0 16px 14px}
   .tw-panel{padding:0 16px}
   .tw-url{height:44px;font-size:14px;margin-bottom:14px;border-radius:8px}
   .tw-fold-sep{height:1px;background:var(--border);margin:12px 0}
@@ -132,7 +131,6 @@
   .audit-src-row .dz-mini-txt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .tw-left .btn.tw-run.dz-dir-btn{flex:none;width:38px;height:44px;padding:0;justify-content:center}
   .tw-left .btn.tw-run.dz-dir-btn:hover{width:38px}
-  .dz-mini-sub{font-size:11px;color:var(--muted-fg);opacity:.7}
   .dz-names{font-size:11px;color:var(--muted-fg);margin:0 0 10px;line-height:1.8;word-break:break-all}
   .ns-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
   .ns-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
@@ -140,6 +138,7 @@
   .ns-title{font-size:13.5px;font-weight:500;margin-bottom:4px}
   .ns-light{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
   .ns-ev{font-size:11.5px;color:var(--muted-fg);word-break:break-all;margin:4px 0}
+  .batch-desc{margin:0 0 10px;font-size:12.5px;color:var(--muted-fg);line-height:1.8}
   .count-row{display:flex;align-items:center;gap:14px;margin-top:10px}
   .count-row .n{font-family:var(--font-mono);font-size:13px;color:var(--muted-fg)}
   .log-box{margin-top:16px;background:var(--card);border:1px solid var(--border);border-radius:10px;
@@ -305,7 +304,7 @@
           <div class="opt-group">
             <span class="g-label">高级</span>
             <div class="cdd cdd-multi" id="dd-adv">
-              <button type="button" class="cdd-btn"><span class="cdd-label" id="dd-adv-label">高级检测（默认关）</span><svg class="cdd-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+              <button type="button" class="cdd-btn"><span class="cdd-label" id="dd-adv-label">高级检测</span><svg class="cdd-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
               <div class="cdd-pop cdd-popfit">
                 <div class="chip-row" id="adv-row">
                   <span class="chip" data-adv="idor" title="多会话只读越权矩阵：水平/垂直/互读判定，需提供多角色会话；默认关">越权矩阵</span>
@@ -319,7 +318,7 @@
           </div>          <div class="tw-fold-sep"></div>
           <input class="tb" id="opt-cookie" style="margin-bottom:12px" placeholder="认证会话（可选）Cookie: session=…" autocomplete="off" aria-label="认证会话 Cookie">
           <details class="scan-auth-login" id="scan-auth-login">
-            <summary>账号密码登录（仅本次扫描）</summary>
+            <summary>账号密码登录</summary>
             <div class="scan-auth-grid">
               <label>登录地址<input class="tb" id="scan-login-url" placeholder="/login.php 或 http://靶场/login.php" autocomplete="off"></label>
               <label>用户名字段<input class="tb" id="scan-login-user-field" placeholder="默认 username" autocomplete="off"></label>
@@ -328,10 +327,9 @@
               <label>密码<input class="tb" id="scan-login-pass" type="password" autocomplete="new-password"></label>
               <label>成功标记（可选）<input class="tb" id="scan-login-marker" placeholder="例如：退出登录" autocomplete="off"></label>
             </div>
-            <p class="scan-auth-note">登录入口必须与扫描目标同源。凭据只用于这次扫描，不写入设置或扫描历史；上方 Cookie 有值时优先使用 Cookie。页面覆盖范围仍受「设置 → 引擎 → 爬虫」中的页数上限与 robots 规则影响。</p>
           </details>
-          <label class="tw-toggle" style="margin:0"><input type="checkbox" id="opt-ua" class="tw-switch"> 浏览器 UA（应对按 UA 降级的站点）</label>
-          <label class="tw-toggle" style="margin:0"><input type="checkbox" id="opt-preflight" class="tw-switch" checked> 输入后自动预检（1 次只读请求，可关）</label>
+          <label class="tw-toggle" style="margin:0"><input type="checkbox" id="opt-ua" class="tw-switch"> 浏览器 UA</label>
+          <label class="tw-toggle" style="margin:0"><input type="checkbox" id="opt-preflight" class="tw-switch" checked> 自动预检</label>
       </div>
       <button class="btn tw-run" id="go" onclick="startScan()" aria-keyshortcuts="Control+Enter" title="Ctrl+Enter 开始扫描"><span class="arr" aria-hidden="true">▷</span> <span data-i18n="btn_start_scan">开始扫描</span></button>
       <p class="hint" id="hint" style="text-align:center"></p>
@@ -340,7 +338,7 @@
     <!-- 网络层检测：控制 -->
     <section class="tabpanel tw-panel" id="tab-netsec">
       <input class="url-input tw-url" id="ns-host" placeholder="example.com" autocomplete="off" aria-label="网络层检测目标域名">
-      <label class="tw-toggle" style="margin:8px 0"><input type="checkbox" id="ns-ports" class="tw-switch"> 端口探测（额外 TCP connect，仅授权目标）</label>
+      <label class="tw-toggle" style="margin:8px 0"><input type="checkbox" id="ns-ports" class="tw-switch"> 端口探测</label>
       <button class="btn tw-run" id="ns-go" onclick="runNetsec()"><span class="arr" aria-hidden="true">▷</span> <span data-i18n="btn_netsec_start">开始检测</span></button>
       <!-- CP-09 资产提醒：证书到期小卡片（GET /api/assets/cert-expiry；接口未接时静默隐藏） -->
       <div class="cert-card" id="ns-cert" role="status" aria-live="polite" hidden></div>
@@ -348,18 +346,17 @@
 
     <!-- 登录爆破：控制 -->
     <section class="tabpanel tw-panel" id="tab-loginbrute">
-      <p class="m-label" style="font-size:12px;color:var(--muted-fg);margin:0 0 6px">登录页 URL</p>
       <input class="url-input tw-url" id="lb-url" style="height:42px;font-size:13.5px"
              placeholder="https://target.com/login" autocomplete="off" aria-label="登录页 URL">
       <div class="toolbar" style="margin:0 0 12px">
         <button class="btn ghost small" id="lb-pv-btn" onclick="togglePreview()">显示登录页预览</button>
-        <label class="tw-toggle" style="margin:0"><input type="checkbox" id="lb-multistep" class="tw-switch"> 多步登录（先用户名后密码）</label>
+        <label class="tw-toggle" style="margin:0"><input type="checkbox" id="lb-multistep" class="tw-switch"> 多步登录</label>
       </div>
       <div class="auth-row">
         <input type="checkbox" id="lb-authed">
         <label for="lb-authed">我确认已获得对该目标进行弱口令测试的<b>书面授权</b></label>
       </div>
-      <p class="m-label" style="font-size:12px;color:var(--muted-fg);margin:0 0 6px">验证码处理（可选）</p>
+      <p class="m-label" style="font-size:12px;color:var(--muted-fg);margin:0 0 6px">验证码</p>
       <div class="cap-row">
         <div class="cdd" id="lb-cap" data-value="none">
           <button type="button" class="cdd-btn">
@@ -376,7 +373,7 @@
         <input class="tb" id="lb-cap-field" placeholder="字段名，留空自动识别" aria-label="验证码字段名">
       </div>
       <button class="btn tw-run" id="lb-go" onclick="runBrute()" disabled><span class="arr" aria-hidden="true">▶</span> <span data-i18n="btn_loginbrute_start">开始爆破</span></button>
-      <p class="mono hint tw-run-hint" id="lb-st">需要勾选授权确认</p>
+      <p class="mono hint tw-run-hint" id="lb-st"></p>
       <div class="progressbar" id="lb-pw" style="display:none"><i id="lb-bar"></i></div>
     </section>
 
@@ -387,7 +384,7 @@
              aria-label="选择文件或拖入文件夹" data-i18n-aria-label="a11y_dropzone" data-sl-activate>
           <input id="audit-files" type="file" multiple style="display:none" accept=".zip,.py,.js,.jsx,.ts,.tsx,.java,.go,.php,.cs,.csx,.c,.h,.cc,.cpp,.cxx,.hpp,.vue,.svelte,.rb,.html,.htm,.css,.scss,.xml,.json,.yaml,.yml,.md,.txt,.sql,.sh,.env,.ini,.cfg" aria-label="选择源码文件">
           <svg class="dz-mini-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
-          <span class="dz-mini-txt" title="支持 ZIP、Go、Java、JavaScript/TypeScript、PHP、Python、C# 和 C/C++">拖入源码或文件夹<span class="dz-mini-sub">支持 ZIP 或源码文件</span></span>
+          <span class="dz-mini-txt" title="支持 ZIP、Go、Java、JavaScript/TypeScript、PHP、Python、C# 和 C/C++">拖入源码或文件夹</span>
         </div>
         <button type="button" class="btn tw-run ghost-lite dz-dir-btn" id="audit-dir-btn" title="选择整个项目文件夹"
                 aria-label="选择整个项目文件夹" data-i18n-aria-label="a11y_dir_btn">
@@ -402,7 +399,6 @@
         <a href="/settings?section=autofix#engine" id="audit-fix-settings">查看设置</a>
       </div>
       <button class="btn tw-run" id="audit-go" onclick="runAudit()"><span class="arr" aria-hidden="true">▷</span> <span data-i18n="btn_audit_start">开始审计</span></button>
-      <p class="tw-run-hint">本地静态分析 · 审计后即删</p>
     </section>
 
     <!-- 批量扫描：控制 -->
@@ -444,6 +440,7 @@
             <span class="sl-wordmark">SiteLens</span>
           </div>
           <span class="empty-title">在左侧输入网址即可开始</span>
+          <p class="empty-desc">扫描进度与结果在这里展开：指纹 → 漏洞情报关联 → 验证二次确认，只留可复现的结论。</p>
           <div class="wb-hero-actions">
             <button type="button" class="btn ghost small" data-hero-goto="batch"><svg class="sl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8Zm-10 9.5 10 5 10-5M2 17l10 5 10-5"/></svg>批量扫描</button>
             <button type="button" class="btn ghost small" data-hero-goto="audit"><svg class="sl-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>源码审计</button>
@@ -459,13 +456,13 @@
       <!-- 网络层检测：输出 -->
       <section class="tw-canvaspane netsec-out" data-pane="netsec">
         <div id="ns-out"></div>
-        <div class="empty sl-canvas-empty"><span class="sl-illustration" aria-hidden="true"><svg viewBox="0 0 96 80"><path class="quiet-fill" d="M18 25 48 10l30 15-30 15zM18 38l30 15 30-15v12L48 65 18 50z"/><path d="M18 25v13l30 15 30-15V25M48 40v25"/><path class="detail-ink" d="m23 32 7 3.5m-7 9 7 3.5"/></svg></span>网络层检测</div>
+        <div class="empty sl-canvas-empty"><span class="sl-illustration" aria-hidden="true"><svg viewBox="0 0 96 80"><path class="quiet-fill" d="M18 25 48 10l30 15-30 15zM18 38l30 15 30-15v12L48 65 18 50z"/><path d="M18 25v13l30 15 30-15V25M48 40v25"/><path class="detail-ink" d="m23 32 7 3.5m-7 9 7 3.5"/></svg></span><span class="empty-title">网络层检测</span><p class="empty-desc">检测 TLS 证书与协议、SPF / DMARC 邮件安全、HSTS 与跳转；勾选端口探测还会列出开放端口。</p></div>
       </section>
       <!-- 登录爆破：输出 -->
       <section class="tw-canvaspane brute-out" data-pane="loginbrute">
         <iframe id="lb-preview" sandbox="allow-forms allow-same-origin" title="登录页预览"></iframe>
         <div id="lb-out"></div>
-        <div class="empty sl-canvas-empty"><span class="sl-illustration" aria-hidden="true"><svg viewBox="0 0 96 80"><rect x="17" y="17" width="62" height="45" rx="6" class="quiet-fill"/><path d="M17 28h62M24 23h1m4 0h1m4 0h1"/><rect x="38" y="42" width="20" height="14" rx="3" fill="var(--card)"/><path d="M42 42v-4a6 6 0 0 1 12 0v4"/><path class="detail-ink" d="M48 47v4"/></svg></span>会话预览</div>
+        <div class="empty sl-canvas-empty"><span class="sl-illustration" aria-hidden="true"><svg viewBox="0 0 96 80"><rect x="17" y="17" width="62" height="45" rx="6" class="quiet-fill"/><path d="M17 28h62M24 23h1m4 0h1m4 0h1"/><rect x="38" y="42" width="20" height="14" rx="3" fill="var(--card)"/><path d="M42 42v-4a6 6 0 0 1 12 0v4"/><path class="detail-ink" d="M48 47v4"/></svg></span><span class="empty-title">会话预览</span><p class="empty-desc">点「显示登录页预览」在这里查看登录表单；开始爆破后，进度与命中的弱口令显示在这里。</p></div>
       </section>
       <!-- 源码审计：Monaco 画布 + 发现面板 -->
       <section class="tw-canvaspane" data-pane="audit">
@@ -490,6 +487,7 @@
             <div class="audit-ed-empty" id="audit-ed-empty">
               <svg class="sl-empty-icon" viewBox="0 0 56 56" aria-hidden="true"><path d="M14 6h20l11 11v33H14ZM34 6v12h11M24 26l-6 6 6 6m10-12 6 6-6 6"/></svg>
               <span class="empty-title">审计结果将在这里打开</span>
+              <p class="empty-desc">上传源码后左侧列出文件树，点选文件在这里查看源码与命中行。</p>
             </div>
           </div>
         </div>
@@ -498,7 +496,8 @@
       </section>
       <!-- 批量扫描：输入画布 + 输出 -->
       <section class="tw-canvaspane" data-pane="batch">
-        <textarea class="batch-box" id="batch-urls" style="min-height:200px" placeholder="https://example.com&#10;https://www.python.org&#10;https://books.toscrape.com quick&#10;（可选：行尾加 quick/standard/deep/full 指定档位）" aria-label="批量扫描 URL 列表"></textarea>
+        <p class="batch-desc">每行一个 URL，行尾可加档位（quick / standard / deep / full）；进度、队列与日志显示在这里。</p>
+        <textarea class="batch-box" id="batch-urls" style="min-height:200px" placeholder="https://example.com&#10;https://www.python.org&#10;https://books.toscrape.com quick" aria-label="批量扫描 URL 列表"></textarea>
         <div class="count-row"><span class="n" id="batch-n">-</span></div>
         <div id="batch-resume-wrap" style="display:none;margin-top:8px">
           <span class="hint" id="batch-resume-hint"></span>
@@ -540,7 +539,6 @@
       <div class="sl-key-row"><dt><kbd>Esc</kbd></dt><dd data-i18n="keys_cancel">取消扫描 / 关闭弹层</dd></div>
       <div class="sl-key-row"><dt><kbd>Ctrl</kbd> + <kbd>E</kbd></dt><dd data-i18n="keys_export">导出 JSON 结果</dd></div>
     </dl>
-    <p class="sl-dialog-note" data-i18n="keys_ime_note">输入法组合输入期间快捷键不触发。</p>
   </div>
 </div>
 
