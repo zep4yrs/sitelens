@@ -397,3 +397,48 @@ func TestJSONBruteEvidence(t *testing.T) {
 		t.Fatalf("JSON curl 证据异常: %q", h.Curl)
 	}
 }
+
+// TestPasswordCandidatesOrder 每账号尝试上限只有 3 次时，最典型的
+// 「用户名+常见后缀」口令必须排得进前几位（admin/admin123 这类组合
+// 不能因为字典里排第 13 位就永远轮不到）。
+func TestPasswordCandidatesOrder(t *testing.T) {
+	pwds := []string{"admin", "Admin", "ADMIN", "password", "1234", "123456", "admin123"}
+	got := passwordCandidates("admin", pwds)
+	if len(got) != 5 { // admin / password / 1234 / 123456 / admin123（大小写去重后）
+		t.Fatalf("大小写去重后应剩 5 条: %v", got)
+	}
+	// 交替取值：admin（字典首条）、password（字典第 2 条通用弱口令）、admin123（用户名派生）
+	wantFirst := []string{"admin", "password", "admin123"}
+	for i, w := range wantFirst {
+		if got[i] != w {
+			t.Fatalf("第 %d 位应为 %q，实得 %v", i+1, w, got)
+		}
+	}
+	// 组合里 3 次上限之内应能撞到 admin/admin123。
+	cs := buildCombos([]string{"admin"}, got, 400, 3)
+	found := false
+	for _, c := range cs {
+		if c.u == "admin" && c.pw == "admin123" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("admin/admin123 应在每账号 3 次上限内被尝试: %+v", cs)
+	}
+}
+
+// TestPasswordCandidatesNoDrop 不丢条目、不改字典原序的其余部分。
+func TestPasswordCandidatesNoDrop(t *testing.T) {
+	pwds := []string{"first", "b", "a", "c"}
+	got := passwordCandidates("u", pwds)
+	if len(got) != len(pwds) {
+		t.Fatalf("条目数不应变化: %v", got)
+	}
+	if got[0] != "first" {
+		t.Fatalf("字典首条应置顶: %v", got)
+	}
+	// 与用户名无关时，其余条目保持原序。
+	if got[1] != "b" || got[2] != "a" || got[3] != "c" {
+		t.Fatalf("与用户名无关的条目应保持原序: %v", got)
+	}
+}

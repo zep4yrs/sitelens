@@ -116,10 +116,11 @@ func (e *Engine) runPostLoginScan(cfg *config.Config, opts Options, baseURL, log
 		emit("login", "登录后复扫跳过："+sum.Note)
 		return
 	}
+	// 复扫用独立页数预算：主扫描的 crawler.max_pages 默认只有 4，直接沿用
+	// 会让「登录后可达面」刚到第 2 页就被 cap 掉（后台/管理页全看不到）。
+	// 复扫是追加的面，不占主预算，固定按 postLoginMaxPages 走。
 	cc := cfg.Crawler
-	if cc.MaxPages <= 0 || cc.MaxPages > postLoginMaxPages {
-		cc.MaxPages = postLoginMaxPages
-	}
+	cc.MaxPages = postLoginMaxPages
 	cr := crawler.New(sc, cc, baseURL)
 	cr.MaxDepth = cfg.Crawler.MaxDepth
 	resCr := cr.Crawl(homeResp, nil)

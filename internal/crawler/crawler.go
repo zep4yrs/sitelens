@@ -533,7 +533,7 @@ func (c *Crawler) resolve(base *url.URL, href string) (abs string, filtered bool
 	}
 	resolved.Scheme = scheme
 	canonicalizeURL(resolved)
-	if isStaticAssetPath(resolved.Path) {
+	if isStaticAssetPath(resolved.Path) || isSessionKillPath(resolved.Path) {
 		return "", true
 	}
 	return resolved.String(), false
@@ -664,8 +664,8 @@ func (c *Crawler) resolveRoot(p, root string) string {
 	abs.Scheme = scheme
 	abs.Fragment = ""
 	abs.RawQuery = "" // sitemap 条目通常无查询串；去掉以防重复种子
-	if isStaticAssetPath(abs.Path) {
-		return "" // sitemap 里的图片/静态资源不是页面
+	if isStaticAssetPath(abs.Path) || isSessionKillPath(abs.Path) {
+		return "" // sitemap 里的图片/静态资源不是页面；登出入口跟进会毁会话
 	}
 	canonicalizeURL(abs)
 	return abs.String()
@@ -688,7 +688,7 @@ func (c *Crawler) resolveURL(homeURL, seed string) string {
 	}
 	abs.Scheme = scheme
 	canonicalizeURL(abs)
-	if isStaticAssetPath(abs.Path) {
+	if isStaticAssetPath(abs.Path) || isSessionKillPath(abs.Path) {
 		return ""
 	}
 	return abs.String()

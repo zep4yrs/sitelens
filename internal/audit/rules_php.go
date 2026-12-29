@@ -38,4 +38,15 @@ var phpRules = []rule{
 	mustRule("PHP-REDIRECT", "medium", "php", "Location 跳转目标取自请求参数（开放重定向）",
 		`header\s*\(\s*['"]Location:[^\n;]*\$(?:_?(?:GET|POST|REQUEST|COOKIE))\s*\[`,
 		"跳转目标白名单校验，或只允许站内相对路径"),
+
+	// ---- 凭据与口令（Raw：判定对象是字面量/回显，不走净化器剥离） ----
+	mustRawRule("PHP-CRED", "high", "php", "源码硬编码凭据（口令/密钥字面量）",
+		`\bdefine\s*\(\s*['"][A-Z0-9_]*(?:PASS|PASSWORD|PWD|SECRET|KEY|TOKEN)[A-Z0-9_]*['"]\s*,\s*['"][^'"\n]{3,}['"]|\$(?:db_)?(?:pass|password|passwd|pwd|secret|api_?key|token)\s*=\s*['"][^'"\n]{3,}['"]`,
+		"凭据移入环境变量/密钥服务，仓库不出现字面量；已入库的口令立即轮换"),
+	mustRawRule("PHP-CRED-CONN", "high", "php", "数据库连接使用硬编码口令",
+		`(?:mysqli?_connect|new\s+mysqli)\s*\([^;]*,\s*[^,;]*,\s*['"][^'"\n]+['"]`,
+		"连接凭据从环境变量读取，并按最小权限授予数据库账号"),
+	mustRawRule("PHP-PLAINPWD", "high", "php", "口令字段被明文回显/输出到页面",
+		`(?:echo|print|printf)\b[^\n;]*\$[A-Za-z_][A-Za-z0-9_]*\s*\[\s*['"](?:password|passwd|pwd)['"]\s*\]`,
+		"页面与接口一律不回显口令；确需展示时脱敏（仅保留首尾各 1 位）"),
 }

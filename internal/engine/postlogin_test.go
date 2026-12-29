@@ -211,3 +211,80 @@ func TestHome401BasicAuthBrute(t *testing.T) {
 	}
 	t.Fatalf("401 入口应做 Basic 弱口令审计：%v", res.Verified)
 }
+
+// TestPostLoginScanIgnoresMainMaxPages 登录后复扫用独立页数预算：
+// 主扫描 crawler.max_pages 只有 2 时，复扫仍应按 postLoginMaxPages 爬完
+// 登录后可达页（否则后台/管理页根本看不到，登录后可达面等于白爬）。
+func TestPostLoginScanIgnoresMainMaxPages(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if c, err := r.Cookie("SESSION"); err == nil && c.Value == "ok" {
+			links := ""
+			for _, q := range []string{"/p1", "/p2", "/p3", "/p4", "/p5"} {
+				links += `<a href="` + q + `">` + q + `</a>`
+			}
+			_, _ = w.Write([]byte(`<html><body>home ` + links + `</body></html>`))
+			return
+		}
+		_, _ = w.Write([]byte(`<html><body><a href="/login">登录</a></body></html>`))
+	})
+	mux.HandleFunc("/login", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			_ = r.ParseForm()
+			if r.Form.Get("username") == "admin" && r.Form.Get("password") == "password" {
+				w.Header().Set("Set-Cookie", "SESSION=ok; Path=/")
+				w.Header().Set("Location", "/home")
+				w.WriteHeader(http.StatusFound)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`<html><body><form method="post" action="/login">
+<input name="username"><input type="password" name="password"></form>err</body></html>`))
+			return
+		}
+		_, _ = w.Write([]byte(`<html><body><form method="post" action="/login">
+<input name="username"><input type="password" name="password"></form></body></html>`))
+	})
+	pages := []string{"/home", "/p1", "/p2", "/p3", "/p4", "/p5"}
+	for _, p := range pages {
+		p := p
+		mux.HandleFunc(p, func(w http.ResponseWriter, r *http.Request) {
+			c, err := r.Cookie("SESSION")
+			if err != nil || c.Value != "ok" {
+				w.Header().Set("Location", "/login")
+				w.WriteHeader(http.StatusFound)
+				return
+			}
+			links := ""
+			if p == "/home" {
+				for _, q := range pages[1:] {
+					links += `<a href="` + q + `">` + q + `</a>`
+				}
+			}
+			_, _ = w.Write([]byte(`<html><body>page ` + p + links + `</body></html>`))
+		})
+	}
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	cfg := config.Default()
+	cfg.Scan.Resolve = false
+	cfg.Scan.RateIntervalMS = 0
+	cfg.Active.WordlistDir = "../../data/wordlists"
+	cfg.LoginBrute.MaxUsers = 4
+	cfg.LoginBrute.MaxPasswords = 10
+	cfg.LoginBrute.MaxTries = 30
+	cfg.LoginBrute.IntervalMS = 0
+	cfg.Crawler.MaxPages = 2 // 主扫描只爬 2 页
+	eng := New(cfg, nil, nil)
+
+	res := eng.Scan(srv.URL+"/login", Options{Deep: true, WeakAudit: true}, nil, nil)
+	pl, ok := res.Extras["post_login"].(postLoginResult)
+	if !ok {
+		t.Fatalf("extras[post_login] 应存在：%v / verified=%v", res.Extras, res.Verified)
+	}
+	if pl.Pages < len(pages) {
+		t.Fatalf("登录后复扫应爬完 %d 个可达页（不受主扫描 max_pages 限制），实得 %d: %+v",
+			len(pages), pl.Pages, pl)
+	}
+}
