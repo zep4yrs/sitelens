@@ -2,6 +2,8 @@
 # CNB Release 资产上传：用法 release_upload.sh <file>...
 # 依赖环境：CNB_TOKEN（流水线内置令牌）、SITLENS_TAG（缺省取 git describe）
 #          SITLENS_BODY_FILE（可选：发行说明 markdown 文件；有它时版本页按本文件重建）
+#          SITLENS_PRERELEASE（可选：1/true 时把版本标为预发布；缺省按仓库里的 tag
+#          语义判断——带 -rc/-beta/-alpha 的视为预发布，纯 x.y.z 视为正式版）
 # 注意：所有 API 调用必须带 Accept: application/json（缺则 406）；
 #       上传 PUT 成功后还须 POST verify_url 确认，资产才可见。
 #
@@ -21,6 +23,21 @@ GITURL="https://cnb:$CNB_TOKEN@cnb.cool/$REPO.git"
 BODY_OK=0
 BODY_SRC=""
 if [ -n "${SITLENS_BODY_FILE:-}" ] && [ -f "$SITLENS_BODY_FILE" ]; then BODY_OK=1; BODY_SRC="$SITLENS_BODY_FILE"; fi
+
+# 预发布口径（重建 Release 时必须原样保留，否则重传附件会把预发布刷成正式版并设最新）：
+#   1) SITLENS_PRERELEASE=1/0 显式指定
+#   2) 发行说明同目录存在 prerelease 标记文件（docs/release-<ver>/prerelease）
+#   3) tag 带前缀后缀（-rc / -beta / -alpha）视为预发布
+case "${SITLENS_PRERELEASE:-}" in
+  1|true|TRUE|yes) PRE=true ;;
+  0|false|FALSE|no) PRE=false ;;
+  *)
+    if [ -n "$BODY_SRC" ] && [ -f "$(dirname "$BODY_SRC")/prerelease" ]; then PRE=true
+    else case "$TAG" in *-*) PRE=true ;; *) PRE=false ;; esac
+    fi
+    ;;
+esac
+LATEST=$([ "$PRE" = true ] && echo false || echo true)
 
 # 发行说明里的体积/SHA256 占位符用**本次实际上传的文件**回填（构建两次哈希必不同，
 # 写死数值必然漂移）。占位符：__SIZE__ / __SHA256__（第一个附件=安装包）、
@@ -63,15 +80,15 @@ fi
 if [ -z "$RID" ]; then
   if [ "$BODY_OK" = "1" ]; then
     # 发行说明随版本维护（docs/release-<ver>/release-body-<ver>.md），jq -Rs 自动转义
-    jq -Rs --arg tag "$TAG" \
-      '{tag_name:$tag, name:("SiteLens "+$tag), body:., make_latest:"true"}' \
+    jq -Rs --arg tag "$TAG" --argjson pre "$PRE" \
+      '{tag_name:$tag, name:("SiteLens "+$tag), body:., prerelease:$pre, make_latest:(if $pre then "false" else "true" end)}' \
       "$SITLENS_BODY_FILE" > /tmp/rel-create.json
     RID=$(curl -sf -X POST -H "$AUTH" -H "$ACC" -H "Content-Type: application/json" \
       --data-binary @/tmp/rel-create.json "$API/-/releases" | jq -r '.id')
     rm -f /tmp/rel-create.json
   else
     RID=$(curl -sf -X POST -H "$AUTH" -H "$ACC" -H "Content-Type: application/json" \
-      -d "{\"tag_name\":\"$TAG\",\"name\":\"SiteLens $TAG\",\"make_latest\":\"true\"}" \
+      -d "{\"tag_name\":\"$TAG\",\"name\":\"SiteLens $TAG\",\"prerelease\":$PRE,\"make_latest\":\"$LATEST\"}" \
       "$API/-/releases" | jq -r '.id')
   fi
 fi
