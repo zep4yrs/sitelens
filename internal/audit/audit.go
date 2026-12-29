@@ -33,11 +33,22 @@ type rule struct {
 	// OWASP OWASP Top 10:2021 映射（如 "A03:2021 Injection"）；空 = 未映射。
 	// 由 owaspOf(id) 查表填充，输出到 JSON Finding.owasp 与 SARIF properties。
 	OWASP string
+	// Raw 命中判定不做 PHP 净化器剥离。默认（false）先抹掉已净化的调用再匹配；
+	// 「凭据字面量/明文口令回显/备份文件」这类规则的对象不是请求参数，剥离
+	// 只会让 `htmlspecialchars($row['password'])` 漏报。
+	Raw bool
 }
 
 func mustRule(id, sev, lang, title, pattern, advice string) rule {
 	return rule{ID: id, Sev: sev, Lang: lang, Title: title,
 		Re: regexp.MustCompile("(?i)" + pattern), Advice: advice, OWASP: owaspOf(id)}
+}
+
+// mustRawRule 同 mustRule，但命中判定跳过 PHP 净化器剥离（见 rule.Raw）。
+func mustRawRule(id, sev, lang, title, pattern, advice string) rule {
+	r := mustRule(id, sev, lang, title, pattern, advice)
+	r.Raw = true
+	return r
 }
 
 // auditRules = 基础规则（PY/JS/PHP/GEN）+ AU-02 扩展规则（Java/Go/TS/密钥前缀）
@@ -226,7 +237,7 @@ func run(root string, cfg config.AuditConfig, opts RunOptions,
 				}
 				return nil
 			}
-			if textExt[strings.ToLower(filepath.Ext(name))] {
+			if textExt[strings.ToLower(filepath.Ext(name))] || backupSourceExt(name) != "" {
 				files = append(files, p)
 			}
 			return nil
@@ -243,6 +254,8 @@ func run(root string, cfg config.AuditConfig, opts RunOptions,
 
 	rep := &Report{Findings: []Finding{}, BySeverity: map[string]int{
 		"high": 0, "medium": 0, "low": 0}}
+	// PHP 自定义 SQL 包装函数名（全仓库收集一次，供语句级污点判定用）
+	phpWrappers := collectPHPSQLWrappers(files)
 	ruleHits := map[string]int{}
 	ruleLanguages := map[string]bool{}
 	inlineWaivers := map[string]map[int][]string{} // 文件（相对路径）→ 行号 → 规则模式
@@ -267,6 +280,11 @@ func run(root string, cfg config.AuditConfig, opts RunOptions,
 		}
 		rep.Lines += strings.Count(string(data), "\n") + 1
 		ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(fp)), ".")
+		// 备份源码（db.php.bak / config.php~ / index.php.old）按源语言跑规则：
+		// 这类文件往往带完整凭据且可直接被 Web 下载，是常见泄露面。
+		if src := backupSourceExt(fp); src != "" {
+			ext = src
+		}
 		// AU-02：tsx/jsx 归一到 ts/js，使 TS/JS 规则覆盖 React 扩展名。
 		ruleExt := ext
 		switch ext {
@@ -312,6 +330,48 @@ func run(root string, cfg config.AuditConfig, opts RunOptions,
 			}
 		}
 
+		// PHP 语句级纵深：跨行 SQL 拼接 + 自定义 SQL 包装函数污点
+		if ruleExt == "php" {
+			for _, f := range phpWrapperFinding(rel, lines, phpWrappers) {
+				if ruleHits[f.Rule] >= cfg.MaxFindingsPerRule {
+					break
+				}
+				ruleHits[f.Rule]++
+				rep.Findings = append(rep.Findings, f)
+				if wb != nil {
+					emitLineFact(wb, fp, f.Rule, f.Severity, f.Title, f.Snippet, f.Line)
+				}
+			}
+			for _, st := range phpPlainPwdStores(lines) {
+				if ruleHits["PHP-PLAINPWD-STORE"] >= cfg.MaxFindingsPerRule {
+					break
+				}
+				ruleHits["PHP-PLAINPWD-STORE"]++
+				f := Finding{
+					Rule: "PHP-PLAINPWD-STORE", Severity: "high",
+					Title: "SQL 语句把口令原文写入数据库（未散列）",
+					File:  rel, Line: st.line,
+					Snippet: truncateStr(st.text, 160), Match: "password",
+					Advice: "口令入库前用 password_hash() 散列，校验用 password_verify()",
+					OWASP:  owaspOf("PHP-PLAINPWD-STORE"),
+				}
+				rep.Findings = append(rep.Findings, f)
+				if wb != nil {
+					emitLineFact(wb, fp, f.Rule, f.Severity, f.Title, f.Snippet, f.Line)
+				}
+			}
+			if v, ln := roleAssignedUnused(lines); v != "" {
+				rep.Findings = append(rep.Findings, Finding{
+					Rule: "PHP-AUTHZ", Severity: "medium",
+					Title: "会话角色赋给了变量却未做任何校验（纵向越权线索）",
+					File:  rel, Line: ln,
+					Snippet: truncateStr(strings.TrimSpace(lines[ln-1]), 160), Match: v,
+					Advice: "权限判定必须在服务端做：按会话角色白名单放行，缺失即 403",
+					OWASP:  owaspOf("PHP-AUTHZ"),
+				})
+			}
+		}
+
 		// TAINT-lite：污点数据流追踪（行级近似；py/php/js/ts/java/go）
 		if taintHits < cfg.MaxFindingsPerRule {
 			var tf []Finding
@@ -342,7 +402,7 @@ func run(root string, cfg config.AuditConfig, opts RunOptions,
 				// htmlspecialchars($_GET['x'])` 会照样命中 PHP-XSS。判定前把
 				// 「净化器调用整体」抹成占位符；snippet 仍取原行（可读性不变）。
 				evalLine := line
-				if ruleExt == "php" {
+				if ruleExt == "php" && !r.Raw {
 					var done bool
 					evalLine, done = phpSanitizedLine(line)
 					if done {

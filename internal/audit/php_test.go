@@ -272,3 +272,84 @@ func TestComposerLockWithOSVDB(t *testing.T) {
 		t.Fatalf("漏洞 ID 异常: %+v", rep.Dependencies[0].Vulns)
 	}
 }
+
+// TestPHPDeepStmtCoverage 语句级纵深：跨行 SQL 拼接 + 自定义 SQL 包装函数 +
+// 硬编码凭据 + 明文口令落库 + 角色未校验 + 备份文件。
+func TestPHPDeepStmtCoverage(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "inc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeAuditFile(t, dir, "inc/db.php", `<?php
+define('DB_PASS', 'Weak@123');
+function raw_query($sql) {
+    $conn = db_connect();
+    return $conn->multi_query($sql);
+}
+`)
+	writeAuditFile(t, dir, "login.php", `<?php
+require_once __DIR__ . '/inc/db.php';
+$username = $_POST['username'];
+$sql = "SELECT * FROM sys_user
+        WHERE username = '$username'";
+$result = raw_query($sql);
+`)
+	writeAuditFile(t, dir, "admin.php", `<?php
+$my_role = $_SESSION['role_id'] ?? 0;
+$sql = "INSERT INTO sys_user (username, password) VALUES ('$u', '$p')";
+raw_query($sql);
+echo htmlspecialchars($row['password']);
+`)
+	writeAuditFile(t, dir, "inc/db.php.bak", `<?php
+define('DB_PASS', 'Weak@123');
+`)
+	rep, err := Run(dir, config.AuditConfig{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := hitRules(rep)
+	for _, want := range []string{
+		"PHP-CRED", "PHP-SQLWRAP", "PHP-PLAINPWD-STORE", "PHP-AUTHZ", "PHP-PLAINPWD",
+	} {
+		if !got[want] {
+			t.Errorf("规则 %s 未命中，实得 %v", want, ruleIDsOf(rep))
+		}
+	}
+	// 备份文件里的凭据同样要被扫到（文件相对路径带 .bak）。
+	backupHit := false
+	for _, f := range rep.Findings {
+		if strings.HasSuffix(f.File, "db.php.bak") && f.Rule == "PHP-CRED" {
+			backupHit = true
+		}
+	}
+	if !backupHit {
+		t.Errorf("备份文件 db.php.bak 的硬编码凭据未命中: %+v", rep.Findings)
+	}
+}
+
+// TestPHPDeepNoFalsePositive 净化写法与参数化绑定不应误报。
+func TestPHPDeepNoFalsePositive(t *testing.T) {
+	dir := t.TempDir()
+	writeAuditFile(t, dir, "safe.php", `<?php
+function run_prepared($pdo, $name) {
+    $stmt = $pdo->prepare("SELECT * FROM u WHERE name = ?");
+    $stmt->execute([$name]);
+    return $stmt;
+}
+$who = htmlspecialchars($_GET['who'], ENT_QUOTES);
+echo $who;
+$id = intval($_GET['id']);
+$sql = "SELECT * FROM t WHERE id = " . $id;
+echo $sql;
+`)
+	rep, err := Run(dir, config.AuditConfig{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := hitRules(rep)
+	for _, bad := range []string{"PHP-SQLWRAP", "PHP-PLAINPWD-STORE", "PHP-AUTHZ", "PHP-CRED", "PHP-XSS"} {
+		if got[bad] {
+			t.Errorf("安全写法不应命中 %s: %v", bad, ruleIDsOf(rep))
+		}
+	}
+}
