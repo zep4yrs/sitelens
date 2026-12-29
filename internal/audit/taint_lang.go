@@ -99,7 +99,10 @@ var (
 	goVarRe    = regexp.MustCompile(`\b[A-Za-z_][\w]*\b`)
 	goSinks    = []taintSink{
 		{"cmd", regexp.MustCompile(`\bexec\.Command\s*\(`)},
-		{"sql", regexp.MustCompile(`\.(?:Query|QueryRow|Exec)\s*\(`)},
+		// 要求 `(` 之后至少一个字符：`r.URL.Query()` / `u.Query()` 是 url.Values
+		// 的取值方法（零参数），此前被 `\.Query\(` 当成 SQL sink，
+		// 让每个读查询参数的 Go handler 都误报「污点流入 sql」。
+		{"sql", regexp.MustCompile(`\.(?:Query|QueryRow|Exec)\s*\([^)]`)},
 		{"xss", regexp.MustCompile(`\b(?:template\.HTML|template\.JS|template\.URL)\s*\(|\bfmt\.Fprint(?:f|ln)?\s*\(\s*w\b`)},
 		{"path", regexp.MustCompile(`\b(?:os\.Open|os\.ReadFile|os\.Remove|ioutil\.ReadFile|http\.Get)\s*\(`)},
 	}

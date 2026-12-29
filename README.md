@@ -4,13 +4,13 @@
   <p><strong>看见攻击面，验证风险，把证据带回去。</strong></p>
   <p>面向授权安全测试的 Web 安全验证平台，提供桌面工作台、扫描引擎与源码审计。</p>
   <p>
-    <a href="https://github.com/zep4yrs/sitelens/releases/tag/v5.3.4"><img alt="Desktop 5.3.4" src="https://img.shields.io/badge/desktop-v5.3.4-2455d6"></a>
+    <a href="https://github.com/zep4yrs/sitelens/releases/tag/v5.3.5"><img alt="Desktop 5.3.5" src="https://img.shields.io/badge/desktop-v5.3.5-2455d6"></a>
     <a href="LICENSE"><img alt="GPL v3" src="https://img.shields.io/badge/license-GPL--3.0-777"></a>
     <img alt="Windows x64, Linux x64, macOS arm64" src="https://img.shields.io/badge/platform-Windows%20x64%20%7C%20Linux%20x64%20%7C%20macOS%20arm64-14804a">
   </p>
   <p>
-    <a href="https://github.com/zep4yrs/sitelens/releases/tag/v5.3.4">下载</a> ·
-    <a href="docs/release-5.3.4/release-body-5.3.4.md">5.3.4 更新说明</a> ·
+    <a href="https://github.com/zep4yrs/sitelens/releases/tag/v5.3.5">下载</a> ·
+    <a href="docs/release-5.3.5/release-body-5.3.5.md">5.3.5 更新说明</a> ·
     <a href="docs/产品说明.md">产品能力</a> ·
     <a href="docs/开发文档.md">开发文档</a>
   </p>
@@ -20,7 +20,7 @@
 
 ## 先看它怎么工作
 
-![SiteLens 5.3.4 工作台：选择检查方式并查看一次本机示例扫描结果](docs/assets/readme-demo-scan.gif)
+![SiteLens 5.3.5 工作台：选择检查方式并查看一次本机示例扫描结果](docs/assets/readme-demo-scan.gif)
 
 *动图使用本机示例站点演示工作台设置和报告结果；没有访问第三方目标。*
 
@@ -32,10 +32,10 @@
 
 | 平台 | 安装包 | 安装 |
 | --- | --- | --- |
-| Windows x64 | [SiteLens-Setup-5.3.4.exe](https://github.com/zep4yrs/sitelens/releases/download/v5.3.4/SiteLens-Setup-5.3.4.exe) | 运行 SiteLens 自有安装程序 |
-| Linux x64 · Debian / Ubuntu | [SiteLens_5.3.4_amd64.deb](https://github.com/zep4yrs/sitelens/releases/download/v5.3.4/SiteLens_5.3.4_amd64.deb) | <code>sudo apt install ./SiteLens_5.3.4_amd64.deb</code> |
-| macOS · Apple Silicon | [SiteLens_5.3.4_arm64.dmg](https://github.com/zep4yrs/sitelens/releases/download/v5.3.4/SiteLens_5.3.4_arm64.dmg) | 打开 DMG，把 SiteLens.app 拖入“应用程序” |
-| SHA-256 | [SHA256SUMS.txt](https://github.com/zep4yrs/sitelens/releases/download/v5.3.4/SHA256SUMS.txt) | 按系统工具核对下载文件 |
+| Windows x64 | [SiteLens-Setup-5.3.5.exe](https://github.com/zep4yrs/sitelens/releases/download/v5.3.5/SiteLens-Setup-5.3.5.exe) | 运行 SiteLens 自有安装程序 |
+| Linux x64 · Debian / Ubuntu | [SiteLens_5.3.5_amd64.deb](https://github.com/zep4yrs/sitelens/releases/download/v5.3.5/SiteLens_5.3.5_amd64.deb) | <code>sudo apt install ./SiteLens_5.3.5_amd64.deb</code> |
+| macOS · Apple Silicon | [SiteLens_5.3.5_arm64.dmg](https://github.com/zep4yrs/sitelens/releases/download/v5.3.5/SiteLens_5.3.5_arm64.dmg) | 打开 DMG，把 SiteLens.app 拖入“应用程序” |
+| SHA-256 | [SHA256SUMS.txt](https://github.com/zep4yrs/sitelens/releases/download/v5.3.5/SHA256SUMS.txt) | 按系统工具核对下载文件 |
 
 1. 启动桌面版，在左侧输入授权目标。
 2. 检查扫描范围、验证动作和强度。默认选择包含主动探测的检查项。
@@ -191,7 +191,7 @@ Go 引擎提供 REST API。MCP stdio server 可向兼容客户端提供能力查
 - 扫描覆盖受目标可达性、登录流程、爬取深度和检查选择影响；复杂 SPA、MFA、验证码和自定义认证可能需要额外配置。
 - 静态分析受语言语法、框架与调用上下文影响；支持的依赖清单以当前实现为准。
 - 发现或关联结果不代表已经完成完整安全审计；没有命中也不能证明不存在漏洞。
-- 5.3.4 桌面包不含 ML / ONNX 模型资源；依赖模型资产的补充预测会跳过。
+- 5.3.5 桌面包不含 ML / ONNX 模型资源；依赖模型资产的补充预测会跳过。
 - macOS DMG 未做 Developer ID 签名与公证；Windows 安装器没有公开 Authenticode 证书。
 - Linux 仅发布 x64 Debian 包；macOS 仅发布 Apple Silicon DMG。Linux 与 macOS 需要手动更新。
 
@@ -200,7 +200,7 @@ Go 引擎提供 REST API。MCP stdio server 可向兼容客户端提供能力查
 ## 文档与社区
 
 - [产品说明与安装包区别](docs/产品说明.md)
-- [5.3.4 发行说明](docs/release-5.3.4/release-body-5.3.4.md)
+- [5.3.5 发行说明](docs/release-5.3.5/release-body-5.3.5.md)
 - [AutoFix 与离线复核](docs/release-5.3.4/AutoFix与离线复核.md)
 - [开发文档](docs/开发文档.md)
 - [桌面端说明](desktop-wails/README.md)

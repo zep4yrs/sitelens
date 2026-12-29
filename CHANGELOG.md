@@ -1,8 +1,56 @@
 # 更新日志
 
-## v5.3.4 发布后主分支维护（2026-12-28，尚未进入已发布安装包）
+## v5.3.5（2026-12-29）
 
-### 弱口令字典排序：admin123 不再被 Admin@123 挤出每账号 3 次额度
+> 5.3.4 之后的累计更新：引擎与指纹可靠性、桌面壳与工作台加固、登录与弱口令审计、白盒/黑盒纵深，
+> 以及一轮本仓源码自审修复。其中登录/纵深相关的条目前几条随 5.3.4 重打包的安装包发布；
+> 引擎可靠性（#111）、客户端加固（#112）与本次审计修复只进了源码主分支，在 5.3.5 首次随包。
+> 逐条细节见下方「5.3.4 之后的扫描链路与纵深」。
+
+### 引擎与指纹匹配可靠性（#111）
+
+- **启动不再卡死**：`BackfillScanSummary` 改为按 `id` 游标分页——此前零指纹记录数 ≥ batch（1000）时回填循环永不前进，服务启动挂死。
+- **无头渲染恢复**：`Chrome.Render` 补齐 `chromedp.NewContext`，修掉返回 `chromedp.ErrInvalidContext` 导致 SPA 渲染恒失败的问题。
+- **协议拨号与 TLS**：`netx` 的 `tls://` 底层改拨 `tcp`，握手后清 deadline 并把 `*tls.Conn` 写回连接——修掉 `unknown network tls` 与 `TLSSummary()` 恒 false。
+- **指纹识别**：移除以 `\d`/`\s`/`?`/`|` 为字面量的 `literalGate`，全通道改用 `regexp/syntax` AST 的 `gateTree`，复活 869 条 `scripts.src` 死规则与约 200 条失效正则门控；`rules.Meta` 改 `regexp.Compile` 防启动 panic；保留 `Website` 字段与校准后的技术置信度。
+- **分片与协议扫描**：`MergeShardCheckpoint` 只采信 `Done` 的分片（取消分片保持未完成可续扫）；`netprotoScan` 的 DNS 模板不再随服务端口重复执行，并透传 `scan.resolve`。
+- **并发与资源**：修掉 4 处数据竞争（`httpx.SetTimeout`、`hostLimiter.onUnclean`、`readOnlyCache.hits`、`mlSevReason`）；重定向末跳响应体不再提前关闭、`maxBody` 生效、扫描结束调用 `Client.Close()`。
+- **情报去重**：`cveToEntry` 与 `LoadNVD` 按 vendor/product 去重并做字符串驻留（随库 NVD 中约 50.7% 重复条目被消除）。
+- **版本比较恢复 Log4Shell**：支持 SemVer/PEP440 预发布与 Go 伪版本比较，`CVE-2021-44228` 的 `>=2.0-beta9,<2.15.0` 区间重新命中；删除 `data/go/tech_cpe.json` 中错误的 ACM → awstats 映射。
+- **自研正则引擎 `rex`**：修掉负向环视预算耗尽反转误报、有界惰性量词在 `count == n.max` 失效、`(?i)[^a-z]` 取反与大小写展开顺序颠倒。
+- **SAST 污点与 SCA**：赋值行不再提前 `continue`（带返回值 sink 恢复检出）；支持 Go 多返回值与 Python 变量传播；`stripCleanCalls` 括号偏移修正并全面启用分通道净化；SCA 补齐 PyPI PEP 503/`===`、`go.mod` replace、`package-lock` 嵌套与别名解析，取消空 affected 的盲通配。
+- **其他定点修复**：`jsmap` 限制同源并要求 200 且校验 SourceMap 结构；爬虫跨页共享脚本去重；配置缺 YAML 时仍执行 `fillDefaults`；`opsec` 不把空 `Checks` 升格为 `core`；`replay` 网络错误单列而非误判 `gone`。
+
+### 客户端与桌面壳加固（#112）
+
+- **攻击链页**：`/chain` 现在按 `/api/history` 的 `{scans:[...]}` 解析（此前永远显示“无扫描历史”）；移除覆盖 `window.esc` 的弱转义实现；替换未定义的 `renderTables` 兜底。
+- **设置与壳桥**：设置页 `#dkAutoUpdate` 补上 `change` 监听；`GetAutoUpdate` 不再恒返回 true；写操作后同步内存与 `localStorage` 缓存，切页不再回弹。
+- **桌面自动更新安全**：`ValidateManifest` 只接受 `^[A-Za-z0-9._-]+\.exe$` 的安装包名；Windows 端改用 `ShellExecuteW("runas", …)` 拉起安装器，消除 `cmd /c start` 的元字符注入；`checkUpdate` 与下载共用 HTTPS-only 重定向策略（≤5 跳）；壳桥消息按同源校验 `Origin`/`TopOrigin`。
+- **工作台前端**：Turbo 切页期间的 `unhandledrejection`/`resize`/`keydown`/任务轮询与 `liveTimer`/`window._EV` 泄漏修复；HTML 导出改附件下载并释放 Blob URL；批量超限计数提示恢复。
+- **npm TUI**：平台包 `os`/`cpu` 从 Go 命名改为 Node 规范（`win32`/`x64`）；`startServe` 回调与退出清理修正；`overrides_path` 迁入数据目录并给 YAML 路径加引号；补齐 `exhaustive` 档位；`tui/dist/app.mjs` 重新构建。
+- **基准打分器**：英文短别名改为字母数字词边界匹配（`rce` 不再误吃 `sourcemap-leak`/`resource`）；消除 `coverage-catalog.json` 的 5 处跨类型重复别名并加唯一性校验。
+
+### 自身安全防线加固（#114）
+
+- **弱口令审计开关硬守卫**：`opts.WeakAudit=false` 时不再无条件触发登录表单与 HTTP Basic 爆破（此前只要开了任一其他主动模块就会连带爆破）。
+- **MCP 作用域守卫**：`scanTool` 对 `options` 实施显式字段白名单（拒绝透传 `url`/`level`/`auth_login`/`auth_cookie`/`preflight_id`），并在合并 `options` 之后才写入目标 URL；`preflightScope` 递归拦截嵌套对象里的目标覆盖键，封堵经 `options.url` 绕过 `allow_hosts` 与确认的路径；规格文件路径在 `EvalSymlinks` 之后才校验包含关系。
+- **目标校验与 DNS 固定拨号**：永久拒绝带 IPv6 Zone ID 的目标；NAT64/6to4 等内嵌 IPv4 的保留前缀移到 `allow_private` 判断之前；补上 AWS ECS/EKS 与 Azure WireServer 元数据地址；新增统一 `target.SafeDialContext`（一次解析 → 全 IP 校验 → 直连已校验 IP），接入 `netsec`、服务端口探测与协议探测。
+- **多租户与报告输出**：登录爆破端点补 `target.Validate` 与 `allow_hosts` 校验；定时批量任务清零客户端传入的 ID、`UpsertSchedule` 校验租户归属、`newID()` 升级为 128 位 `crypto/rand`；预检缓存在带 `auth_cookie` 时不入共享缓存、缓存键按 `(租户, 归一 URL, 浏览器 UA)` 隔离；Markdown/合规报告对 URL 统一脱敏；`/welcome` 只在无代理转发头的直接回环请求下注入 Token 且 `Cache-Control: no-store`。
+- **表达式与模板包资源上限**：`afrogx` 表达式与 `dsl` 补长度、嵌套深度与正则长度上限防栈溢出；`nuclei.SyncFromTar` 增加单文件/累计字节/条目数上限并拒绝写入符号链接路径。
+
+### 本轮源码自审修复（本仓库自扫）
+
+- **自扫误报削减：Go `Query()` 不再被当成 SQL sink**。行级污点把 `\.Query\(` 判为 SQL 终点，于是每个读查询参数的 handler（`q := r.URL.Query().Get("q")`）都被报「污点流入 sql」——本仓自扫 41 条此类误报（含 `internal/server/*.go` 全部 GET 入口）。现在要求 `(` 后至少一个字符才算 sink，带参数的 `db.Query(...)` 照旧命中；补回归测试。
+- **`GO-WEAKRAND` 按 import 判定来源**：同一行 `rand.Read(b)` 在 `crypto/rand` 文件里是正确写法，此前只按函数名匹配，把 `desktop-wails/main.go`、`internal/mcp/confirm.go`、`internal/dast/ssrf.go` 等 9 处「已用 crypto/rand」的代码（含测试夹具字符串）报成弱随机。新增规则级 `SourceGate`，只对导入 `math/rand` 的文件生效。
+- **`PY-EVAL` 忽略方法调用**：`model.eval()` 是 PyTorch 的推理模式切换，`\beval\s*\(` 把 `ml/` 下 11 处训练脚本全报成 high 级代码执行。规则改为要求 `eval(` 前面不是 `.`。
+- **HTTP 客户端资源回收**：`Preflight`、登录后复扫、GraphQL introspection 三处新建的 `httpx.Client` 从不关闭（每次调用留一个 idle 连接池）；登录爆破端点里验证码取图每次调用都新建客户端（按尝试次数累积连接）。三处补 `Close()`，爆破改为整段共用一个客户端。
+- **版本自报标识对齐**：`httpx` 默认 UA 与批量 webhook UA 一直停在 `SiteLens/3.0.0`，`protochk` 停在 5.3.4。统一跟随 `server.Version`，并加 `TestVersionSingleSource` 断言三处一致。
+- **依赖漏洞 GO-2026-7150**：`github.com/gobwas/ws` v1.5.0 的 `wsflate` 无限解压内存放大，升至 v1.6.0 并同步 vendor（`govulncheck ./...` 恢复 0 命中）。
+- **`gofmt` 漂移**：`tools/tpl2check/main.go` 过去未过 gofmt（CI 只检查 `internal/` 与 `cmd/`，此前未暴露），已格式化。
+
+### 5.3.4 之后的扫描链路与纵深（逐条细节）
+
+#### 弱口令字典排序：admin123 不再被 Admin@123 挤出每账号 3 次额度
 
 `passwordRank` 此前把「同名 + 任意后缀」算同一档（`admin123` 与 `Admin@123` 同档），字典里
 `Admin@huawei` / `Admin@123` / `admin@huawei.com` 都排在 `admin123` 前面 → 每账号 3 次额度
@@ -11,14 +59,14 @@
 < `+123456` < `+@123` …），前 3 次为 `admin` / `password` / `admin123`。字典条目与护栏（每账号
 上限 / 连续失败阈值 / 锁号信号）一律不变。
 
-### 认证态扫描：爬取页数不再被匿名态默认 4 页截断
+#### 认证态扫描：爬取页数不再被匿名态默认 4 页截断
 
 配了 `auth_login`（或带 `auth_cookie`）时入口已是登录后视角，但爬取仍沿用 `crawler.max_pages`
 默认 4 → 只爬到首页 + 两三个入口，后台/管理页（`admin.php` 的增删改表单、审计日志）整块进不了
 队列。现在认证态按 `authCrawlMaxPages`（24）走，匿名态预算不变；`crawler.max_pages` 显式配得
 更大时仍以配置为准。
 
-### 登录爆破：命中后带会话复扫（登录后可访问页面不再漏）
+#### 登录爆破：命中后带会话复扫（登录后可访问页面不再漏）
 
 此前弱口令命中只产一条「登录表单弱口令」——命中就结束了：登录之后的页面（后台/账户页/接口）匿名态第一次扫描根本看不到，「低权 → 高权可达性」也只有图里的 `priv_change` 标注、没有实测。
 
@@ -27,13 +75,13 @@
 - 登录后新面（链接/表单）跑参数级 DAST，复用主流程同一套判定与 `cfg.DAST` 预算口径，发现标 `src: postlogin-dast`。
 - `extras["post_login"]` 汇总页数/链接/表单/新增可达/DAST 命中数；无 Set-Cookie、爬不到页面等一律落 `note`（不静默）。
 
-### 登录页不该拖垮整次扫描
+#### 登录页不该拖垮整次扫描
 
 - **入口 401/403 不再终止扫描**：此前首页 401/403 直接 `res.Error = "目标返回 HTTP 401"` 零产出——而登录页/需认证整站是最常见的入口形态。现在记 `extras["auth_gate"]` + 事件流后继续扫（被动检查/DAST/目录探测照常跑）；非认证类 4xx（404）仍按原行为终止。
 - 入口 401 进 Basic 弱口令目标（此前只在目录探测命中里找 401，Basic 认证站点整站爆破不到）。
 - **弱口令审计段整段 panic 隔离**：`defer recover` 收敛成 `extras["weak_audit"].error` + 事件流，后续阶段照常跑；登录后复扫同样带隔离（`extras["post_login"].note`）。
 
-### 登录响应语义判定（命中判定加厚）
+#### 登录响应语义判定（命中判定加厚）
 
 `isSuccess` 只是「不在登录页 + 偏离失败基线」的启发式，JSON 模式更是只认 200 + 偏离：失败响应多吐一行就能误报，成功响应尺寸几乎不变就漏报。
 
@@ -42,22 +90,22 @@
 - 都没有信号时回退既有 `isSuccess` 启发式（既有行为不变）；判定依据追加进命中证据（`Evidence` 末尾「判定依据：…」）。
 - 表单/多步/JSON 三条通道统一走 `judgeLoginSuccess`（多步的单步收尾仍只认 3xx）。
 
-### 白盒纵深：AST 默认开 + 四语言行级污点
+#### 白盒纵深：AST 默认开 + 四语言行级污点
 
 - `audit.ast_enabled` 默认改为 **true**（非 CGO 构建 `astx.Available()=false` 自动静默回退行级，零行为差异）；CLI `-ast=false` 可显式关。
 - 行级污点（TAINT-lite）从 py/php 扩到 **js/ts/jsx/tsx、java、go**：`JS-TAINT-*`、`TS-TAINT-*`、`JAVA-TAINT-*`、`GO-TAINT-*`（sink 覆盖代码执行/命令/ SQL/XSS/路径/反序列化）。含污点传播、重赋常量清污点、净化函数豁免（`parseInt`/`encodeURIComponent`/`Integer.parseInt`/`strconv.Atoi` 等），括号未配平不替换。
 
-### 黑盒纵深：PHP 语义类再加深
+#### 黑盒纵深：PHP 语义类再加深
 
 - 新增 `php-allowurl`（`data://` 包装器回显确认 `allow_url_include=On`；标记串以 base64 形式进探针，避免明文回显误判）、`php-pearcmd`（`pearcmd.php` 包含链可达，只读特征确认、不写文件不执行）、`php-tpl`（Smarty `{php}`/`{math}`、Twig `_self.env`、Blade `@php` 块）。
 - 三个类都进深度面序列类表（预算口径与进度条同源），判定一律「先求差、后确认」，探针不含命令/读写/外带语义。
 
-### 白盒纵深：随包 OSV 库（SCA 不再恒 unknown）
+#### 白盒纵深：随包 OSV 库（SCA 不再恒 unknown）
 
 - 新增 `internal/audit/osvdb/osv_db.json`（`go:embed` 内嵌进二进制，约 1.2MB / 7121 条记录，覆盖 npm / PyPI / Go / Packagist 高频包），SCA 在环境变量与仓库约定路径都取不到库时回退到内嵌库，`osv_source` 标 `embedded:internal/audit/osvdb/osv_db.json`。
 - 生成脚本 `tools/build_osv_db.py`（api.osv.dev 公开 API；只收 SEMVER/ECOSYSTEM 区间，GIT hash 区间整条丢弃）。库外的包仍是 `unknown`（不臆造）。
 
-### 登录爆破：直接识别登录请求（不再只认 `<form>`）
+#### 登录爆破：直接识别登录请求（不再只认 `<form>`）
 
 「登录爆破经常识别不到登录框」的根因是三条：
 ① `htmlx` 只收 `<form>` 内的 `<input>`，React/Vue 受控组件的登录框（无 `form` 标签）在解析层就不可见；
@@ -72,7 +120,7 @@
 - 新增开关 `Options.AutoDiscover`（默认开）与接口参数 `/api/loginbrute` 的 `auto_discover`（默认 true，传 false 回到「只认 `<form>`」的旧行为）。
 - 弱口令审计：登录页一个表单都没有时也交给 `loginbrute.Brute`（由它走自动识别），并对登记到的登录入口去重。
 
-### 白盒纵深：净化器（sanitizer）
+#### 白盒纵深：净化器（sanitizer）
 
 行级正则不看上下文，`echo htmlspecialchars($_GET['name'])` 照样命中 `PHP-XSS` —— 误报压不下来，规则再多也是噪声。
 
@@ -81,26 +129,26 @@
 - PHP 行级污点（`PHP-TAINT-*`）同步：`$x = htmlspecialchars($_GET['x'])` / `$id = intval(...)` 不再标污点；sink 行里被净化器包裹的变量同样不算污点流入。
 - 净化器只作用于自己那条通道（`escapeshellarg` 不净化 XSS、`htmlspecialchars` 不净化命令），白名单外的函数一律不当净化器。
 
-### 黑盒纵深：PHP 语义类探针
+#### 黑盒纵深：PHP 语义类探针
 
 - 深度面新增 `php-ssti`（Twig / Blade / Smarty 模板表达式求值，5 个探针，含 Blade `{!! !!}`、Blade `@php`、Twig `{% set %}`）与 `php-deser`（PHP 序列化对象 / `phar://` 入口，3 个探针）。
 - 判定一律「先求差、后确认」：乘积/特征必须在基线里没有，且不是探针自身字面量回显；探针只含算术表达式与标记串，不含命令执行/读写/外带语义。
 - 两个类都接进深度面序列类表（预算口径与进度条同源）。
 
-### 审计豁免（AU-04）
+#### 审计豁免（AU-04）
 
 - `.sitelens.yml` 新增 `audit.waivers`：规则 ID（精确 / `GO-*` 前缀 / `*` 全通配）+ 文件 glob + 理由 + 可选条数上限（`count`，防止一条配置清空整类规则）。被豁免的发现不进 `findings`，但报告新增 `waived` 段（条数 + 规则/文件/行号/来源/理由），豁免必须可审计。
 - 源码注释支持内联豁免：`sitelens:ignore`（同行）/ `sitelens:ignore-next-line`（下一行），可限定规则（`sitelens:ignore GO-TLS`），未写规则时按不限规则处理。
 - `GO-TLS` / `InsecureSkipVerify` 对本仓既有代码的持续误报，可用 `<repo>/.sitelens.yml` 的 waivers 收口（不再需要 `//nolint:gosec`）。
 
-### PHP 纵深
+#### PHP 纵深
 
 - 白盒规则从 4 条扩到 13 条：新增 `PHP-EVAL` / `PHP-XSS` / `PHP-PATH` / `PHP-UPLOAD` / `PHP-HASH` / `PHP-PREG-E` / `PHP-EXTRACT` / `PHP-SSRF` / `PHP-REDIRECT`，全部带 OWASP 与 CWE 映射。
 - 新增 PHP 行级污点追踪（`PHP-TAINT-<sink>`）：`$_GET/$_POST/$_REQUEST/$_COOKIE` 等 source → `system/eval/include/query/unserialize/file/header` sink，含污点传播与「重新赋常量即清污点」。
 - SCA 新增 `composer.lock` 解析（Packagist 生态，packages / packages-dev）。
 - 黑盒新增 `php://filter` 包装器文件包含探针（深度面，base64 解码后比对 `<?php`/passwd 特征，基线求差），6 条 PHP 专项验证 check（Laravel Telescope / Debugbar、composer installed.json、.user.ini、PHP-FPM 状态页、wp-content/debug.log）。
 
-### 其他
+#### 其他
 
 - `update-nvd feed` 完整刷新 2002–2026 年度数据：435,138 条 CVE，25/25 年度 Feed 成功，19,586 条 NVD Rejected 记录按规则跳过；最新记录为 `CVE-2026-160603`（2026-12-28）。快照 SHA-256：`7c1fd55353585effc1d80efec9ba65a0382537b8a9e2cde3e7b379f308457957`。
 - `/api/stats` 的 NVD 数量此前只统计已解码索引；索引按需加载时会把已存在的快照误报为 0。现在只读取 gzip JSON 头部的 `count` 字段显示准确规模，不解码整库；设置页说明同步修正。

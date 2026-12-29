@@ -102,6 +102,7 @@ func (e *Engine) Preflight(rawURL string, opts Options) (*Preflight, error) {
 	}
 	seed := seedFromRaw(rawURL, scheme, host, port)
 	client := e.newClientWith(cfg, opts)
+	defer client.Close() // 预检每次新建客户端：不释放会累积 idle 连接（每次预检一条）
 	start := time.Now()
 	resp, err := client.GetFollow(seed)
 	if err != nil {

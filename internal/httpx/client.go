@@ -142,7 +142,7 @@ func NewWithOptions(o ClientOptions) *Client {
 		o.MaxBodyBytes = defaultMaxBodyBytes
 	}
 	if o.UserAgent == "" {
-		o.UserAgent = "SiteLens/3.0.0 (+https://cnb.cool/feng-qiao/sitelens)"
+		o.UserAgent = "SiteLens/5.3.5 (+https://cnb.cool/feng-qiao/sitelens)"
 	}
 	if o.MaxRPS <= 0 {
 		o.MaxRPS = 5 // 每主机硬上限默认 5 req/s（用户红线；仅 Adaptive=true 生效）
@@ -660,6 +660,15 @@ func (c *Client) SetHeader(name, value string) {
 	}
 	c.extraHeaders[name] = value
 	c.mu.Unlock()
+}
+
+// UserAgent 返回本客户端实际发出的 User-Agent（默认值或配置指定）。
+// 供版本一致性测试与诊断核对「目标侧看到的自报标识」。
+func (c *Client) UserAgent() string {
+	if c == nil {
+		return ""
+	}
+	return c.userAgent
 }
 
 // SetTimeout 运行时调整单请求超时（并发安全，不影响进行中请求的 ctx）。

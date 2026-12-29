@@ -107,6 +107,21 @@ var ruleOWASP = map[string]string{
 // owaspOf 查规则 OWASP 映射（未登记返回空 → Finding/SARIF 省略该字段）。
 func owaspOf(ruleID string) string { return ruleOWASP[ruleID] }
 
+// goWeakRandGate math/rand 导入判据：同一行 `rand.Read(b)` 在 crypto/rand
+// 文件里是正确写法，在 math/rand 文件里才是弱随机——只看正则会把本仓
+// 「已用 crypto/rand」的代码也报成 GO-WEAKRAND（实测 desktop-wails/main.go、
+// internal/mcp/confirm.go 等 9 处误报）。
+var goWeakRandGate = regexp.MustCompile(`"math/rand(?:/v2)?"`)
+
+// mustGoWeakRand GO-WEAKRAND：仅对导入 math/rand 的 Go 文件生效。
+func mustGoWeakRand() rule {
+	r := mustRule("GO-WEAKRAND", "medium", "go", "math/rand 用于安全场景（弱随机）",
+		`\brand\.(?:Intn|Int63|Int31|Float64|Read)\s*\(`,
+		"令牌/密钥类用途改 crypto/rand")
+	r.SourceGate = goWeakRandGate
+	return r
+}
+
 // au02Rules AU-02 扩展规则集：Java/Go/TS（各 ≥6 条）+ 云厂商 key 前缀。
 var au02Rules = []rule{
 	// ---- Java ----
@@ -139,9 +154,7 @@ var au02Rules = []rule{
 	mustRule("GO-SQLI", "high", "go", "fmt.Sprintf 拼 SQL（SQL 注入）",
 		`(?:db|tx|conn)\.(?:Query|QueryRow|Exec|QueryContext|ExecContext)\s*\(\s*fmt\.Sprintf\s*\(\s*"(?:select|insert|update|delete)`,
 		"使用占位符参数（?/$1），禁止 fmt.Sprintf 拼 SQL"),
-	mustRule("GO-WEAKRAND", "medium", "go", "math/rand 用于安全场景（弱随机）",
-		`\brand\.(?:Intn|Int63|Int31|Float64|Read)\s*\(`,
-		"令牌/密钥类用途改 crypto/rand"),
+	mustGoWeakRand(),
 	mustRule("GO-SECRET", "high", "go", "疑似硬编码密钥/口令",
 		`(?:password|passwd|secret|api[_-]?key|access[_-]?key|private[_-]?key|token)\s*:?=\s*"[^"]{8,}"`,
 		"凭据移入环境变量/密钥服务，代码不出现字面量"),

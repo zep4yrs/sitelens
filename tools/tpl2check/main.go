@@ -226,19 +226,20 @@ func staticPath(raw string) (string, bool) {
 
 // 漏斗计数（调试用，-debug 打印）。
 var (
-	stFiles   int
-	stDocs    int
-	stCand    int
-	stStrong  int
-	stAccept  int
-	stGeneric int
-	stRejDSL  int
-	stRejPart int
-	stRejNoSt int
+	stFiles     int
+	stDocs      int
+	stCand      int
+	stStrong    int
+	stAccept    int
+	stGeneric   int
+	stRejDSL    int
+	stRejPart   int
+	stRejNoSt   int
 	stRejStrong int
 	stRejRegex  int
 	dslRejTop   = map[string]int{}
 )
+
 // ---------- afrog 解析 ----------
 
 func parseAfrog(data []byte, src string) []entry {
@@ -476,11 +477,12 @@ func parseNuclei(data []byte, src string) []entry {
 	}
 	return out
 }
+
 var (
-	reDSLStatus  = regexp.MustCompile(`^status_code\s*==\s*(\d{3})$`)
-	reDSLContains = regexp.MustCompile(`^(?i)!?contains\((body|header|all_headers|raw),\s*["'](.*)["']\)$`)
+	reDSLStatus      = regexp.MustCompile(`^status_code\s*==\s*(\d{3})$`)
+	reDSLContains    = regexp.MustCompile(`^(?i)!?contains\((body|header|all_headers|raw),\s*["'](.*)["']\)$`)
 	reDSLContainsAll = regexp.MustCompile(`^contains_all\((body|raw),\s*(.+)\)$`)
-	reDSLRegex   = regexp.MustCompile(`^regex\(["'](.*)["'],\s*(body|raw)\)$`)
+	reDSLRegex       = regexp.MustCompile(`^regex\(["'](.*)["'],\s*(body|raw)\)$`)
 )
 
 // parseDSL 安全子集：只接受 status_code 比较、contains/contains_all、regex。
@@ -552,6 +554,7 @@ func parseDSL(lines []string, e *entry) bool {
 	}
 	return true
 }
+
 // strongEntry 至少一个强特征：header 判据 / word ≥ 8 字符 / regex ≥ 12 字符。
 // literalAlnum 统计正则里的字面字母数字数量：`<!--(.*?)-->` 这类“只有语法没有字面量”
 // 的正则对任何页面都成立，不能当强特征（真实误报案例：tpl-developer-notes 命中任意 HTML 注释）。

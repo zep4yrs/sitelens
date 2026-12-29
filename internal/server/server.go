@@ -52,7 +52,7 @@ import (
 )
 
 // Version 服务版本。
-const Version = "5.3.4"
+const Version = "5.3.5"
 
 // categoryNames 常见技术类别中文名（对齐 Wappalyzer 类别 id）。
 var categoryNames = map[string]string{
@@ -1679,7 +1679,12 @@ func (s *Server) hLoginBrute(w http.ResponseWriter, r *http.Request) {
 				})
 			}
 		}()
-		f := &httpPoster{c: s.eng.ClientFor(scanOptions(body))}
+		// 本次爆破共用一个客户端：此前 FetchImage 每次调用都新建一个
+		// ClientFor（每次请求都留一个 idle 连接池），验证码站点上会按
+		// 尝试次数累积连接。现在整段共用一个并显式释放。
+		bruteClient := s.eng.ClientFor(scanOptions(body))
+		defer bruteClient.Close()
+		f := &httpPoster{c: bruteClient}
 		users := loginbrute.LoadList(
 			filepath.Join(cfg.Active.WordlistDir, "weak_users.txt"), cfg.LoginBrute.MaxUsers)
 		pwds := loginbrute.LoadList(
@@ -1741,7 +1746,7 @@ func (s *Server) hLoginBrute(w http.ResponseWriter, r *http.Request) {
 				AllowHosts:   cfg.Scan.AllowHosts,
 				Cancel:       func() bool { return s.jobs.CancelRequested(jobID) },
 				FetchImage: func(rawURL string) ([]byte, error) {
-					rr, rerr := s.eng.ClientFor(scanOptions(body)).GetDirect(rawURL)
+					rr, rerr := bruteClient.GetDirect(rawURL)
 					if rerr != nil || rr == nil {
 						return nil, rerr
 					}

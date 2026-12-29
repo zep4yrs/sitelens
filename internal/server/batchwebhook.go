@@ -19,7 +19,7 @@ import (
 var batchWebhookTimeout = 3 * time.Second
 
 // webhookUserAgent 自报 UA（与 httpx 客户端一致，方便目标侧识别来源）。
-const webhookUserAgent = "SiteLens/3.0.0 (+https://cnb.cool/feng-qiao/sitelens)"
+const webhookUserAgent = "SiteLens/5.3.5 (+https://cnb.cool/feng-qiao/sitelens)"
 
 // NotifyBatch 向配置的 webhook 地址 POST 一条 JSON 事件（批量完成/失败通知）。
 //

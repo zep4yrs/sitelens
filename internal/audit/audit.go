@@ -37,6 +37,10 @@ type rule struct {
 	// 「凭据字面量/明文口令回显/备份文件」这类规则的对象不是请求参数，剥离
 	// 只会让 `htmlspecialchars($row['password'])` 漏报。
 	Raw bool
+	// SourceGate 非 nil 时该规则只对「源码命中此正则」的文件生效。
+	// 用于按 import 判定同一函数名的来源（如 Go `rand.` 来自 math/rand 还是
+	// crypto/rand：同一行 `rand.Read(b)` 在两种文件里语义相反）。
+	SourceGate *regexp.Regexp
 }
 
 func mustRule(id, sev, lang, title, pattern, advice string) rule {
@@ -62,7 +66,7 @@ func mustRawRule(id, sev, lang, title, pattern, advice string) rule {
 var auditRules = append(append(baseAuditRules, au02Rules...), phpRules...)
 
 var baseAuditRules = []rule{
-	mustRule("PY-EVAL", "high", "py", "使用 eval 动态执行", `\beval\s*\(`,
+	mustRule("PY-EVAL", "high", "py", "使用 eval 动态执行", `(?:^|[^.\w])eval\s*\(`,
 		"改用 ast.literal_eval 或显式解析，eval 可执行任意代码"),
 	mustRule("PY-EXEC", "high", "py", "使用 exec 动态执行", `\bexec\s*\(`,
 		"避免 exec；确需动态执行时严格白名单校验输入"),
@@ -408,6 +412,9 @@ func run(root string, cfg config.AuditConfig, opts RunOptions,
 		for _, r := range auditRules {
 			if r.Lang != "*" && r.Lang != ruleExt {
 				continue
+			}
+			if r.SourceGate != nil && !r.SourceGate.Match(data) {
+				continue // 按来源判定适用面（如 Go 弱随机仅在 math/rand 文件里成立）
 			}
 			for n, line := range lines {
 				// 净化器降噪（仅 PHP）：行级正则不看上下文，`echo
