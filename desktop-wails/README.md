@@ -41,7 +41,7 @@ desktop-wails/
 | 配置落点 | `%APPDATA%\SiteLens-Wails\config.yml`（**不写安装目录**，EPERM 教训）；merge 语义只更新受管键（`web.listen` + 可写路径 `store.data_dir` / `intel.overrides_path` / `checks.nuclei_dir` / `checks.plugin_dir`，见 `internal/usercfg`） |
 | 种子交付 | 启动调引擎 `update-seed`，随包种子按**包版本**覆盖用户区（`internal/seedrefresh` 定边界） |
 | 自动更新 | 启动静默 + 托盘手动；读 `latest.yml` → 版本比对 → 下载 + sha512 校验 → `/S` 静默就地覆盖安装 → 自动重开（`internal/updater` 定判定） |
-| 启动页 | 透明无底板挂件「对焦」动画；最低展示 1.9s；主窗创建即隐藏、与启动页退场同时现身 |
+| 启动页 | 透明无底板挂件「对焦」动画；**入场预算（870ms）从启动页首帧起算**（不是进程启动，否则冷启动会把预算吃光、动画被跳过）；主窗创建即隐藏、与启动页退场同时现身 |
 | 托盘 | 品牌图标 + 快速扫描剪贴板 URL / 打开工作台 / 打开对比窗口 / 检查更新 / 退出；左键单击图标 = 唤起工作台 |
 | 全局快捷键（FE-08） | `Ctrl+Shift+S` 唤起工作台并聚焦 URL 输入框；`Ctrl+Shift+Q` 快速扫描剪贴板 URL（Wails `GlobalShortcut`，无需新依赖） |
 | 快速扫描（FE-08） | 剪贴板 → 提取 http(s) URL → `POST /api/scan {"level":"quick"}` → 轮询 `/api/job/{id}` → 完成通知（结果由引擎自动入历史）；同一时刻只跑一个 |

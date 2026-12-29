@@ -263,9 +263,18 @@ func main() {
 	// 引擎状态目录（history.json 所在），与文档口径一致。
 	bridge = newShellBridge(app, shell, userData, engineDataDir)
 	app.RegisterService(application.NewService(bridge))
+	// 启动页首帧时刻：入场动画的计时起点（见 awaitSplashPaint）。
+	// 缓冲 1，事件早于监听也能落到通道里。
+	splashPainted := make(chan time.Time, 1)
+	splashWin.OnWindowEvent(firstPageEvent(runtime.GOOS), func(*application.WindowEvent) {
+		select {
+		case splashPainted <- time.Now():
+		default:
+		}
+	})
 	holdSplash := os.Getenv("SITLENS_SPLASH_HOLD") == "1" // 验证/预览：启动页常驻不自动退场
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-		started := time.Now()
+		launched := time.Now()
 		// 全局快捷键在应用启动后注册：被其它程序占用时 Register 同步返回错误，
 		// 结论落 shell.log；托盘菜单是等价入口，功能降级但不影响壳运行。
 		shell.registerGlobalShortcuts()
@@ -302,7 +311,13 @@ func main() {
 			})
 			log.Println("窗口已创建（隐藏，待交接）")
 			if !holdSplash {
-				showWorkspace(splashWin, win, loaded, started, hiddenForMeasure, os.Getenv("SITLENS_RM") == "1")
+				reduced := os.Getenv("SITLENS_RM") == "1"
+				// 降级路径没有动画，不必等首帧（等了也不会播）。
+				paintedAt := launched
+				if !reduced {
+					paintedAt = awaitSplashPaint(splashPainted, launched)
+				}
+				showWorkspace(splashWin, win, loaded, paintedAt, hiddenForMeasure, reduced)
 			}
 		}()
 	})

@@ -123,15 +123,53 @@ func (s *splashWindowSpy) ExecJS(js string)         { *s.calls = append(*s.calls
 func (s *splashWindowSpy) Show() application.Window { *s.calls = append(*s.calls, "show"); return s }
 func (s *splashWindowSpy) Close()                   { *s.calls = append(*s.calls, "close") }
 
+// 入场计时锚在启动页首帧：ApplicationStarted 之后到首帧之前（引擎预热、WebView
+// 冷启动）不算进 870ms 入场预算。否则预算被前算耗尽，主窗与启动页同一瞬间现身，
+// 开屏动画等于没播。
+func TestSplashPaintAnchor(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		painted  bool
+		paintAt  time.Duration
+		wantTime time.Duration
+	}{
+		{"painted", true, 300 * time.Millisecond, 300 * time.Millisecond},
+		{"missing", false, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ch := make(chan time.Time, 1)
+				start := time.Now()
+				if tc.painted {
+					go func() {
+						time.Sleep(tc.paintAt)
+						ch <- time.Now()
+					}()
+				}
+				got := awaitSplashPaint(ch, start)
+				if d := got.Sub(start); d != tc.wantTime {
+					t.Errorf("入场起点 = launch+%v，want launch+%v", d, tc.wantTime)
+				}
+			})
+		})
+	}
+}
+
 func TestSplashHandoff(t *testing.T) {
 	for _, tc := range []struct {
 		name                    string
 		loaded, hidden, reduced bool
-		elapsed, duration       time.Duration
-		want                    []string
+		// paint：入场起点距 now 多久（0=首帧刚画完，越大=首帧早画完）
+		paint    time.Duration
+		duration time.Duration
+		want     []string
 	}{
+		// 首帧刚画完：完整 870ms 入场 + 190ms 就绪 + 260ms 退场
 		{"warm", true, false, false, 0, 1320 * time.Millisecond, []string{"setReady()", "show", "fadeOut()", "close"}},
+		// 首帧早已画完（2s 前）：入场预算耗尽 → 直接交接
 		{"slow", true, false, false, 2 * time.Second, 450 * time.Millisecond, []string{"setReady()", "show", "fadeOut()", "close"}},
+		// 首帧后 500ms：入场还剩 370ms，不再是「来不及播」
+		{"mid", true, false, false, 500 * time.Millisecond, 820 * time.Millisecond, []string{"setReady()", "show", "fadeOut()", "close"}},
 		{"missing-event", false, false, false, 2 * time.Second, 610 * time.Millisecond, []string{"show", "fadeOut()", "close"}},
 		{"reduced", true, false, true, 0, 0, []string{"setReady()", "show", "fadeOut()", "close"}},
 		{"hidden", true, true, false, 0, 1320 * time.Millisecond, []string{"setReady()", "fadeOut()", "close"}},
@@ -144,11 +182,34 @@ func TestSplashHandoff(t *testing.T) {
 				}
 				var calls []string
 				start := time.Now()
-				showWorkspace(&splashWindowSpy{calls: &calls}, &splashWindowSpy{calls: &calls}, loaded, start.Add(-tc.elapsed), tc.hidden, tc.reduced)
+				showWorkspace(&splashWindowSpy{calls: &calls}, &splashWindowSpy{calls: &calls}, loaded,
+					start.Add(-tc.paint), tc.hidden, tc.reduced)
 				if !slices.Equal(calls, tc.want) || time.Since(start) != tc.duration {
 					t.Errorf("got %v in %v, want %v in %v", calls, time.Since(start), tc.want, tc.duration)
 				}
 			})
+		})
+	}
+}
+
+// 入场预算从启动页首帧起算，不从进程启动起算——冷启动「什么都没显示」的那段
+// 时间不能把 870ms 入场预算吃光（吃光了主窗与启动页就同一瞬间现身）。
+func TestSplashPacing(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		sincePaint   time.Duration
+		reduced      bool
+		wantEntrance time.Duration
+	}{
+		{"首帧刚画完", 0, false, 870 * time.Millisecond},
+		{"首帧后 500ms", 500 * time.Millisecond, false, 370 * time.Millisecond},
+		{"首帧后 1s 无入场", time.Second, false, 0},
+		{"降级路径", 0, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := splashPacing(tc.sincePaint, tc.reduced).entrance; got != tc.wantEntrance {
+				t.Errorf("entrance = %v, want %v", got, tc.wantEntrance)
+			}
 		})
 	}
 }
