@@ -217,3 +217,45 @@ test("settings.html 有高级设置容器与动态渲染接线", () => {
   // 保存体必须带 advanced 段（否则高级设置在保存时全部丢失）
   assert.match(html, /advanced:\s*advCollect\(\)/, "PUT 体应带 advanced");
 });
+
+// Issue #113 分档：99 项不能全塞给用户。后端标 tier（1 基础 / 2 进阶 / 3 专家），
+// 前端按档渲染：T1 平铺、T2/3 按组折叠、T3 默认整块隐藏 + 勾选二次确认。
+test("settings.html 三档渲染接线齐全", () => {
+  assert.match(html, /function advTierBlock\(/, "应有按档渲染函数");
+  assert.match(html, /setAttribute\("data-tier"/, "分区节点应带 data-tier");
+  assert.match(html, /ex\.id = "adv-expert"/, "专家档应有独立容器便于整块隐藏");
+  assert.match(html, /id="adv-show-expert"/, "应有「显示专家项」开关");
+  assert.match(html, /window\.confirm\(/, "勾选专家项应二次确认");
+  assert.match(html, /function advRefreshDirty\(/, "应有「已改」标记刷新");
+  assert.match(html, /function advFilter\(/, "应有高级项搜索过滤");
+  assert.match(html, /function advResetOne\(/, "应能单键恢复默认");
+  assert.match(html, /only-changed/, "应有「只看已改过的」开关");
+  // 默认隐藏：专家档容器构建后立刻 hidden（不靠用户先点一下才消失）
+  assert.match(html, /ex\.hidden\s*=\s*true;/, "专家容器初始应隐藏（advBuild 里给 id=adv-expert 的元素设 hidden）");
+  assert.match(html, /id="adv-expert-warn"/, "专家档应有风险提示条");
+});
+
+test("advTier 归一：未知/缺省档位落到 T2（不误进基础档或专家档）", () => {
+  const m = html.match(/function advTier\(f\) \{[^\n]*\}/);
+  if (!m) throw new Error("settings.html 中未找到 advTier 定义");
+  const advTier = new Function("return (" + m[0] + ")")();
+  assert.equal(advTier({ tier: 1 }), 1);
+  assert.equal(advTier({ tier: 2 }), 2);
+  assert.equal(advTier({ tier: 3 }), 3);
+  assert.equal(advTier({}), 2, "缺 tier 应落进阶档");
+  assert.equal(advTier({ tier: 99 }), 2, "非法档位应落进阶档");
+});
+
+// 字体大小档位（2026-12-29 用户反馈「选了没反应」）：
+// 界面字号是 px 硬编码，只改 body 的 font-size 谁都继承不到 →
+// 改为 html[data-fs] 整体 zoom。tier1/2/3 的 md 必须是「不缩放」。
+test("字号档位用 html[data-fs] zoom，md 不缩放", () => {
+  const css = readFileSync(new URL("../css/app.css", import.meta.url), "utf8");
+  for (const [k, z] of [["sm", ".9"], ["lg", "1.1"], ["xl", "1.2"]]) {
+    assert.match(css, new RegExp(`html\\[data-fs="${k}"\\]\\{zoom:${z.replace(".", "\\.")}\\}`),
+      `html[data-fs="${k}"] 应 zoom:${z}`);
+  }
+  assert.ok(!/html\[data-fs="md"\]/.test(css), "md 是标准档，不该有缩放规则");
+  // 旧实现只改 body 的 font-size（硬编码 px 之下等于没改），不得回潮
+  assert.ok(!/html\[data-fs="xl"\] body\{font-size/.test(css), "不得退回只改 body font-size 的写法");
+});

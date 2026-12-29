@@ -123,9 +123,13 @@
       intel / batch / ml / netsec / autofix / loginbrute / target）外，新增两段：</p>
     <ul>
       <li><code>advanced</code>：其余可调配置键的当前值（<code>"段.键" → 值</code>，共 99 项）；</li>
-      <li><code>advanced_fields</code>：字段元数据（key / group / label / hint / kind / min / max / enum），
-        前端按它动态渲染控件，不硬编码键名。</li>
+      <li><code>advanced_fields</code>：字段元数据（key / group / label / hint / kind / min / max / enum /
+        tier / danger / default），前端按它动态渲染控件，不硬编码键名。</li>
     </ul>
+    <p><code>tier</code> 分三档：1 = 基础（页面平铺，4 项）、2 = 进阶（按分组折叠，66 项）、
+      3 = 专家（默认整块隐藏，勾选后才渲染，29 项）；<code>danger</code> 为真表示该项放宽安全闸或主动外发，
+      必属 T3。<code>default</code> 是内置默认值，供页面「恢复默认」用（不是当前值，当前值在
+      <code>advanced</code> 段）。</p>
     <p>白名单外的键不出现在这两段里，也不能经 PUT 写入。</p>
   </div>
 

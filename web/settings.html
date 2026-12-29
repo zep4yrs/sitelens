@@ -27,6 +27,35 @@
     background:color-mix(in srgb,var(--ok) 8%,transparent)}
   .badge.reboot{color:var(--warn);border:1px solid color-mix(in srgb,var(--warn) 40%,transparent);
     background:color-mix(in srgb,var(--warn) 8%,transparent)}
+  .badge.danger{color:var(--danger);border:1px solid color-mix(in srgb,var(--danger) 40%,transparent);
+    background:color-mix(in srgb,var(--danger) 8%,transparent)}
+  .badge.tier{color:var(--muted-fg);border:1px solid var(--border);background:var(--muted)}
+  /* ---- 高级设置：分档 / 搜索 / 已改标记 ---- */
+  .adv-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:10px 0 4px}
+  .adv-bar .tb{flex:1 1 240px;min-width:180px;height:34px;font-size:13px}
+  .adv-check{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted-fg);cursor:pointer}
+  .adv-expert-toggle{color:var(--warn)}
+  .adv-warn{margin:6px 0 0;padding:8px 12px;border-radius:8px;font-size:12.5px;
+    border:1px solid color-mix(in srgb,var(--warn) 45%,transparent);
+    background:color-mix(in srgb,var(--warn) 9%,transparent)}
+  .adv-group{border:1px solid var(--border);border-radius:10px;padding:6px 14px 2px;margin:0 0 10px;background:var(--card)}
+  .adv-group>summary{cursor:pointer;padding:6px 0;font-size:13.5px;font-weight:600;color:var(--foreground);
+    display:flex;align-items:center;gap:8px;list-style:none}
+  .adv-group>summary::-webkit-details-marker{display:none}
+  .adv-group>summary::before{content:"";width:0;height:0;flex:none;
+    border-left:5px solid currentColor;border-top:4px solid transparent;border-bottom:4px solid transparent;
+    transition:transform var(--t-fast) var(--ease)}
+  .adv-group[open]>summary::before{transform:rotate(90deg)}
+  .adv-group>summary .cnt{font-weight:400;color:var(--muted-fg);font-size:12.5px}
+  .adv-group>summary .dirty{color:var(--warn);font-size:12px;font-weight:400}
+  .adv-group[hidden]{display:none}
+  #adv-groups .row{padding:4px 0;border-top:1px solid color-mix(in srgb,var(--border) 55%,transparent)}
+  #adv-groups .row:first-of-type{border-top:none}
+  #adv-groups .row.dirty{background:color-mix(in srgb,var(--warn) 6%,transparent);border-radius:6px}
+  /* hidden 属性会被作者样式的 display 覆盖（.btn 是 inline-flex、.sec-title 是 flex），
+     所以这几个用 hidden 控制显示的节点必须显式写 [hidden]。 */
+  #adv-groups .row[hidden],#adv-groups .adv-reset[hidden],#adv-groups .sec-title[hidden],
+  #adv-groups .adv-group[hidden],#adv-groups .adv-tier[hidden]{display:none}
   .actions{display:flex;align-items:center;gap:14px;margin-top:6px}
   #saveMsg,#osvMsg{font-size:13px}
   .ok{color:var(--ok)}.err{color:var(--danger)}
@@ -439,8 +468,16 @@
          引擎配置页此前只覆盖十几个键，crawler.max_depth / dast.max_params /
          batch.workers / audit.max_files 等几十个键只能手改 yml（Issue #113）。 -->
     <div class="sec" id="adv-settings" hidden>
-      <div class="sec-title">高级设置（其余可调项）</div>
-      <p class="note">按分组展开；保存后对下一次扫描/审计/批量生效。字段与取值范围由引擎的配置白名单给出（未知键不会落盘）。</p>
+      <div class="sec-title">高级设置（其余可调项）<span class="count" id="adv-count"></span></div>
+      <p class="note">按档位分组；保存后对下一次扫描/审计/批量生效。字段与取值范围由引擎的配置白名单给出（未知键不会落盘）。</p>
+      <div class="adv-bar">
+        <input type="search" class="tb" id="adv-search" placeholder="搜索高级设置项（名称 / 键 / 分组）" aria-label="搜索高级设置项" autocomplete="off">
+        <label class="adv-check"><input type="checkbox" id="adv-only-changed"> 只看已改过的</label>
+        <label class="adv-check adv-expert-toggle"><input type="checkbox" id="adv-show-expert"> 显示专家项（<span id="adv-expert-n">0</span>）</label>
+        <span class="hint inline" id="adv-dirty"></span>
+        <span class="hint inline" id="adv-expert-hint" role="status"></span>
+      </div>
+      <p class="note adv-warn" id="adv-expert-warn" hidden>专家项包含放宽安全闸、主动对外发送数据、执行外部可执行文件等设置，改错会削弱扫描安全性。请确认你了解每一项的后果。</p>
       <div id="adv-groups"></div>
     </div>
 
@@ -839,15 +876,23 @@
   function filterSettings() {
     var query = search.value.trim().toLowerCase();
     if (!query) {
+      if (window.slAdvFilter) window.slAdvFilter("");
       activateTab(activeSettingsTab, false);
       return;
     }
+    if (window.slAdvFilter) window.slAdvFilter(query);
     pageCanvas.scrollTop = 0;
     var count = 0;
     pageRoot.querySelectorAll(".tabpanel").forEach(function (panel) {
       var hits = 0;
       panel.querySelectorAll(".sec").forEach(function (group) {
-        var match = !panel.hidden && group.textContent.toLowerCase().includes(query);
+        // 高级设置的 sec 装着全部 99 项，textContent 永远含关键词 → 按「过滤后还有没有可见行」判命中
+        var match;
+        if (group.id === "adv-settings") {
+          match = !panel.hidden && !!group.querySelector("#adv-groups .row:not([hidden])");
+        } else {
+          match = !panel.hidden && group.textContent.toLowerCase().includes(query);
+        }
         group.style.display = match ? "" : "none";
         if (match) hits++;
       });
@@ -1453,12 +1498,21 @@
     }
   });
 
-  /* ---- 高级设置（后端 advanced_fields 驱动的动态控件） ----
+  /* ---- 高级设置（后端 advanced_fields 驱动的动态控件 + 三档渲染） ----
      键集合不做前端硬编码：GET /api/settings 给 advanced_fields（key/group/
-     label/hint/kind/min/max/enum），这里按分组渲染，保存时按同一份字段表
-     收集成 { "段.键": 值 }。后端白名单校验，未知键/越界整单 400。 */
+     label/hint/kind/min/max/enum/tier/danger/default），这里按档位渲染，
+     保存时按同一份字段表收集成 { "段.键": 值 }。后端白名单校验，未知键/越界整单 400。
+
+     档位（Issue #113 分档设计）：
+       T1 基础   —— 平铺不折叠，4 个高频项（爬取深度 / 并发 / 限速档位 / check 档位）
+       T2 进阶   —— 按分组折叠，资源上限 / 超时 / 各探测开关
+       T3 专家   —— 默认整块隐藏，勾「显示专家项」才渲染；含放宽安全闸与主动外发 */
   var ADV_FIELDS = [];
   var ADV_INIT = {}; // 回填时的初始值快照：保存时只提交「改过」的键（避免把 99 个默认值全写进 yml）
+  var ADV_TIER_NAMES = { 1: "基础", 2: "进阶", 3: "专家（危险）" };
+
+  function advId(key) { return "adv_" + key.replace(/[^a-zA-Z0-9]/g, "_"); }
+  function advTier(f) { return f.tier === 1 || f.tier === 3 ? f.tier : 2; }
 
   function advBuild(fields) {
     var box = $("adv-groups");
@@ -1468,31 +1522,76 @@
     box.innerHTML = "";
     if (!ADV_FIELDS.length) { sec.hidden = true; return; }
     sec.hidden = false;
+
+    var t1 = ADV_FIELDS.filter(function (f) { return advTier(f) === 1; });
+    if (t1.length) box.appendChild(advTierBlock(1, t1, false));
+
+    var t2 = ADV_FIELDS.filter(function (f) { return advTier(f) === 2; });
+    if (t2.length) box.appendChild(advTierBlock(2, t2, true));
+
+    var t3 = ADV_FIELDS.filter(function (f) { return advTier(f) === 3; });
+    if (t3.length) {
+      var ex = advTierBlock(3, t3, true);
+      ex.id = "adv-expert";
+      ex.hidden = true;
+      box.appendChild(ex);
+      var n = $("adv-expert-n");
+      if (n) n.textContent = String(t3.length);
+    }
+    var cnt = $("adv-count");
+    if (cnt) cnt.textContent = ADV_FIELDS.length + " 项 · 基础 " + t1.length + " / 进阶 " + t2.length + " / 专家 " + t3.length;
+    advRefreshDirty();
+  }
+
+  /** advTierBlock 生成一档：tier1 平铺，tier2/3 按分组折叠。 */
+  function advTierBlock(tier, fields, grouped) {
+    var wrap = document.createElement("div");
+    wrap.className = "adv-tier";
+    wrap.setAttribute("data-tier", String(tier));
+    var head = document.createElement("div");
+    head.className = "sec-title";
+    head.textContent = "档位 " + tier + " · " + ADV_TIER_NAMES[tier];
+    var cn = document.createElement("span");
+    cn.className = "count";
+    cn.textContent = fields.length + " 项";
+    head.appendChild(cn);
+    wrap.appendChild(head);
+    if (!grouped) {
+      fields.forEach(function (f) { wrap.appendChild(advRow(f)); });
+      return wrap;
+    }
     var groups = [], byName = {};
-    ADV_FIELDS.forEach(function (f) {
+    fields.forEach(function (f) {
       var g = f.group || "其它";
       if (!byName[g]) { byName[g] = { name: g, fields: [] }; groups.push(byName[g]); }
       byName[g].fields.push(f);
     });
     groups.forEach(function (g) {
-      var wrap = document.createElement("details");
-      wrap.className = "adv-group";
-      wrap.open = false;
+      var d = document.createElement("details");
+      d.className = "adv-group";
+      d.open = false;
       var sum = document.createElement("summary");
-      sum.textContent = g.name + "（" + g.fields.length + "）";
-      wrap.appendChild(sum);
-      g.fields.forEach(function (f) {
-        wrap.appendChild(advRow(f));
-      });
-      box.appendChild(wrap);
+      var nameEl = document.createElement("span");
+      nameEl.textContent = g.name;
+      sum.appendChild(nameEl);
+      var cntEl = document.createElement("span");
+      cntEl.className = "cnt";
+      cntEl.textContent = g.fields.length + " 项";
+      sum.appendChild(cntEl);
+      var dirtyEl = document.createElement("span");
+      dirtyEl.className = "dirty";
+      sum.appendChild(dirtyEl);
+      d.appendChild(sum);
+      g.fields.forEach(function (f) { d.appendChild(advRow(f)); });
+      wrap.appendChild(d);
     });
+    return wrap;
   }
-
-  function advId(key) { return "adv_" + key.replace(/[^a-zA-Z0-9]/g, "_"); }
 
   function advRow(f) {
     var row = document.createElement("div");
     row.className = "row";
+    row.setAttribute("data-adv-row", f.key);
     var lab = document.createElement("label");
     lab.setAttribute("for", advId(f.key));
     lab.textContent = f.label || f.key;
@@ -1529,6 +1628,12 @@
     input.setAttribute("data-adv", f.key);
     input.setAttribute("data-kind", f.kind || "string");
     row.appendChild(input);
+    if (f.danger) {
+      var bd = document.createElement("span");
+      bd.className = "badge danger";
+      bd.textContent = "危险";
+      row.appendChild(bd);
+    }
     var hint = document.createElement("span");
     hint.className = "hint inline";
     var bits = [];
@@ -1538,7 +1643,24 @@
     bits.push(f.key);
     hint.textContent = bits.join(" · ");
     row.appendChild(hint);
+    var reset = document.createElement("button");
+    reset.type = "button";
+    reset.className = "btn ghost small adv-reset";
+    reset.textContent = "恢复默认";
+    reset.hidden = true;
+    reset.addEventListener("click", function () { advResetOne(f); });
+    row.appendChild(reset);
     return row;
+  }
+
+  /** advResetOne 把单个控件还原成引擎内置默认值（只改控件，保存后才落盘）。 */
+  function advResetOne(f) {
+    var el = $(advId(f.key));
+    if (!el) return;
+    if (f.kind === "bool") el.checked = f["default"] === true;
+    else if (f.kind === "list") el.value = Array.isArray(f["default"]) ? f["default"].join("\n") : "";
+    else el.value = f["default"] == null ? "" : String(f["default"]);
+    advRefreshDirty();
   }
 
   function advPaint(vals) {
@@ -1552,6 +1674,7 @@
       else el.value = v == null ? "" : String(v);
       ADV_INIT[f.key] = advFieldValue(f, el);
     });
+    advRefreshDirty();
   }
 
   /** advFieldValue 取单个控件的当前值（按 kind 归一）。 */
@@ -1565,6 +1688,82 @@
       return isNaN(n) ? null : n;
     }
     return el.value.trim();
+  }
+
+  /** advChanged 该控件相对回填初值是否已改。 */
+  function advChanged(f) {
+    var el = $(advId(f.key));
+    if (!el) return false;
+    var cur = advFieldValue(f, el);
+    if (cur === null) return false;
+    return JSON.stringify(cur) !== JSON.stringify(ADV_INIT[f.key]);
+  }
+
+  /** advRefreshDirty 刷新「已改」标记：每行高亮 + 分组计数 + 工具条汇总。 */
+  function advRefreshDirty() {
+    var total = 0;
+    ADV_FIELDS.forEach(function (f) {
+      var row = document.querySelector('[data-adv-row="' + f.key + '"]');
+      if (!row) return;
+      var dirty = advChanged(f);
+      row.classList.toggle("dirty", dirty);
+      var reset = row.querySelector(".adv-reset");
+      if (reset) reset.hidden = !dirty;
+      if (dirty) total++;
+    });
+    document.querySelectorAll("#adv-groups details.adv-group").forEach(function (d) {
+      var n = d.querySelectorAll(".row.dirty").length;
+      var el = d.querySelector("summary .dirty");
+      if (el) el.textContent = n ? "已改 " + n + " 项" : "";
+    });
+    var tip = $("adv-dirty");
+    if (tip) tip.textContent = total ? "本次改动 " + total + " 项" : "";
+  }
+
+  function advKeyOf(el) {
+    var k = el && el.getAttribute ? el.getAttribute("data-adv") : "";
+    if (!k) return null;
+    for (var i = 0; i < ADV_FIELDS.length; i++) if (ADV_FIELDS[i].key === k) return ADV_FIELDS[i];
+    return null;
+  }
+
+  /** advFilter 按关键词过滤高级项（名称 / 提示 / 键 / 分组）。空串=清过滤。 */
+  function advFilter(query) {
+    var q = String(query || "").trim().toLowerCase();
+    var onlyChanged = $("adv-only-changed") && $("adv-only-changed").checked;
+    document.querySelectorAll("#adv-groups .row").forEach(function (row) {
+      var f = advKeyOf(row.querySelector("[data-adv]"));
+      if (!f) return;
+      var hay = [f.label, f.hint, f.key, f.group].join(" ").toLowerCase();
+      var ok = !q || hay.indexOf(q) >= 0;
+      if (ok && onlyChanged) ok = advChanged(f);
+      row.hidden = !ok;
+    });
+    document.querySelectorAll("#adv-groups details.adv-group").forEach(function (d) {
+      var rows = d.querySelectorAll(".row");
+      var shown = 0;
+      rows.forEach(function (r) { if (!r.hidden) shown++; });
+      d.hidden = shown === 0;
+      if (q && shown) d.open = true;
+    });
+    document.querySelectorAll("#adv-groups .adv-tier").forEach(function (t) {
+      if (t.id === "adv-expert" && t.hidden) return;
+      var rows = t.querySelectorAll(".row");
+      var shown = 0;
+      rows.forEach(function (r) { if (!r.hidden) shown++; });
+      var head = t.querySelector(".sec-title");
+      if (head) head.hidden = shown === 0;
+    });
+    // 专家档默认隐藏：搜索结果落在专家项里时只提示数量，不自动展开（保持安全默认）。
+    var ex = $("adv-expert");
+    var hintEl = $("adv-expert-hint");
+    if (hintEl) {
+      var n = 0;
+      if (q && ex && ex.hidden) {
+        ex.querySelectorAll(".row").forEach(function (r) { if (!r.hidden) n++; });
+      }
+      hintEl.textContent = n ? "专家项里还有 " + n + " 项匹配，勾选「显示专家项」查看" : "";
+    }
   }
 
   /** advCollect 只收集「与回填时不同」的键：没动过的键不进请求体，
@@ -1582,6 +1781,36 @@
     });
     return out;
   }
+
+  /* 高级区交互：搜索 / 只看已改 / 专家项开关 / 改动即刷新标记 */
+  window.slAdvFilter = advFilter;
+  (function () {
+    var box = $("adv-groups");
+    if (box) {
+      box.addEventListener("input", advRefreshDirty);
+      box.addEventListener("change", advRefreshDirty);
+    }
+    var q = $("adv-search");
+    if (q) q.addEventListener("input", function () { advFilter(q.value); });
+    var oc = $("adv-only-changed");
+    if (oc) oc.addEventListener("change", function () { advFilter(q ? q.value : ""); });
+    var ex = $("adv-show-expert");
+    if (ex) {
+      ex.addEventListener("change", function () {
+        var on = ex.checked;
+        // 勾选二次确认：专家项里有放宽安全闸与主动外发的开关
+        if (on && !window.confirm("专家项包含放宽安全闸、主动对外发送数据、执行外部可执行文件等设置，\n改错会削弱扫描安全性。确定要显示吗？")) {
+          ex.checked = false;
+          return;
+        }
+        var blk = $("adv-expert");
+        if (blk) blk.hidden = !on;
+        var warn = $("adv-expert-warn");
+        if (warn) warn.hidden = !on || !$("adv-expert");
+        advFilter(q ? q.value : "");
+      });
+    }
+  })();
 
   /* ---- 关于与更新 ---- */
   // 桌面形态判定（5.2.3 修复）：以「壳桥是否可用」为准（D-06 的 window.sitelens.available）。
