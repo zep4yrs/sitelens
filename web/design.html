@@ -55,22 +55,15 @@
 <main class="page design">
   <div class="design-head">
     <h1>SiteLens 设计系统</h1>
-    <span class="hint" style="margin:0">外观与组件</span>
     <span class="right">
       <button type="button" class="btn ghost small" onclick="slDemoToggleTheme()">切换明暗</button>
       <a class="btn ghost small" href="/app">返回工作台</a>
     </span>
   </div>
   <div class="sl-catalog"><span class="sl-mini-stack" aria-hidden="true"></span><span class="sl-wordmark">SiteLens</span></div>
-  <p class="sub" style="margin-top:18px">此页展示基础组件和客户端专属样式。
-    所有组件只消费 design tokens（<code class="mono">--ok / --danger / --radius-md / --space-4 / --shadow-3 / --t-med</code>…），
-    新组件请先在这里加样例、再在业务页使用。深色主题为 <code class="mono">html.dark</code>（common.js 切换，auto 跟随系统）。</p>
-
   <!-- ============ 1. 令牌色板 ============ -->
   <section class="demo-sec" id="tokens">
     <div class="sec-title">设计令牌 <span class="count">来自 tokens.css（点击色块复制值）</span></div>
-    <p class="hint" style="margin:0 0 10px">颜色行右侧是相对 <code class="mono">--background</code> 的 WCAG 对比度；
-      ≥4.5:1 标绿（正文级）、2.5–4.5:1 标灰（大字/图形可用）、其余标红（仅装饰）。</p>
     <div class="swatches" id="swatches"></div>
     <div class="demo-grid" style="margin-top:14px">
       <div class="demo-box"><span class="demo-label">圆角刻度</span>
@@ -96,7 +89,6 @@
       <div class="demo-box"><span class="demo-label">动效（三档时长 + 签名缓动）</span>
         <div class="demo-row"><span class="badge">--t-fast 150ms</span><span class="badge">--t-med 250ms</span><span class="badge">--t-slow 400ms</span></div>
         <div class="scale-bar" title="--ease cubic-bezier(.2,0,0,1)"><i style="width:62%"></i></div>
-        <p class="hint" style="margin:6px 0 0">prefers-reduced-motion 时动画关闭（各组件已内置降级）。</p>
       </div>
     </div>
   </section>
@@ -115,7 +107,6 @@
     <div class="demo-row">
       <span class="demo-label">图标按钮</span>
       <button type="button" class="theme-btn" aria-label="切换明暗（图标按钮示例）">◐</button>
-      <span class="hint" style="margin:0">图标按钮必须有 aria-label；SVG 加 aria-hidden="true"。</span>
     </div>
     <pre class="demo-code">&lt;button type="button" class="btn ghost small"&gt;次操作&lt;/button&gt;</pre>
   </section>
@@ -127,14 +118,12 @@
       <div class="demo-box">
         <span class="demo-label">url-input（单行，等宽）</span>
         <input class="url-input" placeholder="https://example.com" aria-label="目标网址示例">
-        <p class="hint">聚焦态使用 --ring 做 3px 光晕；占位色 = --muted-fg。</p>
       </div>
       <div class="demo-box">
         <span class="demo-label">tb（行内小输入）</span>
         <input class="tb" placeholder="example.com" aria-label="行内输入示例">
         <div class="demo-row" style="margin:8px 0 0">
           <select class="sel" aria-label="选择器示例"><option>默认选项</option><option>第二项</option></select>
-          <span class="hint" style="margin:0">.sel 与 .tb 同高 38px。</span>
         </div>
       </div>
       <div class="demo-box">
@@ -152,7 +141,6 @@
         <label class="hint" style="margin:6px 0 0;display:flex;gap:6px;align-items:center;font-size:13px">
           <input type="radio" name="demo-radio"> 单选 B
         </label>
-        <p class="hint" style="margin:8px 0 0">工作台的三维芯片 / iOS 开关（.chip / .seg / .tw-switch）样式在 app.html 页内，未进 app.css。</p>
       </div>
     </div>
   </section>
@@ -178,7 +166,6 @@
       <span class="badge danger">失败</span>
       <span class="badge">已取消</span>
     </div>
-    <p class="hint" style="margin:6px 0 0">浅色主题下 ok/warn/danger/info 文字对比度已调至 ≥4.5:1（app.css 末端覆盖，深色主题不变）。</p>
   </section>
 
   <!-- ============ 5. 状态卡 / 统计卡 ============ -->
@@ -232,7 +219,6 @@
       <div class="demo-box">
         <span class="demo-label">进度条 / 提示行</span>
         <div class="progressbar"><i style="width:38%"></i></div>
-        <p class="hint" style="margin:6px 0 0">.hint = 12.5px 次级提示；.muted = 更弱的辅助文本。</p>
         <p class="muted" style="font-size:13px;margin:4px 0 0">muted 文本示例</p>
       </div>
     </div>
@@ -243,7 +229,6 @@
     <div class="sec-title">弹层 <span class="count">.sl-dialog-backdrop / .sl-dialog（role=dialog + aria-modal）</span></div>
     <div class="demo-row">
       <button type="button" class="btn" id="demo-dialog-btn" onclick="slDemoDialog()">打开示例弹层</button>
-      <span class="hint" style="margin:0">Esc 关闭、点遮罩关闭、Tab 焦点陷阱、关闭后焦点回到触发按钮——均由 common.js 的 slDialog 统一处理。</span>
     </div>
     <div class="sl-dialog-backdrop" id="demo-dialog" hidden>
       <div class="sl-dialog" role="dialog" aria-modal="true" aria-labelledby="demo-dialog-title">
@@ -283,7 +268,6 @@
       <span class="toast toast-demo ok">成功提示</span>
       <span class="toast toast-demo err">错误提示</span>
     </div>
-    <p class="hint" style="margin:6px 0 0">实际 toast 固定在右下角、2.6s 自动消失（common.js 的 <code class="mono">toast(msg, cls)</code>）；此处仅展示配色。</p>
     <div class="demo-row" style="margin-top:12px">
       <span class="demo-label">入场动效</span>
       <span class="badge fade-up">fade-up（--t-med --ease）</span>
@@ -303,8 +287,6 @@
     </div>
   </section>
 
-  <p class="hint" style="margin-top:26px">文件：<code class="mono">web/design.html</code>（新增页，路由由 Lead 接线：建议 <code class="mono">/design → design.html</code>，
-    并加入 server.go 的页面白名单）。本页无接口调用，断网/引擎未启动也能打开。</p>
 </main>
 
 <script>
