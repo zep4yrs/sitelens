@@ -47,6 +47,46 @@ func isStaticAssetPath(p string) bool {
 	return skipAssetExts[ext]
 }
 
+// sessionKillSegs 会销毁当前会话的路径末段（小写比对）。
+// 链接里带这些片段一律不进爬取队列：带会话复扫时跟进 /logout 会把刚拿到
+// 的会话注销掉，其后所有页面都退化成「跳登录页」，登录后可达面等于白爬。
+// 只匹配「路径末段」（/logout.php、/user/signout、/api/session/end），
+// 不做子串匹配——`logout_audit.php` 这类审计页不该被误伤。
+var sessionKillSegs = map[string]bool{
+	"logout": true, "log-out": true, "log_out": true,
+	"signout": true, "sign-out": true, "sign_out": true,
+	"logoff": true, "log-off": true, "log_off": true,
+}
+
+// isSessionKillPath 路径是否指向「销毁会话」的入口。
+// 末段去扩展名后比对（logout.php / logout.action 都算）；`.../session/end`
+// 这类以 end 结尾的形态要求前一段是 session/auth，避免误伤 /book/end 之类。
+func isSessionKillPath(p string) bool {
+	if i := strings.IndexAny(p, "?#"); i >= 0 {
+		p = p[:i]
+	}
+	p = strings.ToLower(strings.Trim(strings.TrimSpace(p), "/"))
+	if p == "" {
+		return false
+	}
+	segs := strings.Split(p, "/")
+	last := segs[len(segs)-1]
+	if i := strings.IndexByte(last, '.'); i > 0 {
+		last = last[:i]
+	}
+	if sessionKillSegs[last] {
+		return true
+	}
+	if last == "end" || last == "destroy" || last == "terminate" {
+		for _, sg := range segs[:len(segs)-1] {
+			if strings.Contains(sg, "session") || strings.Contains(sg, "auth") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // canonicalHost 规范化 host：小写、去默认端口（http:80 / https:443），
 // 保留 IPv6 字面量方括号。
 func canonicalHost(u *url.URL) string {

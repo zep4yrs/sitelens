@@ -2,6 +2,7 @@ package crawler
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -157,5 +158,62 @@ func TestHeadlessAllPages(t *testing.T) {
 	c2.Crawl(mustGet(t, srv.URL+"/"), nil)
 	if len(r2.called) != 4 { // / a b c 全部渲染
 		t.Fatalf("开启后应渲染全部 4 页: %v", r2.called)
+	}
+}
+
+// TestCrawlSkipsSessionKillPaths 登出/注销路径不进爬取队列。
+// 带会话复扫时跟进 /logout 会把会话注销，后续页面全部退化成跳登录页。
+func TestCrawlSkipsSessionKillPaths(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		io.WriteString(w, `<a href="/logout.php">退出</a>
+<a href="/user/sign-out">退出2</a>
+<a href="/keep.php">保留</a>`)
+	})
+	mux.HandleFunc("/logout.php", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "bye")
+	})
+	mux.HandleFunc("/user/sign-out", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "bye")
+	})
+	mux.HandleFunc("/keep.php", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "keep")
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	opts := config.CrawlerConfig{MaxPages: 10, RespectRobots: false, MaxLinksPerPage: 20}
+	res := New(testClient(), opts, srv.URL+"/").Crawl(mustGet(t, srv.URL+"/"), nil)
+	for _, p := range res.Pages {
+		if strings.Contains(p.URL, "logout") || strings.Contains(p.URL, "sign-out") {
+			t.Fatalf("登出路径不应被爬取: %v", p.URL)
+		}
+	}
+	if len(res.Pages) != 2 {
+		t.Fatalf("应只爬到首页 + /keep.php: %+v", len(res.Pages))
+	}
+	for _, l := range res.AllLinks {
+		if strings.Contains(l, "logout") || strings.Contains(l, "sign-out") {
+			t.Fatalf("登出链接不应进入 AllLinks: %s", l)
+		}
+	}
+}
+
+// TestIsSessionKillPath 独立路径段匹配，不误伤同名子串。
+func TestIsSessionKillPath(t *testing.T) {
+	yes := []string{"/logout", "/logout.php", "/user/signout", "/api/session/end",
+		"/log-out.asp", "/Logout.php?next=/home"}
+	for _, p := range yes {
+		if !isSessionKillPath(p) {
+			t.Errorf("%q 应判为会话销毁路径", p)
+		}
+	}
+	no := []string{"/", "/index.php", "/logout_audit.php", "/login.php",
+		"/audit", "/user/exits", "/notice.php"}
+	for _, p := range no {
+		if isSessionKillPath(p) {
+			t.Errorf("%q 不应判为会话销毁路径", p)
+		}
 	}
 }

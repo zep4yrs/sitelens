@@ -60,7 +60,7 @@ func lockoutSignal(status int, body string) string {
 type combo struct{ u, pw string }
 
 // buildCombos 生成尝试组合：总量受 budget 约束，同一用户名最多 maxPerUser
-// 次（maxPerUser <= 0 = 不限制）。返回顺序保持「用户字典序 × 口令字典序」。
+// 次（maxPerUser <= 0 = 不限制）。每个用户名下的口令顺序见 passwordCandidates。
 func buildCombos(users, passwords []string, budget, maxPerUser int) []combo {
 	if budget <= 0 {
 		budget = 1
@@ -68,7 +68,7 @@ func buildCombos(users, passwords []string, budget, maxPerUser int) []combo {
 	out := make([]combo, 0, budget)
 	perUser := map[string]int{}
 	for _, u := range users {
-		for _, pw := range passwords {
+		for _, pw := range passwordCandidates(u, passwords) {
 			if len(out) >= budget {
 				return out
 			}
@@ -80,6 +80,90 @@ func buildCombos(users, passwords []string, budget, maxPerUser int) []combo {
 		}
 	}
 	return out
+}
+
+// userDerivedSuffixes 用户名派生口令的后缀（同名 + 常见后缀是最典型的弱口令形态）。
+var userDerivedSuffixes = []string{"", "123", "123456", "@123", "1234", "@123456", "12345", "@1234"}
+
+// passwordCandidates 生成某个用户名下的口令尝试序列（只重排字典，不新增条目）。
+//
+// 每账号尝试上限默认只有 3 次，纯字典序会让 `admin123` 这类最典型的
+// 「用户名+后缀」口令永远轮不到（`admin123` 在字典里排第 13 位，而 admin
+// 的前 3 次早被 admin / Admin / ADMIN 这些大小写变体占满）。口径：
+//
+//  1. 大小写不敏感去重（admin / Admin / ADMIN 只留字典里先出现的那个）；
+//  2. 字典通用序（G，字典原序）与「与用户名相关者」（D，同名 / 同名+常见
+//     后缀 / 用户名作前缀）交替取值：G0、D0、G1、D1…
+//
+// 交替的原因：只按相关度排，字典里排第 2 的通用弱口令密码（password）会被
+// 挤到第 4 位以后、撞不上 3 次额度；只按字典序，admin123 又永远轮不到。
+// 交替后 admin 的前 3 次是 admin / password / admin123，两类典型都覆盖。
+// 组合总数不变（仍是字典条目，只是顺序变了）；护栏（每账号上限 / 连续
+// 失败阈值 / 锁号信号）一律不变。
+func passwordCandidates(user string, passwords []string) []string {
+	// 1) 大小写不敏感去重
+	seen := map[string]bool{}
+	raw := make([]string, 0, len(passwords))
+	for _, pw := range passwords {
+		pw = strings.TrimSpace(pw)
+		if pw == "" || seen[strings.ToLower(pw)] {
+			continue
+		}
+		seen[strings.ToLower(pw)] = true
+		raw = append(raw, pw)
+	}
+	// 2) D：与用户名相关的条目，按相关度稳定排序
+	var derived []string
+	if u := strings.TrimSpace(user); u != "" {
+		for _, pw := range raw {
+			if passwordRank(u, pw) <= 2 {
+				derived = append(derived, pw)
+			}
+		}
+		sort.SliceStable(derived, func(i, j int) bool {
+			return passwordRank(u, derived[i]) < passwordRank(u, derived[j])
+		})
+	}
+	// 3) 交替取值：G0、D0、G1、D1…（去重）
+	out := make([]string, 0, len(raw))
+	taken := map[string]bool{}
+	pick := func(pw string) {
+		if pw == "" || taken[strings.ToLower(pw)] {
+			return
+		}
+		taken[strings.ToLower(pw)] = true
+		out = append(out, pw)
+	}
+	for i := 0; i < len(raw) || i < len(derived); i++ {
+		if i < len(raw) {
+			pick(raw[i])
+		}
+		if i < len(derived) {
+			pick(derived[i])
+		}
+	}
+	return out
+}
+
+// passwordRank 口令与用户名的相关度（越小越优先）。
+func passwordRank(user, pw string) int {
+	u := strings.ToLower(strings.TrimSpace(user))
+	p := strings.ToLower(strings.TrimSpace(pw))
+	if u == "" || p == "" {
+		return 3
+	}
+	if p == u {
+		return 0
+	}
+	for _, suf := range userDerivedSuffixes {
+		if p == u+suf {
+			return 1
+		}
+	}
+	if strings.HasPrefix(p, u) {
+		return 2
+	}
+	return 3
 }
 
 // resolveGuard 解析护栏默认值：0 → 默认；负值 → 关闭/不限制（显式退出）。
