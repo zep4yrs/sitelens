@@ -129,7 +129,7 @@ func TestCrawlJSExternalAndInlineRoutes(t *testing.T) {
 	}
 }
 
-// TestCrawlMountDepth 深度分层：默认 2 层；MaxDepth 可覆盖；DepthHistogram 可读；
+// TestCrawlMountDepth 深度分层：默认 4 层；MaxDepth 可覆盖；DepthHistogram 可读；
 // 超深度候选计入 Skipped。
 func TestCrawlMountDepth(t *testing.T) {
 	pages := map[string]string{
@@ -137,16 +137,17 @@ func TestCrawlMountDepth(t *testing.T) {
 		"/l1": `<html><a href="/l2">l2</a></html>`,
 		"/l2": `<html><a href="/l3">l3</a></html>`,
 		"/l3": `<html><a href="/l4">l4</a></html>`,
-		"/l4": `<html>deep</html>`,
+		"/l4": `<html><a href="/l5">l5</a></html>`,
+		"/l5": `<html>deep</html>`,
 	}
 	srv := simpleSite(t, pages)
 
-	// 默认 MaxDepth = 2：首页 + l1 + l2；l2 上的 /l3 超深被跳过。
+	// 默认 MaxDepth = 4：首页 + l1..l4；l4 上的 /l5 超深被跳过。
 	res := crawlSite(t, srv, nil)
-	if len(res.Pages) != 3 || !hasPage(res, "/l2") || hasPage(res, "/l3") {
-		t.Fatalf("默认深度应为 2（首页+l1+l2），实际: %v", pageURLs(res))
+	if len(res.Pages) != 5 || !hasPage(res, "/l4") || hasPage(res, "/l5") {
+		t.Fatalf("默认深度应为 4（首页+l1..l4），实际: %v", pageURLs(res))
 	}
-	if res.DepthHistogram[0] != 1 || res.DepthHistogram[1] != 1 || res.DepthHistogram[2] != 1 {
+	if res.DepthHistogram[0] != 1 || res.DepthHistogram[1] != 1 || res.DepthHistogram[4] != 1 {
 		t.Fatalf("DepthHistogram 不符: %+v", res.DepthHistogram)
 	}
 	if res.Skipped < 1 {
@@ -285,10 +286,10 @@ func TestJSRouteCapSharedAcrossPages(t *testing.T) {
 
 // TestDefaultMaxDepthConstant 显式校准默认深度常量（engine 接线依赖）。
 func TestDefaultMaxDepthConstant(t *testing.T) {
-	if DefaultMaxDepth != 2 {
-		t.Fatalf("DefaultMaxDepth 应为 2: %d", DefaultMaxDepth)
+	if DefaultMaxDepth != 4 {
+		t.Fatalf("DefaultMaxDepth 应为 4: %d", DefaultMaxDepth)
 	}
-	// 0 值 = 默认 2 的行为由 TestCrawlMountDepth 覆盖。
+	// 0 值 = 默认 4 的行为由 TestCrawlMountDepth 覆盖。
 }
 
 // TestCrawlSharedScriptFetchedOnceAcrossPages 回归：跨多页引用的公共 bundle

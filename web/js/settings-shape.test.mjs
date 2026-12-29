@@ -154,6 +154,7 @@ test("登录爆破段（loginbrute）回填到对应控件", () => {
     ...FLAT,
     loginbrute: {
       max_tries: 400, max_users: 8, max_passwords: 50, interval_ms: 150,
+      max_per_user: 20, max_consecutive_fails: 1000,
       captcha_ocr_url: "http://127.0.0.1:9898", captcha_type: "calc", captcha_replay: false,
     },
   }, r.ui);
@@ -161,6 +162,9 @@ test("登录爆破段（loginbrute）回填到对应控件", () => {
   assert.equal(r.values.lb_max_users, 8);
   assert.equal(r.values.lb_max_passwords, 50);
   assert.equal(r.values.lb_interval_ms, 150);
+  // 护栏两项（#107 后续进设置页）：回填到对应控件，否则页面上看不见、改不了。
+  assert.equal(r.values.lb_max_per_user, 20);
+  assert.equal(r.values.lb_max_consecutive_fails, 1000);
   assert.equal(r.values.lb_captcha_ocr_url, "http://127.0.0.1:9898");
   assert.equal(r.values.lb_captcha_type, "calc");
   assert.equal(r.checked.lb_captcha_replay, false);
@@ -172,6 +176,9 @@ test("登录爆破段缺省：验证码形态兜底 digits、重放默认开、�
   assert.equal(r.values.lb_captcha_type, "digits");
   assert.equal(r.checked.lb_captcha_replay, true);
   assert.equal(r.values.lb_max_tries, "");
+  // 护栏两项缺省同样留空（不把 0 回填成「每账号 0 次」）
+  assert.equal(r.values.lb_max_per_user, "");
+  assert.equal(r.values.lb_max_consecutive_fails, "");
 });
 
 test("缺字段/空响应不抛异常（旧引擎/部分字段缺失时页面仍可用）", () => {

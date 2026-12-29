@@ -63,7 +63,7 @@ func BruteMultiStep(p Poster, opts Options, steps []Step,
 			"（python tools/ocr_server.py）并在配置 loginbrute.captcha_ocr_url 指向它")
 	}
 	if opts.MaxTries <= 0 {
-		opts.MaxTries = 300
+		opts.MaxTries = 5000
 	}
 	maxPerUser, maxFails := resolveGuard(&opts)
 	pageURL := opts.PageURL

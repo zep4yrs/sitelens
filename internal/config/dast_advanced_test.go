@@ -14,8 +14,8 @@ func TestDASTAdvancedDefaultsOff(t *testing.T) {
 	if d.Proto || d.Deser || d.Logic || d.Upload || d.IDOR {
 		t.Fatalf("进阶面开关应默认全关：%+v", d)
 	}
-	if d.MaxRequests != 20 {
-		t.Fatalf("max_requests 默认 = %d，期望 20", d.MaxRequests)
+	if d.MaxRequests != 100 {
+		t.Fatalf("max_requests 默认 = %d，期望 100", d.MaxRequests)
 	}
 }
 
@@ -42,12 +42,12 @@ func TestDASTAdvancedYAMLOverrides(t *testing.T) {
 	if d.MaxRequests != 7 {
 		t.Fatalf("max_requests = %d，期望 7", d.MaxRequests)
 	}
-	// 未覆盖时回退默认 20
+	// 未覆盖时回退默认 100
 	path2 := filepath.Join(dir, "sitelens2.yml")
 	if err := os.WriteFile(path2, []byte("dast:\n  proto: true\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := LoadOrDefault(path2).DAST.MaxRequests; got != 20 {
-		t.Fatalf("未覆盖 max_requests 应回退默认 20，实际 %d", got)
+	if got := LoadOrDefault(path2).DAST.MaxRequests; got != 100 {
+		t.Fatalf("未覆盖 max_requests 应回退默认 100，实际 %d", got)
 	}
 }

@@ -10,7 +10,7 @@ import (
 
 func TestDefaultSane(t *testing.T) {
 	c := Default()
-	if c.Scan.RateIntervalMS != 400 || c.Scan.MaxConcurrent != 3 {
+	if c.Scan.RateIntervalMS != 250 || c.Scan.MaxConcurrent != 6 {
 		t.Fatalf("Scan 默认值不符: %+v", c.Scan)
 	}
 	if c.Web.Listen == "" || c.Intel.DumpPath == "" {
@@ -26,8 +26,8 @@ func TestLoadMissingFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("文件不存在应静默用默认: %v", err)
 	}
-	if c.Scan.TimeoutSec != 15 {
-		t.Fatalf("默认 TimeoutSec 应为 15: %d", c.Scan.TimeoutSec)
+	if c.Scan.TimeoutSec != 20 {
+		t.Fatalf("默认 TimeoutSec 应为 20: %d", c.Scan.TimeoutSec)
 	}
 }
 
@@ -58,7 +58,7 @@ web:
 		t.Fatalf("listen 未生效: %s", c.Web.Listen)
 	}
 	// 未覆盖项回退默认（零值回退）
-	if c.Scan.TimeoutSec != 15 || c.Batch.Workers != 3 || c.DAST.SleepSeconds != 4 {
+	if c.Scan.TimeoutSec != 20 || c.Batch.Workers != 8 || c.DAST.SleepSeconds != 4 {
 		t.Fatalf("未覆盖项应回退默认: %+v", c)
 	}
 }
@@ -74,7 +74,7 @@ func TestNegativeFallsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Scan.TimeoutSec != 15 || c.Batch.Workers != 3 {
+	if c.Scan.TimeoutSec != 20 || c.Batch.Workers != 8 {
 		t.Fatalf("负值应回退默认: %d %d", c.Scan.TimeoutSec, c.Batch.Workers)
 	}
 }
@@ -208,6 +208,62 @@ func TestLoadMissingFileAppliesEnvOverridesAndFillDefaults(t *testing.T) {
 }
 
 // Issue #113：登录爆破字典路径解析——自定义词典优先，空则回退 wordlist_dir。
+// TestLoginBruteDefaultsOpened #107 后续：登录爆破默认预算与两个护栏一起
+// 放开一档（用户要求「登录爆破也给我放开」）。护栏仍是护栏——每账号 20 次
+// / 连续失败 100 次，锁号信号（锁定/429/403）不受这两个数字影响。
+func TestLoginBruteDefaultsOpened(t *testing.T) {
+	c := Default()
+	lb := c.LoginBrute
+	if lb.MaxTries != 5000 || lb.MaxUsers != 50 || lb.MaxPasswords != 1000 || lb.IntervalMS != 100 {
+		t.Fatalf("登录爆破默认预算不符: %+v", lb)
+	}
+	if lb.MaxPerUser != 20 || lb.MaxConsecutiveFails != 1000 {
+		t.Fatalf("登录爆破护栏默认值不符: %+v", lb)
+	}
+	// 预算 × 护栏要自洽：默认组合池 = max_users 50 × 每账号 20 次 = 1000 组，
+	// 连续失败阈值必须 ≥ 该组合池，否则放开后的字典跑不完（阈值太小会让
+	// 「每账号 20 次」形同虚设）。
+	if pool := lb.MaxUsers * lb.MaxPerUser; lb.MaxConsecutiveFails < pool {
+		t.Fatalf("连续失败阈值 %d 应 ≥ 默认组合池 %d（否则字典跑不完）",
+			lb.MaxConsecutiveFails, pool)
+	}
+	if lb.MaxTries <= lb.MaxConsecutiveFails {
+		t.Fatalf("总尝试上限 %d 应大于连续失败阈值 %d（否则前者没有意义）",
+			lb.MaxTries, lb.MaxConsecutiveFails)
+	}
+	// 这两项是后加的键：yml 里不写（或写 0）必须回退默认，不能变成 0 = 不限制。
+	c2, err := Load(filepath.Join(t.TempDir(), "empty.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c2.LoginBrute.MaxPerUser != 20 || c2.LoginBrute.MaxConsecutiveFails != 1000 {
+		t.Fatalf("未配置时护栏应回退默认: %+v", c2.LoginBrute)
+	}
+	p := filepath.Join(t.TempDir(), "lb.yml")
+	if err := os.WriteFile(p, []byte("loginbrute:\n  max_per_user: -1\n  max_consecutive_fails: 0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c3, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c3.LoginBrute.MaxPerUser != 20 || c3.LoginBrute.MaxConsecutiveFails != 1000 {
+		t.Fatalf("负值/0 应回退默认（配置层不提供关闭护栏的语义）: %+v", c3.LoginBrute)
+	}
+	// 显式值要能生效（用户可把护栏调回旧档）
+	p2 := filepath.Join(t.TempDir(), "lb2.yml")
+	if err := os.WriteFile(p2, []byte("loginbrute:\n  max_per_user: 3\n  max_consecutive_fails: 5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c4, err := Load(p2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c4.LoginBrute.MaxPerUser != 3 || c4.LoginBrute.MaxConsecutiveFails != 5 {
+		t.Fatalf("显式护栏应生效: %+v", c4.LoginBrute)
+	}
+}
+
 func TestLoginBruteWordlistResolve(t *testing.T) {
 	c := Default()
 	if got := c.LoginBruteWordlist(WordlistKindUsers); got != filepath.Join("data/wordlists", "weak_users.txt") {
@@ -263,7 +319,7 @@ func TestExplicitZeroSurvivesReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c2.Scan.RateIntervalMS != 400 || c2.Crawler.TimeoutSec != 60 {
+	if c2.Scan.RateIntervalMS != 250 || c2.Crawler.TimeoutSec != 180 {
 		t.Errorf("未设置的数值项应回退默认：rate=%d crawl=%d", c2.Scan.RateIntervalMS, c2.Crawler.TimeoutSec)
 	}
 	// 负值仍按非法处理（回退默认）。
@@ -275,15 +331,15 @@ func TestExplicitZeroSurvivesReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c3.Scan.RateIntervalMS != 400 {
-		t.Errorf("负值应回退默认 400，实得 %d", c3.Scan.RateIntervalMS)
+	if c3.Scan.RateIntervalMS != 250 {
+		t.Errorf("负值应回退默认 250，实得 %d", c3.Scan.RateIntervalMS)
 	}
 }
 
 // 新增的可调阈值（此前是引擎里的硬编码常量）必须有默认值且可被 yml 覆盖。
 func TestCrawlerAuthPostLoginDefaults(t *testing.T) {
 	d := Default()
-	if d.Crawler.AuthMaxPages != 24 || d.Crawler.PostLoginMaxPages != 12 || d.Crawler.PostLoginMaxAnonChecks != 10 {
+	if d.Crawler.AuthMaxPages != 200 || d.Crawler.PostLoginMaxPages != 100 || d.Crawler.PostLoginMaxAnonChecks != 50 {
 		t.Fatalf("默认值不符：%+v", d.Crawler)
 	}
 	dir := t.TempDir()

@@ -30,11 +30,11 @@ import (
 
 // postLoginMaxPages 登录后复扫的爬取页数上限（复扫是追加面，不占主预算）。
 // 可由 crawler.post_login_max_pages 覆盖（config.CrawlerConfig）。
-const postLoginMaxPages = 12
+const postLoginMaxPages = 100
 
 // postLoginMaxAnonChecks 「匿名 vs 登录后」逐页可达性差分的匿名探活上限。
 // 可由 crawler.post_login_max_anon_checks 覆盖。
-const postLoginMaxAnonChecks = 10
+const postLoginMaxAnonChecks = 50
 
 // cookieFromSetCookie 把命中证据里的 Set-Cookie 列表拼成 Cookie 请求头值。
 // 只取 name=value 首段（属性位不进行）。

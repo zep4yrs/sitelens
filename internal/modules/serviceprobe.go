@@ -140,7 +140,7 @@ func ServiceProbe(host string, rows []intel.ServiceFPRow, ports []int,
 		timeoutMS = 2500
 	}
 	if workers <= 0 {
-		workers = 10
+		workers = 20
 	}
 	progress = serializedProgress(progress) // B18：端口 goroutine 并发调 progress
 	// 本轮扫描固定用这份编译结果：内容不可变，扫描期间无锁遍历；

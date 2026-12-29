@@ -120,42 +120,115 @@ func TestLockoutOnBaselineStops(t *testing.T) {
 	}
 }
 
-// TestPerUserAttemptCap LB-01 验收：同一用户名最多默认 3 次尝试。
+// TestPerUserAttemptCap LB-01 验收：同一用户名最多 defaultMaxPerUser 次尝试，
+// 且这个上限仍真的在拦（#107 后续把默认 3 提到 20，护栏本身没拆）。
 // 关闭连续失败阈值以隔离验证（MaxConsecutiveFails<0）。
 func TestPerUserAttemptCap(t *testing.T) {
 	p := &scriptedPoster{getBody: lbLoginPage} // 全部失败
 	users := []string{"alice", "bob"}
-	pwds := []string{"p1", "p2", "p3", "p4", "p5"}
+	// 口令数要多于每账号上限，否则组合数不够、上限根本不会被触发。
+	pwds := make([]string, defaultMaxPerUser+5)
+	for i := range pwds {
+		pwds[i] = fmt.Sprintf("p%d", i+1)
+	}
 	_, err := Brute(p, Options{PageURL: "https://x.com/login",
 		Users: users, Passwords: pwds, MaxTries: 100, MaxConsecutiveFails: -1}, nil)
 	if err != nil {
 		t.Fatalf("关闭连续失败阈值后不应报错: %v", err)
 	}
-	if len(p.attemptUsers) != 6 {
-		t.Fatalf("2 用户 × 每账号默认 3 次 = 6 次尝试，实际 %d（%v）", len(p.attemptUsers), p.attemptUsers)
+	want := 2 * defaultMaxPerUser
+	if len(p.attemptUsers) != want {
+		t.Fatalf("2 用户 × 每账号默认 %d 次 = %d 次尝试，实际 %d（%v）",
+			defaultMaxPerUser, want, len(p.attemptUsers), p.attemptUsers)
 	}
 	perUser := map[string]int{}
 	for _, u := range p.attemptUsers {
 		perUser[u]++
 	}
-	if perUser["alice"] != 3 || perUser["bob"] != 3 {
-		t.Fatalf("每账号尝试数应为 3：%v", perUser)
+	if perUser["alice"] != defaultMaxPerUser || perUser["bob"] != defaultMaxPerUser {
+		t.Fatalf("每账号尝试数应为 %d：%v", defaultMaxPerUser, perUser)
 	}
-	if p.posts != 7 { // 基线 + 6 尝试
-		t.Fatalf("总提交数应为 7，实际 %d", p.posts)
+	if p.posts != want+1 { // 基线 + 尝试
+		t.Fatalf("总提交数应为 %d，实际 %d", want+1, p.posts)
 	}
 }
 
-// TestConsecutiveFailStop LB-01 验收：连续失败达默认阈值 5 → 停止并说明原因。
+// TestPerUserAttemptCapRespected 显式传 MaxPerUser 时以它为准（配置层
+// loginbrute.max_per_user 就是走这条线）；护栏没被写死在默认值上。
+func TestPerUserAttemptCapRespected(t *testing.T) {
+	p := &scriptedPoster{getBody: lbLoginPage}
+	_, err := Brute(p, Options{PageURL: "https://x.com/login",
+		Users: []string{"alice"}, Passwords: []string{"p1", "p2", "p3", "p4", "p5"},
+		MaxTries: 100, MaxConsecutiveFails: -1, MaxPerUser: 4}, nil)
+	if err != nil {
+		t.Fatalf("不应报错: %v", err)
+	}
+	if len(p.attemptUsers) != 4 {
+		t.Fatalf("MaxPerUser=4 应只试 4 次，实际 %d（%v）", len(p.attemptUsers), p.attemptUsers)
+	}
+}
+
+// TestConsecutiveFailStop LB-01 验收：连续失败达默认阈值 → 停止并说明原因。
 func TestConsecutiveFailStop(t *testing.T) {
 	p := &scriptedPoster{getBody: lbLoginPage} // 全部失败
+	// 组合数要多于阈值，否则全部试完也到不了阈值。
+	users := []string{"alice"}
+	pwds := make([]string, defaultMaxConsecutiveFails+5)
+	for i := range pwds {
+		pwds[i] = fmt.Sprintf("p%d", i+1)
+	}
 	_, err := Brute(p, Options{PageURL: "https://x.com/login",
-		Users: []string{"alice", "bob"}, Passwords: []string{"p1", "p2", "p3"}, MaxTries: 100}, nil)
+		Users: users, Passwords: pwds, MaxTries: defaultMaxConsecutiveFails + 10,
+		MaxPerUser: -1}, nil)
 	if err == nil || !strings.Contains(err.Error(), "连续失败") {
 		t.Fatalf("连续失败达阈值应停止: %v", err)
 	}
-	if p.posts != 6 { // 基线 + 5 次失败尝试
-		t.Fatalf("应在第 5 次连续失败后停止：posts=%d，期望 6", p.posts)
+	if p.posts != defaultMaxConsecutiveFails+1 { // 基线 + 阈值次失败尝试
+		t.Fatalf("应在第 %d 次连续失败后停止：posts=%d，期望 %d",
+			defaultMaxConsecutiveFails, p.posts, defaultMaxConsecutiveFails+1)
+	}
+}
+
+// TestDefaultGuardAllowsDeeperDictionary #107 后续：默认护栏（每账号 20 /
+// 连续失败 1000）下，字典深处的弱口令必须能被试到——旧默认 3 次 / 5 次时
+// 第 4 个口令起就轮不到、第 6 次失败就整段停止。
+// 同时这是「护栏仍生效」的双向断言：不显式传任何护栏参数。
+func TestDefaultGuardAllowsDeeperDictionary(t *testing.T) {
+	pwds := []string{"p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "deep-pass"}
+	p := &scriptedPoster{getBody: lbLoginPage}
+	p.postFn = func(fields map[string]string, n int) (int, string) {
+		if fields["user"] == "admin" && fields["pass"] == "deep-pass" {
+			return 302, ""
+		}
+		return 200, lbFailPage
+	}
+	hits, err := Brute(p, Options{PageURL: "https://x.com/login",
+		Users: []string{"admin"}, Passwords: pwds, MaxTries: 100}, nil)
+	if err != nil {
+		t.Fatalf("默认护栏下不应因连续失败停止: %v", err)
+	}
+	if len(hits) != 1 || hits[0].Password != "deep-pass" {
+		t.Fatalf("字典第 9 位的弱口令应能命中: %+v", hits)
+	}
+}
+
+// TestDefaultGuardStillStopsOnLockout 放开默认值不等于拆护栏：锁号信号照旧
+// 一次尝试后就停（这条与上面的「深层字典能命中」是一对）。
+func TestDefaultGuardStillStopsOnLockout(t *testing.T) {
+	p := &scriptedPoster{getBody: lbLoginPage}
+	p.postFn = func(fields map[string]string, n int) (int, string) {
+		if n == 1 {
+			return 200, lbFailPage
+		}
+		return 200, `<html>账号已被锁定，请 30 分钟后再试</html>`
+	}
+	_, err := Brute(p, Options{PageURL: "https://x.com/login",
+		Users: []string{"admin"}, Passwords: []string{"p1", "p2", "p3"}, MaxTries: 100}, nil)
+	if err == nil || !strings.Contains(err.Error(), "锁号") {
+		t.Fatalf("锁号响应应停止: %v", err)
+	}
+	if p.posts != 2 {
+		t.Fatalf("锁号后不得继续：posts=%d，期望 2", p.posts)
 	}
 }
 

@@ -29,12 +29,12 @@ import (
 )
 
 const (
-	defaultIDORMaxRequests = 200
+	defaultIDORMaxRequests = 500
 	defaultIDORMaxID       = 5
-	maxIDORIDs             = 50
-	maxIDORTemplates       = 20
+	maxIDORIDs             = 200
+	maxIDORTemplates       = 50
 	maxIDORSessions        = 10
-	maxIDORFindings        = 100
+	maxIDORFindings        = 500
 	idorBodyLimit          = 256 << 10 // 指纹只读前 256KB，防超大响应拖 CPU
 	maxIDORFPPairs         = 32
 	maxIDORFPValueLen      = 64
