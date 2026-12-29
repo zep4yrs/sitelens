@@ -29,7 +29,15 @@
   .spark{animation:orbit 2.45s linear infinite}
   .glass{animation:shimmer 3.1s ease-in-out .33s infinite both}
   .done{opacity:0}
-  h1,.edition,.status{margin:0;text-shadow:0 1px 2px #03112dde,0 2px 7px #03122bd6,0 3px 16px #05143496}
+  /* 浅色壁纸是常态背景：白字只靠柔和投影在 #f5f5f5 上几乎看不见（实测中位对比度
+     1.7:1，字形本体只有 1.0:1）。补一圈深色描边，让字形在浅底上立住——不改底色、
+     不加底板，仍是"透明无底板挂件"这件契约。 */
+  h1,.edition,.status{margin:0;text-shadow:
+    0 0 1px #02091a,0 0 2px #02091a,0 1px 1px #02091a,1px 0 1px #02091a,
+    0 -1px 1px #02091a,-1px 0 1px #02091a,1px 1px 2px #02091a,-1px -1px 2px #02091a,
+    1px -1px 2px #02091a,-1px 1px 2px #02091a,0 2px 9px #02091ad6,0 3px 18px #02091aa6}
+  h1{-webkit-text-stroke:1.2px #02091a;paint-order:stroke fill}
+  .edition,.status{-webkit-text-stroke:.7px #02091a;paint-order:stroke fill}
   h1{font:700 38px/1.35 "Segoe UI",Arial,sans-serif;letter-spacing:-1.6px;animation:rise .45s var(--ease) .12s both}
   .edition{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:550;line-height:20px;
     letter-spacing:1.8px;animation:rise .45s var(--ease) .18s both}
