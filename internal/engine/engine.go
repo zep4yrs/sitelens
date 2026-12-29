@@ -48,6 +48,14 @@ import (
 // admin.php 的增删改表单与审计日志页一条都进不来。
 const authCrawlMaxPages = 24
 
+// dastCrawlMaxPages DAST 扫描（匿名态）的爬取页数下限。
+//
+// 参数级注入的覆盖面完全取决于爬到的带参页面/表单数：匿名态默认
+// max_pages=4 在 sqli-labs 这类「索引页 + 关卡」结构上连第二层都进不去
+// （首页图片地图 → index-1/2/3.html → Less-N），DAST 有开等于没开。
+// 仅在显式开启 DAST 时抬到这个下限，非 DAST 扫描仍走配置的保守值。
+const dastCrawlMaxPages = 24
+
 // Options 每次扫描可单独指定的开关（对齐 /api/scan 平铺 payload）。
 type Options struct {
 	Deep           bool                    // 同域浅爬取
@@ -559,6 +567,14 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 		if (authDone || strings.TrimSpace(opts.AuthCookie) != "") && cc.MaxPages < authCrawlMaxPages {
 			cc.MaxPages = authCrawlMaxPages
 		}
+		// DAST 开启时匿名态页数也要抬：默认 crawler.max_pages=4 只够
+		// 「首页 + 3 页」——sqli-labs 这类「索引页 → N 个关卡」的靶场
+		// （首页是图片地图 + 三个索引页，关卡全在第二层）4 页连一个关卡都
+		// 到不了，参数级注入整块空跑（Issue #107 实测：黑盒综合扫描 0 条 SQL）。
+		// 关 DAST 的扫描不受影响（预算保持保守）。
+		if opts.DAST && cc.MaxPages < dastCrawlMaxPages {
+			cc.MaxPages = dastCrawlMaxPages
+		}
 		if overBudget() {
 			cc.MaxPages /= 2
 			noteBudget("爬取页数减半（" + fmt.Sprint(cc.MaxPages) + "）")
@@ -911,6 +927,22 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 		dedupBefore := roCache.Hits()
 		onProgress(85, "参数级 DAST 探测…")
 		live.setPhase("dast", "参数级 DAST")
+		// 参数发现：DAST 只探「链接里见过的参数」，但参数常只存在于服务端
+		// 的 $_GET（sqli-labs GET 关卡：索引页只列 Less-N，参数 id 靠人输）。
+		// 对爬到的不带参页面按候选名小代价探一发，被服务端接受的合成 `?name=1`
+		// 并入探测点——否则这类入口 DAST 恒零覆盖（Issue #107）。
+		pageResps := make([]*httpx.Response, 0, len(pages))
+		for _, pg := range pages {
+			if pg.resp != nil {
+				pageResps = append(pageResps, pg.resp)
+			}
+		}
+		guessed := guessDASTParams(home, pageResps, client, blocked, live)
+		if len(guessed) > 0 {
+			// 插到队首：DAST 的 URL 参数预算（dast.max_params）是先到先得，
+			// 追加到队尾这些页会被既有的带参链接挤掉，等于白猜。
+			dastLinks = append(guessed, dastLinks...)
+		}
 		var dastAll []dast.Finding
 		var dastMaps []map[string]any
 		// SSRF 出带：配置启用且扫描器 beacon 可被目标触达时才生效。

@@ -7,6 +7,16 @@
 > 引擎可靠性（#111）、客户端加固（#112）与本次审计修复只进了源码主分支，在 5.3.5 首次随包。
 > 逐条细节见下方「5.3.4 之后的扫描链路与纵深」。
 
+### 黑盒注入召回：sqli-labs 类靶场一条 SQLi 都报不出（#107）
+
+对 sqli-labs-php7（40 个 GET/POST 注入关卡）跑综合扫描，此前 0 条 SQL 发现。三处叠加：
+
+- **默认 `crawler.max_pages=4` 到不了关卡**：索引页是图片地图，关卡全在第二层。现在显式开 DAST 时爬取页数下限抬到 `dastCrawlMaxPages`（24），非 DAST 扫描仍走配置的保守值。
+- **表单通道没有状态差分**：POST 表单的 `probeJudge` 拿到的 `Target.Status=0` / `ErrorStatus=false`，`display_errors=off` 的长（Less-11..16）只回一个空 500、正文无 SQL 报错特征 → 两条通道同时不成立。现在表单通道补上基线状态码与报错状态差分开关。
+- **参数只存在于服务端 `$_GET`**：Less-1..10 的页面既没有带参链接也没有表单（索引页只列 `Less-N`，参数 `id` 靠人输），`collectParams` 收不到参数 → DAST 整块空跑。新增 `internal/engine/paramguess.go`：候选参数名（`id`/`page`/`p`… 共 12 个）对爬到的无参页逐个探一发（值 `1`），带「不存在参数名」的对照探针排除「见参数就变」的页面，被服务端接受的合成 `?name=1` 插到探测点队首（`dast.max_params` 先到先得）。上限 48 发 / 24 页，只登记探测点不产出发现，关 DAST 不跑。
+
+同一靶场实测（匿名态综合扫描）：**0 → 26 条 SQLi**（`sqli-error` 22 / `bool-blind-sqli` 3 / `sqli-blind-time` 1；覆盖 Less-1..16 GET+POST 关卡）。
+
 ### 引擎与指纹匹配可靠性（#111）
 
 - **启动不再卡死**：`BackfillScanSummary` 改为按 `id` 游标分页——此前零指纹记录数 ≥ batch（1000）时回填循环永不前进，服务启动挂死。
