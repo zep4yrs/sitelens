@@ -170,3 +170,34 @@ func TestUpdateBaseURLPointsToRealRepo(t *testing.T) {
 		t.Fatalf("更新源必须 https：%q", updateBaseURL)
 	}
 }
+
+// TestIsAllowedBridgeOrigin 校验 RawMessageHandler 只放行与引擎 baseURL 同源的消息。
+func TestIsAllowedBridgeOrigin(t *testing.T) {
+	const base = "http://127.0.0.1:5087"
+	okCases := []*application.OriginInfo{
+		{Origin: "http://127.0.0.1:5087"},
+		{Origin: "http://127.0.0.1:5087/settings#desktop", TopOrigin: "http://127.0.0.1:5087/settings#desktop"},
+		{Origin: "HTTP://127.0.0.1:5087/app?x=1", TopOrigin: "http://127.0.0.1:5087/app"},
+	}
+	for _, o := range okCases {
+		if !isAllowedBridgeOrigin(o, base) {
+			t.Errorf("合法同源消息应放行：%+v", o)
+		}
+	}
+	badCases := []*application.OriginInfo{
+		nil,
+		{},
+		{Origin: "https://127.0.0.1:5087"},
+		{Origin: "http://127.0.0.1:5088"},
+		{Origin: "http://localhost:5087"},
+		{Origin: "https://evil.example/page"},
+		{Origin: "http://127.0.0.1:5087/app", TopOrigin: "https://evil.example/embed"},
+		{Origin: "https://evil.example/iframe", TopOrigin: "http://127.0.0.1:5087/app"},
+		{Origin: "javascript:alert(1)"},
+	}
+	for _, o := range badCases {
+		if isAllowedBridgeOrigin(o, base) {
+			t.Errorf("非引擎同源消息必须拒绝：%+v", o)
+		}
+	}
+}

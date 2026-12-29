@@ -1392,6 +1392,15 @@
         toast(on ? "已开启开机自启" : "已关闭开机自启", "ok");
       });
     });
+    var dkAutoUpdate = $("dkAutoUpdate");
+    if (dkAutoUpdate) {
+      dkAutoUpdate.addEventListener("change", function () {
+        bridge.desktopSetAutoUpdate(this.checked).then(function (on) {
+          dkAutoUpdate.checked = !!on;
+          toast(on ? "已开启自动更新" : "已关闭自动更新", "ok");
+        });
+      });
+    }
     $("segClose").querySelectorAll("button").forEach(function (b) {
       b.addEventListener("click", function () {
         bridge.desktopSetCloseAction(b.getAttribute("data-v")).then(function (v) {

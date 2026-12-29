@@ -14,11 +14,11 @@ const self = JSON.parse(fs.readFileSync(path.join(tuiDir, "package.json"), "utf8
 const VERSION = self.version;
 
 const TARGETS = {
-  "win32-x64": { goos: "windows", goarch: "amd64", token: "win64" },
-  "linux-x64": { goos: "linux", goarch: "amd64", token: "linux64" },
-  "linux-arm64": { goos: "linux", goarch: "arm64", token: "linux-arm64" },
-  "darwin-x64": { goos: "darwin", goarch: "amd64", token: "mac64" },
-  "darwin-arm64": { goos: "darwin", goarch: "arm64", token: "mac-arm64" },
+  "win32-x64": { goos: "windows", goarch: "amd64", os: "win32", cpu: "x64", token: "win64" },
+  "linux-x64": { goos: "linux", goarch: "amd64", os: "linux", cpu: "x64", token: "linux64" },
+  "linux-arm64": { goos: "linux", goarch: "arm64", os: "linux", cpu: "arm64", token: "linux-arm64" },
+  "darwin-x64": { goos: "darwin", goarch: "amd64", os: "darwin", cpu: "x64", token: "mac64" },
+  "darwin-arm64": { goos: "darwin", goarch: "arm64", os: "darwin", cpu: "arm64", token: "mac-arm64" },
 };
 
 const wanted = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(TARGETS);
@@ -50,8 +50,8 @@ for (const t of wanted) {
         version: VERSION,
         description: `SiteLens 引擎（${cfg.goos}/${cfg.goarch}）—— @fengqiao666/sitelens-cli 平台二进制`,
         license: "GPL-3.0",
-        os: [cfg.goos],
-        cpu: [cfg.goarch],
+        os: [cfg.os],
+        cpu: [cfg.cpu],
         files: [exe, "data"],
         repository: self.repository,
       },

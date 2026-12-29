@@ -35,6 +35,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -158,11 +159,17 @@ func main() {
 	}
 	// D-06：壳↔前端桥。RawMessageHandler 在 application.New 之前装配，
 	// 但它真正被调用是在窗口页面 postMessage 时（那时 bridge 已赋值）。
+	// 强制校验 origin 与本壳拉起的引擎基址同源，拒绝外部导航或子帧消息。
 	var bridge *ShellBridge
-	app := application.New(newAppOptions(browserArgs, func(w application.Window, msg string, _ *application.OriginInfo) {
-		if bridge != nil {
-			bridge.HandleRawMessage(w, msg)
+	app := application.New(newAppOptions(browserArgs, func(w application.Window, msg string, origin *application.OriginInfo) {
+		if bridge == nil {
+			return
 		}
+		if !isAllowedBridgeOrigin(origin, baseURL) {
+			log.Printf("拒绝非引擎来源的桥消息：origin=%+v want=%s", origin, baseURL)
+			return
+		}
+		bridge.HandleRawMessage(w, msg)
 	}))
 
 	// 从 Wails 内置资源加载，页面与运行时均不依赖本地服务。
@@ -418,6 +425,55 @@ func cdpBrowserArgs() []string {
 
 // rawMessageHandler 前端 postMessage → 壳桥的分发入口（D-06）。
 type rawMessageHandler func(window application.Window, message string, origin *application.OriginInfo)
+
+// isAllowedBridgeOrigin 校验桥消息来源是否与本地引擎 baseURL 同源。
+// Origin 必须匹配 baseURL；若提供 TopOrigin（如 Windows WebView2），也必须匹配。
+func isAllowedBridgeOrigin(origin *application.OriginInfo, baseURL string) bool {
+	if origin == nil {
+		return false
+	}
+	base, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil || base.Scheme == "" || base.Host == "" {
+		return false
+	}
+	if !sameOriginURL(origin.Origin, base) {
+		return false
+	}
+	if strings.TrimSpace(origin.TopOrigin) != "" && !sameOriginURL(origin.TopOrigin, base) {
+		return false
+	}
+	return true
+}
+
+func sameOriginURL(raw string, base *url.URL) bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return false
+	}
+	return strings.EqualFold(u.Scheme, base.Scheme) &&
+		strings.EqualFold(originHostPort(u), originHostPort(base))
+}
+
+func originHostPort(u *url.URL) string {
+	host := strings.ToLower(u.Hostname())
+	port := u.Port()
+	if port == "" {
+		switch strings.ToLower(u.Scheme) {
+		case "http":
+			port = "80"
+		case "https":
+			port = "443"
+		}
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	return host + ":" + port
+}
 
 // newAppOptions 组装 Wails 应用选项（抽成函数便于单测，见 hardening_test.go）。
 //

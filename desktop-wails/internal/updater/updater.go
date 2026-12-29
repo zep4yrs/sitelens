@@ -18,9 +18,14 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 )
+
+// safeInstallerNameRe 安装包纯文件名白名单：仅允许安全 ASCII 文件名且必须以 .exe 结尾，
+// 拒绝目录穿越、非 .exe 可执行脚本（.bat/.cmd/.vbs/.hta）以及 shell 元字符。
+var safeInstallerNameRe = regexp.MustCompile(`^[A-Za-z0-9._-]+\.exe$`)
 
 // FeedScheme 更新源唯一允许的协议。
 //
@@ -63,8 +68,8 @@ func ValidateManifest(m Manifest) error {
 		return fmt.Errorf("更新清单缺 path 字段（无法定位安装包）")
 	}
 	p := strings.TrimSpace(m.Path)
-	if p != path.Base(p) || strings.ContainsAny(p, `/\`) || p == "." || p == ".." {
-		return fmt.Errorf("更新清单 path 非法（必须是纯文件名）：%q", m.Path)
+	if p != path.Base(p) || strings.ContainsAny(p, `/\`) || p == "." || p == ".." || !safeInstallerNameRe.MatchString(p) {
+		return fmt.Errorf("更新清单 path 非法（仅允许安全文件名且须为 .exe）：%q", m.Path)
 	}
 	if strings.TrimSpace(m.SHA512) == "" {
 		return fmt.Errorf("更新清单缺 sha512（拒绝更新：无法校验安装包完整性）")

@@ -49,6 +49,23 @@ func resolveFeedBase() (string, error) {
 	return base, nil
 }
 
+// newHTTPSClient 构造更新专用 HTTP 客户端：重定向链强制 https 且限制跳数。
+// checkUpdate 与 downloadAndInstall 共用，防止清单或安装包被重定向降级到 http。
+func newHTTPSClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout: timeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if req.URL.Scheme != updater.FeedScheme {
+				return fmt.Errorf("更新请求被重定向到非 https 地址：%s", req.URL.Redacted())
+			}
+			if len(via) >= 5 {
+				return fmt.Errorf("更新请求重定向次数过多")
+			}
+			return nil
+		},
+	}
+}
+
 // checkUpdate 拉清单并判定是否有新版本。任何网络/解析/校验失败都返回 error
 // （上层据此在设置页/日志给出可读结论），不静默吞掉。
 func checkUpdate(currentVersion string) (updater.Decision, updater.Manifest, error) {
@@ -63,7 +80,7 @@ func checkUpdate(currentVersion string) (updater.Decision, updater.Manifest, err
 	}
 	url += updateManifestName
 
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := newHTTPSClient(15 * time.Second)
 	resp, err := client.Get(url)
 	if err != nil {
 		return updater.Decision{}, empty, fmt.Errorf("取更新清单失败：%w", err)
@@ -126,19 +143,7 @@ func downloadAndInstall(d updater.Decision, m updater.Manifest, userData string,
 	dest := filepath.Join(dir, filepath.Base(m.Path))
 	log.Printf("更新下载：%s → %s", d.URL, dest)
 
-	client := &http.Client{
-		Timeout: 30 * time.Minute,
-		// 重定向链同样只允许 https：https 源跳转到 http 等于降级。
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if req.URL.Scheme != updater.FeedScheme {
-				return fmt.Errorf("下载被重定向到非 https 地址：%s", req.URL.Redacted())
-			}
-			if len(via) >= 5 {
-				return fmt.Errorf("下载重定向次数过多")
-			}
-			return nil
-		},
-	}
+	client := newHTTPSClient(30 * time.Minute)
 	resp, err := client.Get(d.URL)
 	if err != nil {
 		return fmt.Errorf("下载失败：%w", err)

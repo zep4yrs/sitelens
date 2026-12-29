@@ -94,6 +94,7 @@ export function userConfigPath() {
 }
 
 const posix = (p) => p.replace(/\\/g, "/");
+const yamlQuote = (p) => JSON.stringify(posix(p));
 
 /**
  * 生成用户区配置文本。
@@ -104,25 +105,25 @@ const posix = (p) => p.replace(/\\/g, "/");
  * 全文 + web 段。
  */
 function configText({ listen, allowPrivate, mlAssets } = {}) {
-  const data = userDataDir();
+  const data = posix(userDataDir());
   const lines = [
     "store:",
-    `  data_dir: ${posix(data)}/state`,
+    `  data_dir: ${yamlQuote(`${data}/state`)}`,
     "intel:",
-    `  dump_path: ${posix(data)}/intel_dump.json.gz`,
-    `  ranges_path: ${posix(data)}/affected_ranges.json`,
-    `  nvd_path: ${posix(data)}/nvd_cves.json.gz`,
-    `  tpl_intel_path: ${posix(data)}/tpl_intel.json.gz`,
-    `  technologies_path: ${posix(data)}/go/technologies.json`,
-    `  overrides_path: ${posix(data)}/intel_overrides.json`,
+    `  dump_path: ${yamlQuote(`${data}/intel_dump.json.gz`)}`,
+    `  ranges_path: ${yamlQuote(`${data}/affected_ranges.json`)}`,
+    `  nvd_path: ${yamlQuote(`${data}/nvd_cves.json.gz`)}`,
+    `  tpl_intel_path: ${yamlQuote(`${data}/tpl_intel.json.gz`)}`,
+    `  technologies_path: ${yamlQuote(`${data}/go/technologies.json`)}`,
+    `  overrides_path: ${yamlQuote(`${data}/state/intel_overrides.json`)}`,
     "checks:",
-    `  nuclei_dir: ${posix(data)}/nuclei`,
+    `  nuclei_dir: ${yamlQuote(`${data}/nuclei`)}`,
     "active:",
-    `  wordlist_dir: ${posix(data)}/wordlists`,
+    `  wordlist_dir: ${yamlQuote(`${data}/wordlists`)}`,
   ];
-  if (listen) lines.push("web:", `  listen: 127.0.0.1:${listen}`);
+  if (listen) lines.push("web:", `  listen: ${yamlQuote(`127.0.0.1:${listen}`)}`);
   if (allowPrivate) lines.push("target:", "  allow_private: true");
-  if (mlAssets) lines.push("ml:", `  assets_dir: ${posix(mlAssets)}`, "  predict: true");
+  if (mlAssets) lines.push("ml:", `  assets_dir: ${yamlQuote(mlAssets)}`, "  predict: true");
   return lines.join("\n") + "\n";
 }
 
@@ -217,7 +218,13 @@ export async function passthroughServe(args) {
     stdio: "inherit",
     windowsHide: true,
   });
-  return await new Promise((code) => child.on("exit", code));
+  return await new Promise((resolve) => {
+    child.on("exit", (code) => resolve(code ?? 1));
+    child.on("error", (e) => {
+      console.error("引擎启动失败：" + e.message);
+      resolve(1);
+    });
+  });
 }
 
 function freePort() {
@@ -363,14 +370,21 @@ export async function startServe(log = () => {}, { allowPrivate = false } = {}) 
       }
     } catch {}
     if (child.exitCode !== null || spawnErr) {
+      try {
+        fs.rmSync(cfgPath, { force: true });
+      } catch {}
       throw new Error(
         `引擎 serve 启动失败${spawnErr ? `（${spawnErr.message}）` : `（退出码 ${child.exitCode}）`}：\n${errTail}`,
       );
     }
     await new Promise((r) => setTimeout(r, 120));
   }
+  killEngineTree(child);
   try {
-    child.kill();
+    child.stderr?.destroy();
+  } catch {}
+  try {
+    fs.rmSync(cfgPath, { force: true });
   } catch {}
   throw new Error(`引擎 serve 启动超时：\n${errTail}`);
 }

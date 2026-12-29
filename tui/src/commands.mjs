@@ -45,7 +45,7 @@ export const COMMANDS = [
     desc: "非交互扫描（管道 / CI 友好）",
     usage: "sitelens scan <url> [选项]",
     options: [
-      "--level <L>       quick|standard|deep|full|assets|stealth|apocalypse（默认 standard）",
+      "--level <L>       quick|standard|deep|full|exhaustive|assets|stealth|apocalypse（默认 standard）",
       "--json            完整结果 JSON 输出到 stdout（摘要走 stderr）",
       "--allow-private   允许内网/保留地址目标（本机靶场 / 授权内网）",
       "--timeout <秒>    扫描超时（默认 1800）",
