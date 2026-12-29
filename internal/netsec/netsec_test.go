@@ -281,6 +281,7 @@ func selfSignedTpl(cn string, dnsNames []string, ips []net.IP, alg x509.Signatur
 // TestCheckTLSCapturesSelfSigned 自签证书：CheckTLS 必须能拿到证书并产出
 // 既有 tls-self-signed 发现（此前默认校验会让握手失败、所有证书发现空转）。
 func TestCheckTLSCapturesSelfSigned(t *testing.T) {
+	allowLocalInTest(t)
 	key := rsaKeyBits(t, 2048)
 	tpl := selfSignedTpl("acme-self", nil, []net.IP{net.ParseIP("127.0.0.1")}, x509.SHA256WithRSA)
 	host, port := newTLSCertFixture(t, tpl, key)
@@ -296,6 +297,7 @@ func TestCheckTLSCapturesSelfSigned(t *testing.T) {
 // TestCheckTLSSANMismatchOverWire SAN 只有 example.com，访问 127.0.0.1 →
 // hostname/SAN 不匹配（high）。
 func TestCheckTLSSANMismatchOverWire(t *testing.T) {
+	allowLocalInTest(t)
 	key := rsaKeyBits(t, 2048)
 	tpl := selfSignedTpl("acme-mismatch", []string{"example.com"}, nil, x509.SHA256WithRSA)
 	host, port := newTLSCertFixture(t, tpl, key)
@@ -308,6 +310,7 @@ func TestCheckTLSSANMismatchOverWire(t *testing.T) {
 
 // TestCheckTLSSHA1OverWire 真实 TLS 握手中的 SHA-1 签名证书 → medium。
 func TestCheckTLSSHA1OverWire(t *testing.T) {
+	allowLocalInTest(t)
 	key := rsaKeyBits(t, 2048)
 	tpl := selfSignedTpl("acme-sha1", nil, []net.IP{net.ParseIP("127.0.0.1")}, x509.SHA1WithRSA)
 	host, port := newTLSCertFixture(t, tpl, key)
@@ -319,6 +322,7 @@ func TestCheckTLSSHA1OverWire(t *testing.T) {
 
 // TestCheckTLSRSA1024OverWire 真实 TLS 握手中的 RSA-1024 证书 → medium。
 func TestCheckTLSRSA1024OverWire(t *testing.T) {
+	allowLocalInTest(t)
 	key := rsaKeyBits(t, 1024)
 	tpl := selfSignedTpl("acme-rsa1024", nil, []net.IP{net.ParseIP("127.0.0.1")}, x509.SHA256WithRSA)
 	host, port := newTLSCertFixture(t, tpl, key)
@@ -360,6 +364,7 @@ func TestCipherGradeOf(t *testing.T) {
 // TestCheckTLSWeakCipherOverWire 服务端仅支持 CBC 套件（ECDHE+AES-CBC-SHA1）
 // → 协商结果被评级为弱（low）；同时必有 tls-protocol info。
 func TestCheckTLSWeakCipherOverWire(t *testing.T) {
+	allowLocalInTest(t)
 	key := rsaKeyBits(t, 2048)
 	tpl := selfSignedTpl("acme-cbc", nil, []net.IP{net.ParseIP("127.0.0.1")}, x509.SHA256WithRSA)
 	host, port := newTLSFixture(t, tpl, key, tlsFixtureOpt{
@@ -378,6 +383,7 @@ func TestCheckTLSWeakCipherOverWire(t *testing.T) {
 // TestCheckTLSProtocolAndALPN ALPN 协商到 h2 时 info finding 带 http2=yes，
 // 且证书 SAN 通过 additive 字段带出（资产线索）。
 func TestCheckTLSProtocolAndALPN(t *testing.T) {
+	allowLocalInTest(t)
 	key := rsaKeyBits(t, 2048)
 	tpl := selfSignedTpl("acme-alpn", []string{"h2.example.com"}, []net.IP{net.ParseIP("127.0.0.1")}, x509.SHA256WithRSA)
 	host, port := newTLSFixture(t, tpl, key, tlsFixtureOpt{
@@ -402,6 +408,7 @@ func TestCheckTLSProtocolAndALPN(t *testing.T) {
 
 // TestCheckCertAssets 证书资产线索：SAN 列表 / 颁发者 / 到期时间。
 func TestCheckCertAssets(t *testing.T) {
+	allowLocalInTest(t)
 	key := rsaKeyBits(t, 2048)
 	tpl := selfSignedTpl("acme-assets",
 		[]string{"a.example.com", "b.example.com"}, []net.IP{net.ParseIP("127.0.0.1")}, x509.SHA256WithRSA)
@@ -435,6 +442,7 @@ func TestCheckCertAssets(t *testing.T) {
 
 // TestCertExpiry 到期提醒数据 + 失败时 ok=false。
 func TestCertExpiry(t *testing.T) {
+	allowLocalInTest(t)
 	key := rsaKeyBits(t, 2048)
 	tpl := selfSignedTpl("acme-expiry", nil, []net.IP{net.ParseIP("127.0.0.1")}, x509.SHA256WithRSA)
 	host, port := newTLSCertFixture(t, tpl, key)
@@ -455,6 +463,7 @@ func TestCertExpiry(t *testing.T) {
 
 // TestCheckHostCompose CheckHost 组合 TLS + HTTP（mailCheck=false 时不查 DNS）。
 func TestCheckHostCompose(t *testing.T) {
+	allowLocalInTest(t)
 	key := rsaKeyBits(t, 2048)
 	tpl := selfSignedTpl("acme-host", nil, []net.IP{net.ParseIP("127.0.0.1")}, x509.SHA256WithRSA)
 	host, port := newTLSCertFixture(t, tpl, key)
@@ -584,6 +593,7 @@ func TestAnalyzeSPFSyntax(t *testing.T) {
 
 // TestCheckHTTPHSTS HSTS 缺失 / max-age 过短 / 缺 max-age / 合规。
 func TestCheckHTTPHSTS(t *testing.T) {
+	allowLocalInTest(t)
 	mk := func(hsts string) *httptest.Server {
 		return httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if hsts != "" {
@@ -632,6 +642,7 @@ func TestCheckHTTPHSTS(t *testing.T) {
 // TestCheckHTTPNoHTTPSRedirect 纯 HTTP 站点未跳转 → medium；最终响应为
 // HTTP 时不校验 HSTS。
 func TestCheckHTTPNoHTTPSRedirect(t *testing.T) {
+	allowLocalInTest(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Strict-Transport-Security", "max-age=31536000") // HTTP 响应上的 HSTS 无效
 		w.WriteHeader(http.StatusOK)
@@ -648,6 +659,7 @@ func TestCheckHTTPNoHTTPSRedirect(t *testing.T) {
 // TestCheckHTTPRedirectsToHTTPS HTTP → HTTPS 跳转后不报未跳转；对最终
 // HTTPS 响应继续校验 HSTS（配好则零发现）。
 func TestCheckHTTPRedirectsToHTTPS(t *testing.T) {
+	allowLocalInTest(t)
 	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		w.WriteHeader(http.StatusOK)

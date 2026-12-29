@@ -40,6 +40,7 @@ func resultRows(t *testing.T, s *Server, jobID string) []map[string]any {
 // TestBatchLegacyPathDefault 默认（UseWorkerPool=false）走旧路径：行为零变化。
 func TestBatchLegacyPathDefault(t *testing.T) {
 	s, _ := newServer(t)
+	allowLocalServer(t, s)
 	if s.cfgSnap().Batch.UseWorkerPool {
 		t.Fatal("默认 Batch.UseWorkerPool 必须为 false（旧路径）")
 	}
@@ -60,6 +61,7 @@ func TestBatchLegacyPathDefault(t *testing.T) {
 // TestBatchWorkerPoolPath 开启 UseWorkerPool → worker 池分派同样完成并回写结果。
 func TestBatchWorkerPoolPath(t *testing.T) {
 	s, _ := newServer(t)
+	allowLocalServer(t, s)
 	url := newBatchTarget(t)
 	setTestConfig(s, func(c *config.Config) {
 		c.Batch.UseWorkerPool = true
@@ -80,6 +82,7 @@ func TestBatchWorkerPoolPath(t *testing.T) {
 // TestBatchWorkerPoolMultiItems worker 池并发多条：全部完成、进度 100。
 func TestBatchWorkerPoolMultiItems(t *testing.T) {
 	s, _ := newServer(t)
+	allowLocalServer(t, s)
 	url := newBatchTarget(t)
 	setTestConfig(s, func(c *config.Config) {
 		c.Batch.UseWorkerPool = true

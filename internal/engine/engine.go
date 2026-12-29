@@ -1162,129 +1162,131 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 		// 跳转、验证码页），任何一处 panic 都不该把整次漏扫带挂——这是「一轮
 		// 漏扫因为一个登录页失败」的兜底。panic 收敛成 extras["weak_audit"]
 		// 的说明 + 事件流，后续阶段照常跑。
-		func() {
-			defer func() {
-				if r := recover(); r != nil {
-					log.Printf("[panic] weak audit: %v\n%s", r, debug.Stack())
-					res.Extras["weak_audit"] = map[string]any{
-						"error": "弱口令审计异常（已隔离，主扫描结果不受影响）：" + panicSummary(r),
+		if opts.WeakAudit && !cancelled() {
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						log.Printf("[panic] weak audit: %v\n%s", r, debug.Stack())
+						res.Extras["weak_audit"] = map[string]any{
+							"error": "弱口令审计异常（已隔离，主扫描结果不受影响）：" + panicSummary(r),
+						}
+						emit("login", "弱口令审计异常（已隔离）："+panicSummary(r))
 					}
-					emit("login", "弱口令审计异常（已隔离）："+panicSummary(r))
+				}()
+				users := loginbrute.LoadList(
+					wordlistPath(cfg, "weak_users.txt"), cfg.LoginBrute.MaxUsers)
+				pwds := loginbrute.LoadList(
+					wordlistPath(cfg, "weak_passwords.txt"), cfg.LoginBrute.MaxPasswords)
+				// 表单弱口令：爬取阶段发现的登录表单（DVWA/pikachu 这类弱口令
+				// 靶场的入口就在表单里）。此前只做 HTTP Basic 401 审计，
+				// 表单口令完全没覆盖——这是「登录爆破未识别 DVWA 表单」的根因。
+				// 登录页一个表单都没有时（SPA 受控组件、登录接口藏在 bundle 里），
+				// 仍把首页交给弱口令审计：Brute 会在解析不到表单时走「登录请求
+				// 自动识别」（脚本字面量/游离密码框/常见登录路径 + 错误凭据探测确认）。
+				if len(loginForms) == 0 {
+					loginForms = append(loginForms, loginFormEntry{URL: home.FinalURL})
+				}
+				if len(loginForms) > 0 {
+					onProgress(89, "登录表单弱口令审计…")
+					seenLogin := map[string]bool{}
+					for _, lf := range loginForms {
+						if seenLogin[lf.URL] {
+							continue // 同一提交地址只审计一次（多页登记会重复打）
+						}
+						seenLogin[lf.URL] = true
+						if cancelled() {
+							break
+						}
+						// 验证码接线：配了 ddddocr sidecar 地址才启用识别；
+						// 每次尝试前重取验证码图（旧码提交后即失效）。
+						capType, ocrURL := "none", ""
+						fetchImg := func(string) ([]byte, error) { return nil, errNoImageChannel }
+						if cfg.LoginBrute.CaptchaOCRURL != "" {
+							capType = cfg.LoginBrute.CaptchaType
+							if capType == "" {
+								capType = "digits"
+							}
+							ocrURL = cfg.LoginBrute.CaptchaOCRURL
+							fetchImg = imageFetcher(client)
+						}
+						hits, lerr := loginbrute.Brute(postFormPoster{client}, loginbrute.Options{
+							PageURL:     lf.URL,
+							Users:       users,
+							Passwords:   pwds,
+							MaxTries:    cfg.LoginBrute.MaxTries,
+							IntervalMS:  cfg.LoginBrute.IntervalMS,
+							CaptchaType: capType,
+							OCRURL:      ocrURL,
+							FetchImage:  fetchImg,
+							AllowHosts:  cfg.Scan.AllowHosts,
+							// 自动识别日志走事件流：扫完想回看「为什么这个站点
+							// 认到了/没认到登录请求」，只有进度行是不够的。
+							OnDiscover: func(line string) { emit("login", "登录请求识别："+line) },
+						}, nil)
+						if lerr != nil {
+							// 无表单 / 验证码页 / 自动识别也没认到端点：写进事件流，
+							// 否则「登录爆破识别不到登录框」只剩一句静默跳过。
+							emit("login", "登录爆破跳过 "+lf.URL+"："+lerr.Error())
+							continue
+						}
+						for _, h := range hits {
+							res.Verified = append(res.Verified, verifiedMap(map[string]any{
+								"check": "weak-login-form", "title": "登录表单弱口令",
+								"severity": "high", "url": h.URL,
+								"evidence": "用户 " + h.User + " / 口令 " + strings.Repeat("*", len(h.Password)) + " 登录成功",
+								"advice":   "改用强口令并启用登录失败限制 / 多因素认证",
+								"src":      "weak", "type": "login-form",
+							}))
+							if col != nil {
+								col.addWeakCredential(loginbrute.Hit{Type: "login-form",
+									User: h.User, Password: h.Password, URL: h.URL})
+							}
+						}
+						// 命中弱口令 → 带会话复扫登录后可访问的页面（可达性实测 +
+						// 登录后新面参数级 DAST）。此前命中就结束：登录之后的页面
+						// 匿名态第一次扫描根本看不到。失败隔离在 runPostLoginScan 内，
+						// 任何异常都只落 extras["post_login"].note。
+						if len(hits) > 0 && !cancelled() {
+							onProgress(90, "带会话复扫登录后可访问页面…")
+							live.setPhase("postlogin", "登录后复扫")
+							safePostLogin(e, cfg, opts, baseURL, lf.URL, hits[0], home.Status,
+								client, emit, res, col, cancelled)
+						}
+					}
+				}
+				// 基础认证弱口令：目录探测发现的 401 路径 + 入口本身 401
+				// （Basic 认证站点首页就 401，此前不在目录命中里，整站爆破不到）
+				var urls401 []string
+				if home.Status == http.StatusUnauthorized {
+					urls401 = append(urls401, home.FinalURL)
+				}
+				for _, h := range dirHits {
+					if h.Status == 401 {
+						urls401 = append(urls401, h.URL)
+						if len(urls401) >= 3 {
+							break
+						}
+					}
+				}
+				if len(urls401) > 0 {
+					onProgress(89, "基础认证弱口令审计…")
+					for _, h := range loginbrute.BasicAuthBrute(client, urls401, users, pwds,
+						cfg.LoginBrute.MaxTries, cfg.LoginBrute.IntervalMS, nil) {
+						res.Verified = append(res.Verified, verifiedMap(map[string]any{
+							"check": "weak-basic-auth", "title": "基础认证弱口令",
+							"severity": "high", "url": h.URL,
+							"evidence": "用户 " + h.User + " 弱口令命中",
+							"advice":   "改用强口令并禁用 HTTP Basic；启用登录失败限制",
+							"src":      "weak", "type": h.Type,
+						}))
+						// P7：弱口令命中 → priv_change（mechanism=credential）。
+						if col != nil {
+							col.addWeakCredential(h)
+						}
+					}
 				}
 			}()
-			users := loginbrute.LoadList(
-				wordlistPath(cfg, "weak_users.txt"), cfg.LoginBrute.MaxUsers)
-			pwds := loginbrute.LoadList(
-				wordlistPath(cfg, "weak_passwords.txt"), cfg.LoginBrute.MaxPasswords)
-			// 表单弱口令：爬取阶段发现的登录表单（DVWA/pikachu 这类弱口令
-			// 靶场的入口就在表单里）。此前只做 HTTP Basic 401 审计，
-			// 表单口令完全没覆盖——这是「登录爆破未识别 DVWA 表单」的根因。
-			// 登录页一个表单都没有时（SPA 受控组件、登录接口藏在 bundle 里），
-			// 仍把首页交给弱口令审计：Brute 会在解析不到表单时走「登录请求
-			// 自动识别」（脚本字面量/游离密码框/常见登录路径 + 错误凭据探测确认）。
-			if len(loginForms) == 0 {
-				loginForms = append(loginForms, loginFormEntry{URL: home.FinalURL})
-			}
-			if len(loginForms) > 0 {
-				onProgress(89, "登录表单弱口令审计…")
-				seenLogin := map[string]bool{}
-				for _, lf := range loginForms {
-					if seenLogin[lf.URL] {
-						continue // 同一提交地址只审计一次（多页登记会重复打）
-					}
-					seenLogin[lf.URL] = true
-					if cancelled() {
-						break
-					}
-					// 验证码接线：配了 ddddocr sidecar 地址才启用识别；
-					// 每次尝试前重取验证码图（旧码提交后即失效）。
-					capType, ocrURL := "none", ""
-					fetchImg := func(string) ([]byte, error) { return nil, errNoImageChannel }
-					if cfg.LoginBrute.CaptchaOCRURL != "" {
-						capType = cfg.LoginBrute.CaptchaType
-						if capType == "" {
-							capType = "digits"
-						}
-						ocrURL = cfg.LoginBrute.CaptchaOCRURL
-						fetchImg = imageFetcher(client)
-					}
-					hits, lerr := loginbrute.Brute(postFormPoster{client}, loginbrute.Options{
-						PageURL:     lf.URL,
-						Users:       users,
-						Passwords:   pwds,
-						MaxTries:    cfg.LoginBrute.MaxTries,
-						IntervalMS:  cfg.LoginBrute.IntervalMS,
-						CaptchaType: capType,
-						OCRURL:      ocrURL,
-						FetchImage:  fetchImg,
-						AllowHosts:  cfg.Scan.AllowHosts,
-						// 自动识别日志走事件流：扫完想回看「为什么这个站点
-						// 认到了/没认到登录请求」，只有进度行是不够的。
-						OnDiscover: func(line string) { emit("login", "登录请求识别："+line) },
-					}, nil)
-					if lerr != nil {
-						// 无表单 / 验证码页 / 自动识别也没认到端点：写进事件流，
-						// 否则「登录爆破识别不到登录框」只剩一句静默跳过。
-						emit("login", "登录爆破跳过 "+lf.URL+"："+lerr.Error())
-						continue
-					}
-					for _, h := range hits {
-						res.Verified = append(res.Verified, verifiedMap(map[string]any{
-							"check": "weak-login-form", "title": "登录表单弱口令",
-							"severity": "high", "url": h.URL,
-							"evidence": "用户 " + h.User + " / 口令 " + strings.Repeat("*", len(h.Password)) + " 登录成功",
-							"advice":   "改用强口令并启用登录失败限制 / 多因素认证",
-							"src":      "weak", "type": "login-form",
-						}))
-						if col != nil {
-							col.addWeakCredential(loginbrute.Hit{Type: "login-form",
-								User: h.User, Password: h.Password, URL: h.URL})
-						}
-					}
-					// 命中弱口令 → 带会话复扫登录后可访问的页面（可达性实测 +
-					// 登录后新面参数级 DAST）。此前命中就结束：登录之后的页面
-					// 匿名态第一次扫描根本看不到。失败隔离在 runPostLoginScan 内，
-					// 任何异常都只落 extras["post_login"].note。
-					if len(hits) > 0 && !cancelled() {
-						onProgress(90, "带会话复扫登录后可访问页面…")
-						live.setPhase("postlogin", "登录后复扫")
-						safePostLogin(e, cfg, opts, baseURL, lf.URL, hits[0], home.Status,
-							client, emit, res, col, cancelled)
-					}
-				}
-			}
-			// 基础认证弱口令：目录探测发现的 401 路径 + 入口本身 401
-			// （Basic 认证站点首页就 401，此前不在目录命中里，整站爆破不到）
-			var urls401 []string
-			if home.Status == http.StatusUnauthorized {
-				urls401 = append(urls401, home.FinalURL)
-			}
-			for _, h := range dirHits {
-				if h.Status == 401 {
-					urls401 = append(urls401, h.URL)
-					if len(urls401) >= 3 {
-						break
-					}
-				}
-			}
-			if len(urls401) > 0 {
-				onProgress(89, "基础认证弱口令审计…")
-				for _, h := range loginbrute.BasicAuthBrute(client, urls401, users, pwds,
-					cfg.LoginBrute.MaxTries, cfg.LoginBrute.IntervalMS, nil) {
-					res.Verified = append(res.Verified, verifiedMap(map[string]any{
-						"check": "weak-basic-auth", "title": "基础认证弱口令",
-						"severity": "high", "url": h.URL,
-						"evidence": "用户 " + h.User + " 弱口令命中",
-						"advice":   "改用强口令并禁用 HTTP Basic；启用登录失败限制",
-						"src":      "weak", "type": h.Type,
-					}))
-					// P7：弱口令命中 → priv_change（mechanism=credential）。
-					if col != nil {
-						col.addWeakCredential(h)
-					}
-				}
-			}
-		}()
+		}
 		diag.end("modules", dtMod, dsMod, 0)
 	}
 

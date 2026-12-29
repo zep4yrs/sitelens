@@ -103,6 +103,7 @@ func scanFlowTimeout() time.Duration {
 
 func TestScanJobFlow(t *testing.T) {
 	s, api := newServer(t)
+	allowLocalServer(t, s)
 	// 找目标假站地址：起一个
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -196,7 +197,8 @@ func TestScanJobFlow(t *testing.T) {
 }
 
 func TestBatchFlow(t *testing.T) {
-	_, api := newServer(t)
+	s, api := newServer(t)
+	allowLocalServer(t, s)
 	// 两个目标：自身 API 站点（存活）+ 一个必然失败的保留域名
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		strings.NewReader(targetHTML).WriteTo(w)

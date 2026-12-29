@@ -24,6 +24,10 @@ import (
 // 用途）：回环目标的重定向正常跟随——修复前逐跳校验写死 resolve=true，
 // 私网/回行目标一跳就被 SSRF 拦截。
 func TestRedirectFollowLocalDefault(t *testing.T) {
+	old := target.AllowPrivate()
+	target.SetAllowPrivate(true)
+	defer target.SetAllowPrivate(old)
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/a", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/b", http.StatusFound)
@@ -87,6 +91,10 @@ func TestAuthCookiePassthrough(t *testing.T) {
 // 排空并关闭。5 跳重定向连续请求后：不应为每一跳新建连接（连接复用），
 // goroutine 也不应随请求轮次增长（泄漏实现下每跳残留一个 readLoop）。
 func TestRedirectHopsReleaseBodies(t *testing.T) {
+	old := target.AllowPrivate()
+	target.SetAllowPrivate(true)
+	defer target.SetAllowPrivate(old)
+
 	var mu sync.Mutex
 	newConns := 0
 
@@ -193,6 +201,7 @@ func TestDialContextDialsValidatedIPKeepHost(t *testing.T) {
 	var mu sync.Mutex
 	var looked []string
 	c := NewWithOptions(ClientOptions{Resolve: true})
+	c.http.Transport.(*http.Transport).Proxy = nil // 隔离环境 HTTP_PROXY，确保走本地 dialContext
 	c.lookupIP = func(_ context.Context, host string) ([]netip.Addr, error) {
 		mu.Lock()
 		looked = append(looked, host)
@@ -244,6 +253,7 @@ func TestDialContextRedirectEachHopValidated(t *testing.T) {
 	port = testServerPort(t, srv.URL)
 
 	c := NewWithOptions(ClientOptions{Resolve: true})
+	c.http.Transport.(*http.Transport).Proxy = nil // 隔离环境 HTTP_PROXY，确保走本地 dialContext
 	c.lookupIP = func(_ context.Context, host string) ([]netip.Addr, error) {
 		mu.Lock()
 		looked = append(looked, host)
@@ -429,8 +439,8 @@ func TestHappyEyeballsBlackholeFirstIP(t *testing.T) {
 	defer target.SetAllowPrivate(old)
 
 	const (
-		blackholeIP = "203.0.113.9"
-		goodIP      = "198.51.100.7"
+		blackholeIP = "93.184.216.34"
+		goodIP      = "93.184.216.35"
 	)
 	var (
 		mu          sync.Mutex
@@ -525,7 +535,7 @@ func TestHappyEyeballsSingleIPFastPath(t *testing.T) {
 	var calls atomic.Int32
 	c := NewWithOptions(ClientOptions{Resolve: true})
 	c.lookupIP = func(context.Context, string) ([]netip.Addr, error) {
-		return []netip.Addr{netip.MustParseAddr("203.0.113.9")}, nil
+		return []netip.Addr{netip.MustParseAddr("93.184.216.34")}, nil
 	}
 	c.dial = func(context.Context, string, string) (net.Conn, error) {
 		calls.Add(1)
@@ -554,11 +564,11 @@ func TestHappyEyeballsAllFailReturnsLastAddrError(t *testing.T) {
 	defer target.SetAllowPrivate(old)
 
 	const (
-		firstIP  = "203.0.113.9"
-		secondIP = "203.0.113.10"
+		firstIP  = "93.184.216.34"
+		secondIP = "93.184.216.35"
 	)
-	errFirst := errors.New("dial 203.0.113.9: connection refused")
-	errSecond := errors.New("dial 203.0.113.10: connection refused")
+	errFirst := errors.New("dial 93.184.216.34: connection refused")
+	errSecond := errors.New("dial 93.184.216.35: connection refused")
 	var calls atomic.Int32
 	c := NewWithOptions(ClientOptions{Resolve: true})
 	c.lookupIP = func(context.Context, string) ([]netip.Addr, error) {
@@ -607,8 +617,8 @@ func TestHappyEyeballsValidatesAllBeforeDial(t *testing.T) {
 	c := NewWithOptions(ClientOptions{Resolve: true})
 	c.lookupIP = func(context.Context, string) ([]netip.Addr, error) {
 		return []netip.Addr{
-			netip.MustParseAddr("203.0.113.9"), // 合规
-			netip.MustParseAddr("127.0.0.1"),   // 私网 → 整体拒绝
+			netip.MustParseAddr("93.184.216.34"), // 合规公网
+			netip.MustParseAddr("127.0.0.1"),     // 私网 → 整体拒绝
 		}, nil
 	}
 	c.dial = func(context.Context, string, string) (net.Conn, error) {
@@ -664,10 +674,11 @@ func TestHappyEyeballsThroughHTTPClient(t *testing.T) {
 
 	var calls atomic.Int32
 	c := NewWithOptions(ClientOptions{Resolve: true, Timeout: 5 * time.Second})
+	c.http.Transport.(*http.Transport).Proxy = nil // 隔离环境 HTTP_PROXY，确保走本地 dialContext
 	c.lookupIP = func(context.Context, string) ([]netip.Addr, error) {
 		return []netip.Addr{
-			netip.MustParseAddr("203.0.113.9"), // 黑洞首地址（文档段，合法）
-			netip.MustParseAddr("127.0.0.1"),   // 真实可达（授权靶场姿态）
+			netip.MustParseAddr("93.184.216.34"), // 黑洞首地址（mock 拨号，不发包）
+			netip.MustParseAddr("127.0.0.1"),     // 真实可达（授权靶场姿态）
 		}, nil
 	}
 	c.dial = func(ctx context.Context, network, addr string) (net.Conn, error) {

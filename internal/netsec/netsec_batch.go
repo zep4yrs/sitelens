@@ -5,6 +5,7 @@
 package netsec
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"sort"
@@ -14,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"cnb.cool/feng-qiao/sitelens/internal/target"
 	"cnb.cool/feng-qiao/sitelens/internal/textx"
 )
 
@@ -107,10 +109,12 @@ func CheckPorts(host string, ports []int, timeout time.Duration) []Finding {
 	return hits
 }
 
-// probePort 单端口探测：TCP connect + 被动 banner（≤256B，不写任何数据）。
+// probePort 单端口探测：经 SafeDialContext 做 DNS 固定 TCP connect + 被动 banner（≤256B，不写任何数据）。
 func probePort(host string, port int, timeout time.Duration) *Finding {
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
-	conn, err := net.DialTimeout("tcp", addr, timeout)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	conn, err := target.SafeDialContext(timeout)(ctx, "tcp", addr)
 	if err != nil {
 		return nil
 	}
@@ -180,6 +184,9 @@ func CheckHost(host string, port int, mailCheck bool) []Finding {
 	}
 	if port <= 0 || port > 65535 {
 		port = 443
+	}
+	if err := target.ValidateHostPort("tcp", host, port, true); err != nil {
+		return nil
 	}
 	var hits []Finding
 	hits = append(hits, CheckTLS(host, port)...)

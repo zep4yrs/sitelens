@@ -9,7 +9,8 @@ import (
 
 // TestProofAPIPlanEndToEnd：真实扫描（graph=true）→ 创建目标 → 只读规划 → 链/路径查询。
 func TestProofAPIPlanEndToEnd(t *testing.T) {
-	_, api := newServer(t)
+	s, api := newServer(t)
+	allowLocalServer(t, s)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `<html><head><title>P</title></head>

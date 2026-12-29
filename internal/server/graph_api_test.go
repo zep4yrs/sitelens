@@ -11,7 +11,8 @@ import (
 
 // TestGraphAPIEndToEnd：真实扫描（graph=true）→ 图 API 三个端点。
 func TestGraphAPIEndToEnd(t *testing.T) {
-	_, api := newServer(t)
+	s, api := newServer(t)
+	allowLocalServer(t, s)
 
 	// 目标假站：带参链接，让扫描有入口点。
 	mux := http.NewServeMux()
@@ -91,7 +92,8 @@ func TestGraphAPIEndToEnd(t *testing.T) {
 
 // TestGraphAPINotCollected：未开 graph 的扫描 → 404 且提示未收集。
 func TestGraphAPINotCollected(t *testing.T) {
-	_, api := newServer(t)
+	s, api := newServer(t)
+	allowLocalServer(t, s)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `<html><body>plain</body></html>`)

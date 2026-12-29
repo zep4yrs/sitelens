@@ -44,6 +44,7 @@ func okHandler(w http.ResponseWriter, _ *http.Request) {
 }
 
 func TestCheckHTTP2H2CEnabled(t *testing.T) {
+	allowLocalInTest(t)
 	srv := httptest.NewServer(http.HandlerFunc(h2cAcceptHandler))
 	defer srv.Close()
 	fs, err := CheckHTTP2(context.Background(), srv.URL, Options{})
@@ -59,6 +60,7 @@ func TestCheckHTTP2H2CEnabled(t *testing.T) {
 }
 
 func TestCheckHTTP2H2CRequired(t *testing.T) {
+	allowLocalInTest(t)
 	srv := httptest.NewServer(http.HandlerFunc(h2cRequiredHandler))
 	defer srv.Close()
 	fs, err := CheckHTTP2(context.Background(), srv.URL, Options{})
@@ -71,6 +73,7 @@ func TestCheckHTTP2H2CRequired(t *testing.T) {
 }
 
 func TestCheckHTTP2NoH2C(t *testing.T) {
+	allowLocalInTest(t)
 	srv := httptest.NewServer(http.HandlerFunc(okHandler))
 	defer srv.Close()
 	fs, err := CheckHTTP2(context.Background(), srv.URL, Options{})
@@ -87,6 +90,7 @@ func TestCheckHTTP2NoH2C(t *testing.T) {
 }
 
 func TestCheckHTTP2TLSH1Only(t *testing.T) {
+	allowLocalInTest(t)
 	srv := httptest.NewTLSServer(http.HandlerFunc(okHandler))
 	defer srv.Close()
 	fs, err := CheckHTTP2(context.Background(), srv.URL, Options{Insecure: true, Timeout: 3 * time.Second})
@@ -99,6 +103,7 @@ func TestCheckHTTP2TLSH1Only(t *testing.T) {
 }
 
 func TestCheckHTTP2TLSALPN(t *testing.T) {
+	allowLocalInTest(t)
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(okHandler))
 	srv.EnableHTTP2 = true
 	srv.StartTLS()

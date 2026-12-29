@@ -150,6 +150,7 @@ func TestScanUsesEntryConfigSnapshot(t *testing.T) {
 
 	newCfg := func(pagesRetained int) *config.Config {
 		c := config.Default()
+		c.Target.AllowPrivate = true
 		c.Scan.Resolve = false // 允许 127.0.0.1 夹具
 		c.Scan.RateIntervalMS = 0
 		c.Crawler.MaxPages = 4

@@ -13,6 +13,7 @@ import (
 // 此前 CheckHTTP 用裸 http.Client 自动跟随，被扫站点一个 302 就能让本服务
 // 去请求内网/云元数据端点（绕过 target.Validate）。
 func TestCheckHTTPCrossHostRedirectNotFollowed(t *testing.T) {
+	allowLocalInTest(t)
 	var hit int32
 	internal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		atomic.AddInt32(&hit, 1)

@@ -15,6 +15,13 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"cnb.cool/feng-qiao/sitelens/internal/target"
+)
+
+const (
+	maxHTTP1HeaderBytes = 64 << 10 // 响应头总读取上限（防恶意服务端无限发送耗尽内存）
+	maxHTTP1Headers     = 256      // 最大响应头行数
 )
 
 // dialHTTP1 建立到目标的一次 TCP/TLS 连接（ws/wss 分别按 http/https 处理），
@@ -30,8 +37,7 @@ func dialHTTP1(ctx context.Context, u *url.URL, opts Options) (net.Conn, *bufio.
 			addr = net.JoinHostPort(u.Hostname(), "443")
 		}
 	}
-	d := &net.Dialer{Timeout: opts.timeout()}
-	conn, err := d.DialContext(ctx, "tcp", addr)
+	conn, err := target.SafeDialContext(opts.timeout())(ctx, "tcp", addr)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -48,9 +54,9 @@ func dialHTTP1(ctx context.Context, u *url.URL, opts Options) (net.Conn, *bufio.
 			_ = conn.Close()
 			return nil, nil, err
 		}
-		return tc, bufio.NewReader(tc), nil
+		return tc, bufio.NewReader(io.LimitReader(tc, maxHTTP1HeaderBytes)), nil
 	default:
-		return conn, bufio.NewReader(conn), nil
+		return conn, bufio.NewReader(io.LimitReader(conn, maxHTTP1HeaderBytes)), nil
 	}
 }
 
@@ -94,14 +100,14 @@ func readHTTP1Response(r *bufio.Reader) (int, http.Header, error) {
 		return 0, nil, fmt.Errorf("非法状态码：%q", strings.TrimSpace(line))
 	}
 	hdr := http.Header{}
-	for {
+	for count := 0; count < maxHTTP1Headers; count++ {
 		line, err = r.ReadString('\n')
 		if err != nil {
 			return 0, nil, fmt.Errorf("读取响应头失败：%w", err)
 		}
 		line = strings.TrimRight(line, "\r\n")
 		if line == "" {
-			break
+			return status, hdr, nil
 		}
 		k, v, ok := strings.Cut(line, ":")
 		if !ok || strings.TrimSpace(k) == "" {
@@ -109,5 +115,5 @@ func readHTTP1Response(r *bufio.Reader) (int, http.Header, error) {
 		}
 		hdr.Add(strings.TrimSpace(k), strings.TrimSpace(v))
 	}
-	return status, hdr, nil
+	return 0, nil, fmt.Errorf("响应头行数超过上限（>%d）", maxHTTP1Headers)
 }

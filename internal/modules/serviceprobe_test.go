@@ -8,9 +8,14 @@ import (
 	"time"
 
 	"cnb.cool/feng-qiao/sitelens/internal/intel"
+	"cnb.cool/feng-qiao/sitelens/internal/target"
 )
 
 func TestServiceProbeMatchesBanner(t *testing.T) {
+	old := target.AllowPrivate()
+	target.SetAllowPrivate(true)
+	t.Cleanup(func() { target.SetAllowPrivate(old) })
+
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -42,6 +47,10 @@ func TestServiceProbeMatchesBanner(t *testing.T) {
 }
 
 func TestServiceProbeNoBanner(t *testing.T) {
+	old := target.AllowPrivate()
+	target.SetAllowPrivate(true)
+	t.Cleanup(func() { target.SetAllowPrivate(old) })
+
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -97,5 +106,43 @@ func TestFPMatcherHotReload(t *testing.T) {
 	}
 	if s := m.compile(new)[0].findString("SSH-2.0-OldSSH-1"); s != "" {
 		t.Fatal("旧规则不应残留")
+	}
+}
+
+// TestServiceProbeBlocksPrivateWhenDisallowed 验证 allow_private=false 时
+// grabBanner 经 SafeDialContext 拦截回环目标，零连接发往本地监听。
+func TestServiceProbeBlocksPrivateWhenDisallowed(t *testing.T) {
+	old := target.AllowPrivate()
+	target.SetAllowPrivate(false)
+	t.Cleanup(func() { target.SetAllowPrivate(old) })
+
+	var accepted atomic.Int32
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			conn, aerr := ln.Accept()
+			if aerr != nil {
+				return
+			}
+			accepted.Add(1)
+			_, _ = fmt.Fprintf(conn, "SSH-2.0-OpenSSH_8.9p1\r\n")
+			_ = conn.Close()
+		}
+	}()
+
+	rows := []intel.ServiceFPRow{
+		{Service: "ssh", Pattern: `^SSH-\d\.\d`, Product: "OpenSSH", Version: "8.9"},
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	hits := ServiceProbe("127.0.0.1", rows, []int{port}, 500, 1, nil, nil)
+	if len(hits) != 0 {
+		t.Fatalf("allow_private=false 时不应探测回环服务: %+v", hits)
+	}
+	if n := accepted.Load(); n != 0 {
+		t.Fatalf("被拦截回环监听不应收到连接，实际 %d", n)
 	}
 }

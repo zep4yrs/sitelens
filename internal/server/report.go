@@ -143,9 +143,23 @@ func htmlReport(rec *store.ScanRecord) string {
 	return offlinereport.Render(d)
 }
 
-// mdCell Markdown 表格单元格转义：竖线会断列。
+// mdCell Markdown 表格单元格转义：竖线断列、换行断行、尖括号防 HTML/脚本注入。
 func mdCell(s string) string {
-	return strings.ReplaceAll(s, "|", "\\|")
+	s = strings.ReplaceAll(s, "\r\n", " ")
+	s = strings.ReplaceAll(s, "\n", " ")
+	s = strings.ReplaceAll(s, "\r", " ")
+	s = strings.ReplaceAll(s, "|", `\|`)
+	s = strings.ReplaceAll(s, "<", "&lt;")
+	s = strings.ReplaceAll(s, ">", "&gt;")
+	return s
+}
+
+func maskURLs(urls []string) []string {
+	out := make([]string, len(urls))
+	for i, u := range urls {
+		out[i] = maskUserinfo(u)
+	}
+	return out
 }
 
 // markdownReport Markdown 报告（/api/export/{id}?fmt=md）：结构与 htmlReport
@@ -153,7 +167,7 @@ func mdCell(s string) string {
 func markdownReport(rec *store.ScanRecord) string {
 	var b strings.Builder
 	b.WriteString("# SiteLens 扫描报告\n\n")
-	b.WriteString("- 目标：" + mdCell(rec.URL) + "（" + mdCell(rec.Host) + "）\n")
+	b.WriteString("- 目标：" + mdCell(maskUserinfo(rec.URL)) + "（" + mdCell(rec.Host) + "）\n")
 	b.WriteString("- 扫描时间：" + rec.ScannedAt + "｜耗时 " + strconv.FormatFloat(rec.Duration, 'f', 2, 64) + "s\n")
 	b.WriteString("- 标题：" + mdCell(rec.Title) + "｜HTTP " + strconv.Itoa(rec.Status) + "\n")
 	sec := rec.SecurityGrade
@@ -196,7 +210,7 @@ func markdownReport(rec *store.ScanRecord) string {
 			b.WriteString("| 严重度 | 来源 | 标题 | URL | 证据 | 建议 |\n|---|---|---|---|---|---|\n")
 			for _, g := range rows {
 				b.WriteString("| " + sevClass(g.Severity) + " | " + mdCell(g.srcSummary()) + " | " + mdCell(g.Title) +
-					" | " + mdCell(strings.Join(g.URLs, " ")) + " | " + mdCell(strings.Join(g.Evidence, "；")) +
+					" | " + mdCell(strings.Join(maskURLs(g.URLs), " ")) + " | " + mdCell(strings.Join(g.Evidence, "；")) +
 					" | " + mdCell(g.Advice) + " |\n")
 			}
 			b.WriteString("\n")
@@ -213,7 +227,7 @@ func markdownReport(rec *store.ScanRecord) string {
 			u, _ := v["url"].(string)
 			ev, _ := v["evidence"].(string)
 			ad, _ := v["advice"].(string)
-			b.WriteString("| " + sevClass(sev) + " | " + mdCell(tit) + " | " + mdCell(u) + " | " + mdCell(ev) + " | " + mdCell(ad) + " |\n")
+			b.WriteString("| " + sevClass(sev) + " | " + mdCell(tit) + " | " + mdCell(maskUserinfo(u)) + " | " + mdCell(ev) + " | " + mdCell(ad) + " |\n")
 		}
 		b.WriteString("\n")
 	}

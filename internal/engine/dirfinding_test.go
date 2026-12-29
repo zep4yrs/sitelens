@@ -42,6 +42,7 @@ func dirFindingSite(t *testing.T) *httptest.Server {
 func TestDirFindingsEnterVerified(t *testing.T) {
 	srv := dirFindingSite(t)
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false
 	cfg.Scan.RateIntervalMS = 0
 	cfg.Crawler.MaxPages = 8
@@ -132,6 +133,7 @@ func TestDirScanCatchAllNotVerified(t *testing.T) {
 	defer srv.Close()
 
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false
 	cfg.Scan.RateIntervalMS = 0
 	cfg.Crawler.MaxPages = 4

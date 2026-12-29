@@ -38,6 +38,7 @@ func scanWithGraph(t *testing.T, opts Options) *Result {
 	t.Helper()
 	srv := graphSite(t)
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false
 	cfg.Scan.RateIntervalMS = 0
 	cfg.DAST.MaxParams = 4
@@ -53,6 +54,7 @@ func scanWithGraph(t *testing.T, opts Options) *Result {
 func TestGraphDisabledByDefault(t *testing.T) {
 	srv := graphSite(t)
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false
 	cfg.Scan.RateIntervalMS = 0
 	e := New(cfg, nil, nil)
@@ -98,6 +100,7 @@ func TestGraphOptInPopulates(t *testing.T) {
 func TestGraphVerifiedParity(t *testing.T) {
 	srv := graphSite(t)
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false
 	cfg.Scan.RateIntervalMS = 0
 	cfg.DAST.MaxParams = 4
@@ -276,6 +279,7 @@ func TestGraphCWEAttachment(t *testing.T) {
 func TestGraphStableAcrossRescans(t *testing.T) {
 	srv := graphSite(t)
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false
 	cfg.Scan.RateIntervalMS = 0
 	cfg.DAST.MaxParams = 4
