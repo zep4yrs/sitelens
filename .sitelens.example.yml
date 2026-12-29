@@ -111,10 +111,12 @@ oob:                         # 出带回调（SSRF/盲 XSS/XXE 外发）——�
   max_probes: 12             # 单扫描探测参数上限
 
 loginbrute:                  # 仅限授权目标；前端需勾选授权确认
-  max_tries: 1000
-  max_users: 20
-  max_passwords: 200
-  interval_ms: 100
+  max_tries: 5000
+  max_users: 50
+  max_passwords: 1000
+  interval_ms: 100           # 尝试间隔（毫秒）；再低也被 100ms / 10 req/s 代码硬下限卡住
+  max_per_user: 20           # 护栏：同一用户名最多试 20 个口令（调大更容易把真实账号打锁）
+  max_consecutive_fails: 1000 # 护栏：连续失败 1000 次即停止并给原因（锁号/429/403 信号立即停）
   captcha_ocr_url: ""        # ddddocr sidecar（python tools/ocr_server.py），
                              # 空 = 验证码表单不做口令爆破（侧信道通道仍跑）
   captcha_type: digits       # 验证码形态 digits | calc（配了 OCR 才生效）

@@ -68,10 +68,15 @@ func TestSettingsExposeLoginBruteSection(t *testing.T) {
 	if !ok {
 		t.Fatalf("响应缺 loginbrute 段（设置页登录爆破配置无从回填）：%v", body)
 	}
-	// 默认值来自 config.Default()（max_tries 1000 / max_users 20 / max_passwords 200 / interval 100）
-	if lb["max_tries"] != float64(1000) || lb["max_users"] != float64(20) ||
-		lb["max_passwords"] != float64(200) || lb["interval_ms"] != float64(100) {
+	// 默认值来自 config.Default()（#107 后续放开：5000/50/1000/100 + 护栏 20/1000）
+	if lb["max_tries"] != float64(5000) || lb["max_users"] != float64(50) ||
+		lb["max_passwords"] != float64(1000) || lb["interval_ms"] != float64(100) {
 		t.Fatalf("loginbrute 默认值不符：%v", lb)
+	}
+	// 护栏项要能被设置页读到（用户看得见才会去调；缺了就是「页面上看不到
+	// 每账号上限，只能猜」）。
+	if lb["max_per_user"] != float64(20) || lb["max_consecutive_fails"] != float64(1000) {
+		t.Fatalf("loginbrute 护栏默认值不符：%v", lb)
 	}
 	if _, ok := lb["captcha_replay"]; !ok {
 		t.Fatalf("loginbrute 段缺 captcha_replay：%v", lb)
@@ -86,6 +91,7 @@ func TestSettingsSaveLoginBruteHotApplies(t *testing.T) {
 	s, api := newServer(t)
 	body := lbSettingsBody(t, map[string]any{
 		"max_tries": 66, "max_users": 3, "max_passwords": 12, "interval_ms": 250,
+		"max_per_user": 7, "max_consecutive_fails": 15,
 		"captcha_ocr_url": " http://127.0.0.1:9898 ", "captcha_type": "calc",
 		"captcha_replay": false,
 	})
@@ -96,6 +102,9 @@ func TestSettingsSaveLoginBruteHotApplies(t *testing.T) {
 	if cfg.LoginBrute.MaxTries != 66 || cfg.LoginBrute.MaxUsers != 3 ||
 		cfg.LoginBrute.MaxPasswords != 12 || cfg.LoginBrute.IntervalMS != 250 {
 		t.Fatalf("loginbrute 数值未热生效：%+v", cfg.LoginBrute)
+	}
+	if cfg.LoginBrute.MaxPerUser != 7 || cfg.LoginBrute.MaxConsecutiveFails != 15 {
+		t.Fatalf("loginbrute 护栏未热生效：%+v", cfg.LoginBrute)
 	}
 	if cfg.LoginBrute.CaptchaOCRURL != "http://127.0.0.1:9898" ||
 		cfg.LoginBrute.CaptchaType != "calc" || cfg.LoginBrute.CaptchaReplay {
@@ -110,7 +119,8 @@ func TestSettingsSaveLoginBruteHotApplies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"max_tries: 66", "max_passwords: 12", "captcha_type: calc"} {
+	for _, want := range []string{"max_tries: 66", "max_passwords: 12", "captcha_type: calc",
+		"max_per_user: 7", "max_consecutive_fails: 15"} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("yml 未写回 %q：\n%s", want, raw)
 		}
@@ -123,6 +133,8 @@ func TestSettingsRejectsBadLoginBruteValues(t *testing.T) {
 		"max_tries 超上限":      {"max_tries": 99999},
 		"max_users 负数":       {"max_users": -1},
 		"interval_ms 负数":     {"interval_ms": -5},
+		"max_per_user 超上限":   {"max_per_user": 999},
+		"连续失败阈值超上限":          {"max_consecutive_fails": 99999},
 		"captcha_type 非法":    {"captcha_type": "ocr-magic"},
 		"captcha_ocr_url 非法": {"captcha_ocr_url": "file:///etc/passwd"},
 	} {
@@ -273,5 +285,35 @@ func TestNormalizeWordlistKeepsOrderAndDedupes(t *testing.T) {
 	items, truncated = normalizeWordlist("a\nb\nc\n", 2)
 	if !truncated || len(items) != 2 {
 		t.Fatalf("超限应截断并标记：%v %v", items, truncated)
+	}
+}
+
+// TestLoginBruteDefaultsRoundTripFromGet 设置页「GET → 原样回传」必须 200：
+// 默认值一旦高出 validateLoginBrute 的范围，页面一保存就 400（高级设置白名单
+// 那边踩过同一个坑）。新默认 5000/50/1000/50/20/100 都要能原样回传。
+func TestLoginBruteDefaultsRoundTripFromGet(t *testing.T) {
+	s, api := newServer(t)
+	code, body := getJSON(t, api.URL+"/api/settings")
+	if code != 200 {
+		t.Fatalf("GET /api/settings = %d", code)
+	}
+	lb, ok := body["loginbrute"].(map[string]any)
+	if !ok {
+		t.Fatalf("响应缺 loginbrute 段：%v", body)
+	}
+	// 只挖 GET 回来的那一份（回传 settingsBody 的其它键不在这里测）。
+	for _, k := range []string{"max_tries", "max_users", "max_passwords", "interval_ms",
+		"max_per_user", "max_consecutive_fails", "captcha_ocr_url", "captcha_type", "captcha_replay"} {
+		if _, exist := lb[k]; !exist {
+			t.Fatalf("loginbrute 段缺 %s，页面无法回填：%v", k, lb)
+		}
+	}
+	if code, resp := putJSONReq(t, api.URL+"/api/settings", lbSettingsBody(t, lb)); code != 200 {
+		t.Fatalf("GET 到的 loginbrute 段原样回传应 200，实际 %d: %v", code, resp)
+	}
+	cfg := s.cfgSnap()
+	if cfg.LoginBrute.MaxTries != 5000 || cfg.LoginBrute.MaxPerUser != 20 ||
+		cfg.LoginBrute.MaxConsecutiveFails != 1000 {
+		t.Fatalf("原样回传后默认值被改动：%+v", cfg.LoginBrute)
 	}
 }

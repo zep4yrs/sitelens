@@ -25,8 +25,12 @@
   前端强度档位（fast/std/deep/full/exhaustive）同步放大一档。
 - **源码审计**：`audit.max_files` 800→5000、`max_file_kb` 512→8192、`max_archive_mb` 20→100、
   `max_findings_per_rule` 50→500（前几轮白盒 SQL 发现被 50 条截断过）。
-- **登录爆破**：`max_tries` 400→1000、`max_users` 8→20、`max_passwords` 50→200、`interval_ms` 150→100；
-  每账号尝试上限（3 次）与连续失败阈值（5 次）护栏**不动**。
+- **登录爆破**：`max_tries` 400→5000、`max_users` 8→50、`max_passwords` 50→1000、`interval_ms` 150→100
+  （100ms 已是 httpx 客户端「100ms / 10 req/s」代码硬下限，再低发不出去）；
+  两个护栏默认值同步放开一档并**变成可配置**：每账号尝试上限 3→20（`loginbrute.max_per_user`）、
+  连续失败阈值 5→1000（`loginbrute.max_consecutive_fails`），设置页「登录爆破」段可读可写、热生效。
+  护栏仍在生效（超限即停并给原因），**锁号特征 / 429 / 403 信号照旧一次尝试后就停**，
+  与这两个数字无关；配置层不支持关闭（负值/0 回退默认），库层 `Options` 的负值语义保留给调用方。
 - **其它**：`batch.max_urls` 50→200、`batch.workers` 3→8、`store.max_records` 500→2000、
   `store.archive_keep` 2000→10000、`intel.search_limit` 40→100、`web.history_limit` 50→200、
   `web.history_cap` 200→1000、`crawler.headless_timeout_sec` 20→30、`cvechan` 关联封顶 64→256、

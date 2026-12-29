@@ -103,14 +103,16 @@ func wordlistStateOf(cfg *config.Config, kind string) wordlistState {
 
 // loginbruteState 设置页「登录爆破」段（GET /api/settings 的 loginbrute 键）。
 type loginbruteState struct {
-	MaxTries      int             `json:"max_tries"`
-	MaxUsers      int             `json:"max_users"`
-	MaxPasswords  int             `json:"max_passwords"`
-	IntervalMS    int             `json:"interval_ms"`
-	CaptchaOCRURL string          `json:"captcha_ocr_url"`
-	CaptchaType   string          `json:"captcha_type"`
-	CaptchaReplay bool            `json:"captcha_replay"`
-	Wordlists     []wordlistState `json:"wordlists"`
+	MaxTries            int             `json:"max_tries"`
+	MaxUsers            int             `json:"max_users"`
+	MaxPasswords        int             `json:"max_passwords"`
+	IntervalMS          int             `json:"interval_ms"`
+	MaxPerUser          int             `json:"max_per_user"`
+	MaxConsecutiveFails int             `json:"max_consecutive_fails"`
+	CaptchaOCRURL       string          `json:"captcha_ocr_url"`
+	CaptchaType         string          `json:"captcha_type"`
+	CaptchaReplay       bool            `json:"captcha_replay"`
+	Wordlists           []wordlistState `json:"wordlists"`
 }
 
 // mergeWordlistText 上传内容归一（单独抽出便于单测）。
@@ -122,13 +124,15 @@ func mergeWordlistText(raw string) (out string, n int, truncated bool) {
 // loginbruteSettingsOf 把词表容量与自定义字典结果并入 loginbrute 段。
 func (s *Server) loginbruteStateOf(cfg *config.Config) loginbruteState {
 	return loginbruteState{
-		MaxTries:      cfg.LoginBrute.MaxTries,
-		MaxUsers:      cfg.LoginBrute.MaxUsers,
-		MaxPasswords:  cfg.LoginBrute.MaxPasswords,
-		IntervalMS:    cfg.LoginBrute.IntervalMS,
-		CaptchaOCRURL: cfg.LoginBrute.CaptchaOCRURL,
-		CaptchaType:   cfg.LoginBrute.CaptchaType,
-		CaptchaReplay: cfg.LoginBrute.CaptchaReplay,
+		MaxTries:            cfg.LoginBrute.MaxTries,
+		MaxUsers:            cfg.LoginBrute.MaxUsers,
+		MaxPasswords:        cfg.LoginBrute.MaxPasswords,
+		IntervalMS:          cfg.LoginBrute.IntervalMS,
+		MaxPerUser:          cfg.LoginBrute.MaxPerUser,
+		MaxConsecutiveFails: cfg.LoginBrute.MaxConsecutiveFails,
+		CaptchaOCRURL:       cfg.LoginBrute.CaptchaOCRURL,
+		CaptchaType:         cfg.LoginBrute.CaptchaType,
+		CaptchaReplay:       cfg.LoginBrute.CaptchaReplay,
 		Wordlists: []wordlistState{
 			wordlistStateOf(cfg, config.WordlistKindUsers),
 			wordlistStateOf(cfg, config.WordlistKindPasswords),
@@ -144,8 +148,8 @@ func validateLoginBrute(v settingsConfig) error {
 	}
 	// 该段一旦出现，四个数值项都是必填（0 = 页面上留空，静默沿用旧值会
 	// 让用户以为改成功了）。
-	if lb.MaxTries < 1 || lb.MaxTries > 5000 {
-		return fmt.Errorf("登录爆破总尝试次数应在 1 到 5000 之间")
+	if lb.MaxTries < 1 || lb.MaxTries > 20000 {
+		return fmt.Errorf("登录爆破总尝试次数应在 1 到 20000 之间")
 	}
 	if lb.MaxUsers < 1 || lb.MaxUsers > 500 {
 		return fmt.Errorf("用户名字典截取上限应在 1 到 500 之间")
@@ -155,6 +159,14 @@ func validateLoginBrute(v settingsConfig) error {
 	}
 	if lb.IntervalMS < 1 || lb.IntervalMS > 60000 {
 		return fmt.Errorf("尝试间隔应在 1 到 60000 毫秒之间")
+	}
+	// 两个护栏项是后加的：0 = 本次未提交（老缓存前端/老脚本不带这两个键
+	// 时不能被判成非法），提交了才校验范围。其余四项沿用「必填」口径。
+	if lb.MaxPerUser != 0 && (lb.MaxPerUser < 1 || lb.MaxPerUser > 200) {
+		return fmt.Errorf("每账号尝试上限应在 1 到 200 之间")
+	}
+	if lb.MaxConsecutiveFails != 0 && (lb.MaxConsecutiveFails < 1 || lb.MaxConsecutiveFails > 10000) {
+		return fmt.Errorf("连续失败阈值应在 1 到 10000 之间")
 	}
 	switch strings.ToLower(strings.TrimSpace(lb.CaptchaType)) {
 	case "", "digits", "calc":
@@ -189,6 +201,12 @@ func applyLoginBrute(newCfg *config.Config, lb *loginbrutePatch) {
 	if lb.IntervalMS > 0 {
 		newCfg.LoginBrute.IntervalMS = lb.IntervalMS
 	}
+	if lb.MaxPerUser > 0 {
+		newCfg.LoginBrute.MaxPerUser = lb.MaxPerUser
+	}
+	if lb.MaxConsecutiveFails > 0 {
+		newCfg.LoginBrute.MaxConsecutiveFails = lb.MaxConsecutiveFails
+	}
 	newCfg.LoginBrute.CaptchaOCRURL = strings.TrimSpace(lb.CaptchaOCRURL)
 	newCfg.LoginBrute.CaptchaType = strings.ToLower(strings.TrimSpace(lb.CaptchaType))
 	if lb.CaptchaReplay != nil {
@@ -198,13 +216,15 @@ func applyLoginBrute(newCfg *config.Config, lb *loginbrutePatch) {
 
 // loginbrutePatch 设置页提交的登录爆破段（指针/零值表达「未提交」）。
 type loginbrutePatch struct {
-	MaxTries      int    `json:"max_tries"`
-	MaxUsers      int    `json:"max_users"`
-	MaxPasswords  int    `json:"max_passwords"`
-	IntervalMS    int    `json:"interval_ms"`
-	CaptchaOCRURL string `json:"captcha_ocr_url"`
-	CaptchaType   string `json:"captcha_type"`
-	CaptchaReplay *bool  `json:"captcha_replay,omitempty"`
+	MaxTries            int    `json:"max_tries"`
+	MaxUsers            int    `json:"max_users"`
+	MaxPasswords        int    `json:"max_passwords"`
+	IntervalMS          int    `json:"interval_ms"`
+	MaxPerUser          int    `json:"max_per_user"`
+	MaxConsecutiveFails int    `json:"max_consecutive_fails"`
+	CaptchaOCRURL       string `json:"captcha_ocr_url"`
+	CaptchaType         string `json:"captcha_type"`
+	CaptchaReplay       *bool  `json:"captcha_replay,omitempty"`
 }
 
 // loginbruteYAML 登录爆破段写回 yml 的键值。
@@ -224,6 +244,12 @@ func loginbruteYAML(lb *loginbrutePatch, custom map[string]string) map[string]an
 		}
 		if lb.IntervalMS > 0 {
 			out["interval_ms"] = lb.IntervalMS
+		}
+		if lb.MaxPerUser > 0 {
+			out["max_per_user"] = lb.MaxPerUser
+		}
+		if lb.MaxConsecutiveFails > 0 {
+			out["max_consecutive_fails"] = lb.MaxConsecutiveFails
 		}
 		out["captcha_ocr_url"] = strings.TrimSpace(lb.CaptchaOCRURL)
 		if t := strings.ToLower(strings.TrimSpace(lb.CaptchaType)); t != "" {

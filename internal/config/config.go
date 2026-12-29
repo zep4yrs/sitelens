@@ -272,6 +272,15 @@ type LoginBruteConfig struct {
 	// 而是要求「验证码校验结果被跨步骤复用」——同一次提交在「通过校验」
 	// 与「未通过校验」两个步骤间重放同一凭证。此通道默认开（不需要 OCR）。
 	CaptchaReplay bool `yaml:"captcha_replay"` // 验证码重放（侧信道）探测
+	// MaxPerUser 每账号尝试上限（护栏）：同一用户名最多试的口令数，
+	// 0 = 默认 20。调大换覆盖面，代价是更容易把真实账号打锁；库层
+	// Options.MaxPerUser 传负值可关闭，配置层不支持关闭（负值回退默认）。
+	MaxPerUser int `yaml:"max_per_user"`
+	// MaxConsecutiveFails 连续失败阈值（护栏）：连续失败这么多次即停止并
+	// 给出原因，0 = 默认 1000（对齐默认上限下的最大组合池：
+	// max_users 50 × 每账号 20 次）。库层 Options.MaxConsecutiveFails 传负值可关闭；
+	// 命中锁号特征 / 429 / 403 时无论本阈值如何都立即停止。
+	MaxConsecutiveFails int `yaml:"max_consecutive_fails"`
 	// MaxConcurrent 为保留键：爆破刻意顺序执行（降低触发账户锁定的
 	// 风险），保留键位以兼容历史配置文件，当前版本不消费。
 	MaxConcurrent int `yaml:"max_concurrent"`
@@ -478,8 +487,9 @@ func Default() *Config {
 		},
 		Netsec: NetsecConfig{TLSTimeoutSec: 8, MailCheck: true},
 		LoginBrute: LoginBruteConfig{
-			MaxTries: 1000, MaxUsers: 20, MaxPasswords: 200,
-			IntervalMS: 100, MaxConcurrent: 2, CaptchaReplay: true,
+			MaxTries: 5000, MaxUsers: 50, MaxPasswords: 1000,
+			IntervalMS: 100, MaxPerUser: 20, MaxConsecutiveFails: 1000,
+			MaxConcurrent: 2, CaptchaReplay: true,
 		},
 		Audit: AuditConfig{
 			MaxArchiveMB: 100, MaxFiles: 5000, MaxFileKB: 8192,
@@ -736,6 +746,8 @@ func (c *Config) fillDefaults() {
 	fillInt(&c.LoginBrute.MaxUsers, d.LoginBrute.MaxUsers)
 	fillInt(&c.LoginBrute.MaxPasswords, d.LoginBrute.MaxPasswords)
 	fillInt(&c.LoginBrute.IntervalMS, d.LoginBrute.IntervalMS)
+	fillInt(&c.LoginBrute.MaxPerUser, d.LoginBrute.MaxPerUser)
+	fillInt(&c.LoginBrute.MaxConsecutiveFails, d.LoginBrute.MaxConsecutiveFails)
 	fillInt(&c.LoginBrute.MaxConcurrent, d.LoginBrute.MaxConcurrent)
 
 	fillInt(&c.Audit.MaxArchiveMB, d.Audit.MaxArchiveMB)

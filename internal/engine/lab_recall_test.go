@@ -1,8 +1,11 @@
 package engine
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -106,5 +109,92 @@ func TestLabRecallWeakLoginAndPostLogin(t *testing.T) {
 	}
 	if !privAdmin {
 		t.Fatalf("命中弱口令后应带会话复扫到 admin.php：%v", res.Verified)
+	}
+}
+
+// TestWeakAuditReachesDeepPasswordBeyondOldGuard #107 后续：登录爆破默认护栏
+// 放开后（每账号 20 次 / 连续失败 100 次），字典里第 8 个口令就是正确口令时
+// 弱口令审计仍能命中。旧默认（每账号 3 次 / 连续失败 5 次）下这个站点必然漏。
+// 用默认配置跑（不覆盖 MaxPerUser / MaxConsecutiveFails），顺带钉住
+// 「config 的护栏键真的传进了 loginbrute.Options」这条接线。
+func TestWeakAuditReachesDeepPasswordBeyondOldGuard(t *testing.T) {
+	const want = "deep-pass-8"
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`<html><body><form method="post" action="/login">
+<input type="text" name="username"><input type="password" name="password"></form></body></html>`))
+	})
+	mux.HandleFunc("/login", func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if r.Form.Get("username") == "admin" && r.Form.Get("password") == want {
+			http.SetCookie(w, &http.Cookie{Name: "SID", Value: "in", Path: "/"})
+			w.Header().Set("Location", "/home")
+			w.WriteHeader(http.StatusFound)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`<html><body><form method="post" action="/login">
+<input name="username"><input type="password" name="password"></form>用户名或密码错误</body></html>`))
+	})
+	mux.HandleFunc("/home", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`<html><body>后台首页</body></html>`))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "weak_users.txt"), []byte("admin\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pw := ""
+	for i := 1; i <= 12; i++ {
+		if i == 8 {
+			pw += want + "\n"
+			continue
+		}
+		pw += fmt.Sprintf("wrong-%d\n", i)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "weak_passwords.txt"), []byte(pw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	newCfg := func() *config.Config {
+		cfg := config.Default()
+		cfg.Target.AllowPrivate = true
+		cfg.Scan.Resolve = false
+		cfg.Scan.RateIntervalMS = 0
+		cfg.LoginBrute.IntervalMS = 0
+		cfg.Active.WordlistDir = dir
+		return cfg
+	}
+	hasWeak := func(res *Result) bool {
+		for _, v := range res.Verified {
+			if v["check"] == "weak-login-form" {
+				return true
+			}
+		}
+		return false
+	}
+
+	// 1) 默认配置：护栏是 20/100 → 字典第 8 个口令能试到，命中。
+	res := New(newCfg(), nil, nil).Scan(srv.URL, Options{Deep: true, WeakAudit: true}, nil, nil)
+	if res.Error != "" {
+		t.Fatalf("扫描不应报错：%s", res.Error)
+	}
+	if !hasWeak(res) {
+		t.Fatalf("默认护栏下应能试到字典第 8 个口令并命中：%v", res.Verified)
+	}
+
+	// 2) 把 config 的 max_per_user 调回旧值 3：同一个站点必须再也命不中——
+	// 这条断言的是「config → loginbrute.Options 的护栏接线真接上了」，
+	// 只改库层默认值而不接线的话这一步仍会命中。
+	cfg := newCfg()
+	cfg.LoginBrute.MaxPerUser = 3
+	res = New(cfg, nil, nil).Scan(srv.URL, Options{Deep: true, WeakAudit: true}, nil, nil)
+	if res.Error != "" {
+		t.Fatalf("扫描不应报错：%s", res.Error)
+	}
+	if hasWeak(res) {
+		t.Fatalf("loginbrute.max_per_user=3 时不应试到第 8 个口令：%v", res.Verified)
 	}
 }

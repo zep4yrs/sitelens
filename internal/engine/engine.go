@@ -1246,15 +1246,19 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 							fetchImg = imageFetcher(client)
 						}
 						hits, lerr := loginbrute.Brute(postFormPoster{client}, loginbrute.Options{
-							PageURL:     lf.URL,
-							Users:       users,
-							Passwords:   pwds,
-							MaxTries:    cfg.LoginBrute.MaxTries,
-							IntervalMS:  cfg.LoginBrute.IntervalMS,
-							CaptchaType: capType,
-							OCRURL:      ocrURL,
-							FetchImage:  fetchImg,
-							AllowHosts:  cfg.Scan.AllowHosts,
+							PageURL:    lf.URL,
+							Users:      users,
+							Passwords:  pwds,
+							MaxTries:   cfg.LoginBrute.MaxTries,
+							IntervalMS: cfg.LoginBrute.IntervalMS,
+							// 护栏走配置（默认每账号 10 次 / 连续失败 20 次，
+							// 配置层不支持关闭——库层负值语义保留给调用方）。
+							MaxPerUser:          cfg.LoginBrute.MaxPerUser,
+							MaxConsecutiveFails: cfg.LoginBrute.MaxConsecutiveFails,
+							CaptchaType:         capType,
+							OCRURL:              ocrURL,
+							FetchImage:          fetchImg,
+							AllowHosts:          cfg.Scan.AllowHosts,
 							// 自动识别日志走事件流：扫完想回看「为什么这个站点
 							// 认到了/没认到登录请求」，只有进度行是不够的。
 							OnDiscover: func(line string) { emit("login", "登录请求识别："+line) },

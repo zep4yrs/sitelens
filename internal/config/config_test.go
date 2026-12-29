@@ -208,6 +208,62 @@ func TestLoadMissingFileAppliesEnvOverridesAndFillDefaults(t *testing.T) {
 }
 
 // Issue #113：登录爆破字典路径解析——自定义词典优先，空则回退 wordlist_dir。
+// TestLoginBruteDefaultsOpened #107 后续：登录爆破默认预算与两个护栏一起
+// 放开一档（用户要求「登录爆破也给我放开」）。护栏仍是护栏——每账号 20 次
+// / 连续失败 100 次，锁号信号（锁定/429/403）不受这两个数字影响。
+func TestLoginBruteDefaultsOpened(t *testing.T) {
+	c := Default()
+	lb := c.LoginBrute
+	if lb.MaxTries != 5000 || lb.MaxUsers != 50 || lb.MaxPasswords != 1000 || lb.IntervalMS != 100 {
+		t.Fatalf("登录爆破默认预算不符: %+v", lb)
+	}
+	if lb.MaxPerUser != 20 || lb.MaxConsecutiveFails != 1000 {
+		t.Fatalf("登录爆破护栏默认值不符: %+v", lb)
+	}
+	// 预算 × 护栏要自洽：默认组合池 = max_users 50 × 每账号 20 次 = 1000 组，
+	// 连续失败阈值必须 ≥ 该组合池，否则放开后的字典跑不完（阈值太小会让
+	// 「每账号 20 次」形同虚设）。
+	if pool := lb.MaxUsers * lb.MaxPerUser; lb.MaxConsecutiveFails < pool {
+		t.Fatalf("连续失败阈值 %d 应 ≥ 默认组合池 %d（否则字典跑不完）",
+			lb.MaxConsecutiveFails, pool)
+	}
+	if lb.MaxTries <= lb.MaxConsecutiveFails {
+		t.Fatalf("总尝试上限 %d 应大于连续失败阈值 %d（否则前者没有意义）",
+			lb.MaxTries, lb.MaxConsecutiveFails)
+	}
+	// 这两项是后加的键：yml 里不写（或写 0）必须回退默认，不能变成 0 = 不限制。
+	c2, err := Load(filepath.Join(t.TempDir(), "empty.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c2.LoginBrute.MaxPerUser != 20 || c2.LoginBrute.MaxConsecutiveFails != 1000 {
+		t.Fatalf("未配置时护栏应回退默认: %+v", c2.LoginBrute)
+	}
+	p := filepath.Join(t.TempDir(), "lb.yml")
+	if err := os.WriteFile(p, []byte("loginbrute:\n  max_per_user: -1\n  max_consecutive_fails: 0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c3, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c3.LoginBrute.MaxPerUser != 20 || c3.LoginBrute.MaxConsecutiveFails != 1000 {
+		t.Fatalf("负值/0 应回退默认（配置层不提供关闭护栏的语义）: %+v", c3.LoginBrute)
+	}
+	// 显式值要能生效（用户可把护栏调回旧档）
+	p2 := filepath.Join(t.TempDir(), "lb2.yml")
+	if err := os.WriteFile(p2, []byte("loginbrute:\n  max_per_user: 3\n  max_consecutive_fails: 5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c4, err := Load(p2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c4.LoginBrute.MaxPerUser != 3 || c4.LoginBrute.MaxConsecutiveFails != 5 {
+		t.Fatalf("显式护栏应生效: %+v", c4.LoginBrute)
+	}
+}
+
 func TestLoginBruteWordlistResolve(t *testing.T) {
 	c := Default()
 	if got := c.LoginBruteWordlist(WordlistKindUsers); got != filepath.Join("data/wordlists", "weak_users.txt") {

@@ -4,7 +4,7 @@
 // → 字典组合 POST 提交 → 按「失败基线 + 响应差异」判定命中。
 // 安全护栏（LB-01，5.2）：请求总量硬上限（config LoginBrute.MaxTries）、
 // 复用全局限速；锁号/限流信号（锁定/冻结/locked/too many attempts、429/403）
-// 立即停止；连续失败阈值（默认 5）停止或指数退避；每账号尝试上限（默认 3）；
+// 立即停止；连续失败阈值（默认 1000）停止或指数退避；每账号尝试上限（默认 20）；
 // 每次 POST 前重取登录页刷新 hidden/CSRF token；命中附响应差异摘要 +
 // Set-Cookie + 跳转 + 可复制 curl 证据（命中判定逻辑不变）。
 // 授权确认由调用方（UI/文档）承载。
@@ -178,7 +178,7 @@ func BasicAuthBrute(client *httpx.Client, urls []string, users, passwords []stri
 		onProgress = func(int, int, string) {}
 	}
 	if maxTries <= 0 {
-		maxTries = 300
+		maxTries = 2000
 	}
 	combos := []struct{ u, pw string }{}
 	for _, u := range users {
@@ -327,10 +327,10 @@ type Options struct {
 
 	// ---- LB-01 安全护栏（additive；零值 = 默认护栏，显式负值 = 关闭/不限） ----
 
-	// MaxPerUser 同一用户名最多尝试次数（0 = 默认 3；<0 = 不限制）。
+	// MaxPerUser 同一用户名最多尝试次数（0 = 默认 20；<0 = 不限制）。
 	// 目的：避免把真实账号连续打满触发锁定。
 	MaxPerUser int
-	// MaxConsecutiveFails 连续失败阈值（0 = 默认 5；<0 = 关闭该保护）。
+	// MaxConsecutiveFails 连续失败阈值（0 = 默认 1000；<0 = 关闭该保护）。
 	// 达到阈值后：FailBackoffMS <= 0 → 立即停止并返回原因；
 	// FailBackoffMS > 0 → 指数退避后继续（总尝试仍受 MaxTries 约束）。
 	MaxConsecutiveFails int
@@ -411,7 +411,7 @@ func Brute(p Poster, opts Options, onProgress func(done, total int, msg string))
 			"（python tools/ocr_server.py）并在配置 loginbrute.captcha_ocr_url 指向它")
 	}
 	if opts.MaxTries <= 0 {
-		opts.MaxTries = 1000
+		opts.MaxTries = 5000
 	}
 	maxPerUser, maxFails := resolveGuard(&opts)
 	pageURL := opts.PageURL

@@ -104,7 +104,7 @@ func BruteTargets(p Poster, opts Options, targets []Target,
 				break
 			}
 			if to.MaxTries <= 0 {
-				to.MaxTries = 1000 // 与 Brute/JSONBrute 缺省一致
+				to.MaxTries = 5000 // 与 Brute/JSONBrute 缺省一致
 			}
 			if remaining+1 < to.MaxTries {
 				to.MaxTries = remaining + 1

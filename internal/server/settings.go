@@ -165,13 +165,15 @@ func (s *Server) settingsCfg() settingsConfig {
 		v.ML.SevLinear = cfg.ML.SevLinear
 		v.ML.SevONNX = cfg.ML.SevONNX
 		v.LoginBrute = &loginbrutePatch{
-			MaxTries:      cfg.LoginBrute.MaxTries,
-			MaxUsers:      cfg.LoginBrute.MaxUsers,
-			MaxPasswords:  cfg.LoginBrute.MaxPasswords,
-			IntervalMS:    cfg.LoginBrute.IntervalMS,
-			CaptchaOCRURL: cfg.LoginBrute.CaptchaOCRURL,
-			CaptchaType:   cfg.LoginBrute.CaptchaType,
-			CaptchaReplay: boolPtr(cfg.LoginBrute.CaptchaReplay),
+			MaxTries:            cfg.LoginBrute.MaxTries,
+			MaxUsers:            cfg.LoginBrute.MaxUsers,
+			MaxPasswords:        cfg.LoginBrute.MaxPasswords,
+			IntervalMS:          cfg.LoginBrute.IntervalMS,
+			MaxPerUser:          cfg.LoginBrute.MaxPerUser,
+			MaxConsecutiveFails: cfg.LoginBrute.MaxConsecutiveFails,
+			CaptchaOCRURL:       cfg.LoginBrute.CaptchaOCRURL,
+			CaptchaType:         cfg.LoginBrute.CaptchaType,
+			CaptchaReplay:       boolPtr(cfg.LoginBrute.CaptchaReplay),
 		}
 	}
 	// 内部视图带真实 token（供 hSettingsGet 判 api_token_set 与日志）；
