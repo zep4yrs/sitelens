@@ -69,6 +69,7 @@ func postLoginSite(t *testing.T) *httptest.Server {
 func TestWeakLoginThenPostLoginScan(t *testing.T) {
 	srv := postLoginSite(t)
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false
 	cfg.Scan.RateIntervalMS = 0
 	cfg.Active.WordlistDir = "../../data/wordlists"
@@ -130,6 +131,7 @@ func TestHome401DoesNotAbortScan(t *testing.T) {
 	defer srv.Close()
 
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false
 	cfg.Scan.RateIntervalMS = 0
 	eng := New(cfg, nil, nil)
@@ -151,6 +153,7 @@ func TestHome404StillAborts(t *testing.T) {
 	}))
 	defer srv.Close()
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false
 	cfg.Scan.RateIntervalMS = 0
 	res := New(cfg, nil, nil).Scan(srv.URL, Options{Deep: true}, nil, nil)
@@ -192,6 +195,7 @@ func TestHome401BasicAuthBrute(t *testing.T) {
 	defer srv.Close()
 
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false
 	cfg.Scan.RateIntervalMS = 0
 	cfg.Active.WordlistDir = "../../data/wordlists"
@@ -268,6 +272,7 @@ func TestPostLoginScanIgnoresMainMaxPages(t *testing.T) {
 	defer srv.Close()
 
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false
 	cfg.Scan.RateIntervalMS = 0
 	cfg.Active.WordlistDir = "../../data/wordlists"

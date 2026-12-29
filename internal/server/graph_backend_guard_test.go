@@ -35,7 +35,15 @@ func newSQLiteTestServer(t *testing.T) (*Server, *httptest.Server) {
 		t.Fatalf("New(sqlite): %v", err)
 	}
 	api := httptest.NewServer(s.Handler())
-	t.Cleanup(api.Close)
+	t.Cleanup(func() {
+		api.Close()
+		// 测试结束前关掉底层 SQLite 连接，否则 Windows 上 TempDir 清理会报文件被占用。
+		if a, ok := s.st.(*sqlScanStore); ok {
+			if c, ok := a.db.DB().(interface{ Close() error }); ok {
+				_ = c.Close()
+			}
+		}
+	})
 	return s, api
 }
 

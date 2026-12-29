@@ -95,6 +95,7 @@ func BenchmarkKBMatch(b *testing.B) {
 func BenchmarkFullPipeline(b *testing.B) {
 	srv := newBenchSite(b)
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false
 	cfg.Scan.RateIntervalMS = 0
 	eng := New(cfg, benchMatcher(b), nil)
@@ -111,6 +112,7 @@ func BenchmarkFullPipeline(b *testing.B) {
 func BenchmarkConcurrentScans(b *testing.B) {
 	srv := newBenchSite(b)
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false
 	cfg.Scan.RateIntervalMS = 0
 	eng := New(cfg, benchMatcher(b), nil)

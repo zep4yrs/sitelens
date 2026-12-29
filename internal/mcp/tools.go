@@ -28,9 +28,9 @@ func specRoot() string {
 	return wd
 }
 
-// resolveSpecPath 校验描述文件路径位于允许根目录内，返回绝对路径。
-// 判定用 filepath.Rel（而非字符串前缀）：Windows 卷标大小写与 / \ 分隔符
-// 差异会让 HasPrefix 误判（同 internal/server settings.resolveOverridesPath）。
+// resolveSpecPath 校验描述文件路径位于允许根目录内，返回解析符号链接后的真实绝对路径。
+// 对根目录与目标路径均执行 filepath.EvalSymlinks，防止通过允许目录内的符号链接越界读取敏感文件；
+// 判定用 filepath.Rel（而非字符串前缀），兼容 Windows 卷标大小写与分隔符差异。
 func resolveSpecPath(path string) (string, error) {
 	root := specRoot()
 	if root == "" {
@@ -40,16 +40,28 @@ func resolveSpecPath(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("根目录不可解析: %w", err)
 	}
-	absPath, err := filepath.Abs(strings.TrimSpace(path))
+	realRoot, err := filepath.EvalSymlinks(absRoot)
+	if err != nil {
+		return "", fmt.Errorf("根目录不可解析: %w", err)
+	}
+	p := strings.TrimSpace(path)
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(absRoot, p)
+	}
+	absPath, err := filepath.Abs(p)
 	if err != nil {
 		return "", fmt.Errorf("路径不可解析: %w", err)
 	}
-	rel, err := filepath.Rel(absRoot, absPath)
+	realPath, err := filepath.EvalSymlinks(absPath)
+	if err != nil {
+		return "", fmt.Errorf("描述文件不可解析: %w", err)
+	}
+	rel, err := filepath.Rel(realRoot, realPath)
 	if err != nil || rel == "." || rel == ".." ||
 		strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("描述文件必须位于允许目录内（%s）；可用 SITELENS_SPEC_ROOT 指定根目录", absRoot)
+		return "", fmt.Errorf("描述文件必须位于允许目录内（%s）；可用 SITELENS_SPEC_ROOT 指定根目录", realRoot)
 	}
-	return absPath, nil
+	return realPath, nil
 }
 
 // ToolAnnotations MCP 工具注解（辰极 mcpgate 侧据此推断审批元组；
@@ -156,6 +168,19 @@ func (t *toolbox) capabilitiesTool() Tool {
 	}
 }
 
+// allowedScanOptionKeys scan 工具 options 允许透传给 /api/scan 的显式白名单。
+// 明确排除 url / level / auth_login / auth_cookie / preflight_id 等可改变目标或注入会话的键。
+var allowedScanOptionKeys = map[string]bool{
+	"deep": true, "active_fp": true, "dir_scan": true, "dir_bypass": true,
+	"dir_full_words": true, "dir_max_paths": true, "subdomain": true,
+	"sub_max_words": true, "takeover": true, "service_probe": true,
+	"probe_ports": true, "browser_ua": true, "weak_audit": true,
+	"webshell": true, "shell_max_paths": true, "netsec": true,
+	"dast": true, "exploit": true, "nuclei": true, "nuclei_cap": true,
+	"passive": true, "js_map": true, "netproto": true, "graph": true,
+	"checks": true,
+}
+
 func (t *toolbox) scanTool() Tool {
 	return Tool{
 		Name:        "scan",
@@ -187,16 +212,21 @@ func (t *toolbox) scanTool() Tool {
 			if strings.TrimSpace(target) == "" {
 				return nil, fmt.Errorf("url 不能为空")
 			}
-			body := map[string]any{"url": target}
+			body := map[string]any{}
 			if v, ok := m["options"]; ok && v != nil {
 				om, ok := v.(map[string]any)
 				if !ok {
 					return nil, fmt.Errorf("options 必须是 JSON 对象")
 				}
 				for k, vv := range om {
+					if !allowedScanOptionKeys[k] {
+						return nil, fmt.Errorf("options 不允许字段 %q（目标/凭据/预检字段须走顶层受控参数）", k)
+					}
 					body[k] = vv
 				}
 			}
+			// 在合并 options 之后显式写入 url，防止任何嵌套覆盖绕过 preflightScope。
+			body["url"] = target
 			if lv, _ := argString(m, "level", false); lv != "" {
 				if !oneOf(lv, "quick", "standard", "deep", "full", "assets", "stealth", "apocalypse", "exhaustive") {
 					return nil, fmt.Errorf("level 非法: %q", lv)

@@ -59,6 +59,7 @@ func e2Site(t *testing.T, blockedPath bool, reqs *int32) *httptest.Server {
 func e2Engine(t *testing.T, rateMS int, rateMode string) *Engine {
 	t.Helper()
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false
 	cfg.Scan.RateIntervalMS = rateMS
 	cfg.Crawler.MaxPages = 4

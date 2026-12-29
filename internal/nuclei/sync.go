@@ -16,6 +16,48 @@ import (
 // 上游默认分支是 main：master 停在 2023-03（旧扁平布局），拉它拿不到新模板。
 const FetchURL = "https://codeload.github.com/projectdiscovery/nuclei-templates/tar.gz/refs/heads/main"
 
+// SyncFromTar 解压资源上限（防 gzip/tar 压缩炸弹耗尽磁盘）；包内变量便于单测覆写阈值。
+var (
+	syncMaxFileBytes  int64 = 2 << 20   // 单模板文件上限 2 MiB
+	syncMaxTotalBytes int64 = 256 << 20 // 累计解压总量上限 256 MiB
+	syncMaxEntries          = 50000     // 模板文件条目上限
+)
+
+// rejectSymlinkInPath 校验 root 下直到 target 的所有已存在路径段均非符号链接，
+// 防止覆盖目标或中间目录的符号链接写到镜像目录之外。
+func rejectSymlinkInPath(root, target string) error {
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return err
+	}
+	absTarget, err := filepath.Abs(target)
+	if err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(absRoot, absTarget)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("路径越界: %s", target)
+	}
+	if fi, lerr := os.Lstat(absRoot); lerr == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("拒绝写入符号链接目录: %s", absRoot)
+	}
+	cur := absRoot
+	for _, seg := range strings.Split(rel, string(filepath.Separator)) {
+		cur = filepath.Join(cur, seg)
+		fi, lerr := os.Lstat(cur)
+		if lerr != nil {
+			if os.IsNotExist(lerr) {
+				break
+			}
+			return lerr
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("拒绝写入符号链接路径: %s", cur)
+		}
+	}
+	return nil
+}
+
 // SyncFromTar 把官方模板库 tar.gz 流镜像到 outDir/（按类别子目录）。
 //
 // 上游两种目录布局都要认：
@@ -48,6 +90,8 @@ func SyncFromTar(r io.Reader, outDir string) (int, int, error) {
 	}
 
 	tr := tar.NewReader(gz)
+	var totalBytes int64
+	entries := 0
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
@@ -88,19 +132,50 @@ func SyncFromTar(r io.Reader, outDir string) (int, int, error) {
 		if !isHTTP {
 			rel = rest // 协议根即顶层目录，rel 不再带前缀
 		}
+		entries++
+		if entries > syncMaxEntries {
+			return 0, 0, fmt.Errorf("tar 模板条目超过上限（>%d），已中止", syncMaxEntries)
+		}
+		if hdr.Size < 0 || hdr.Size > syncMaxFileBytes {
+			return 0, 0, fmt.Errorf("模板 %s 超过单文件上限（>%dB），已中止", rel, syncMaxFileBytes)
+		}
+		if totalBytes+hdr.Size > syncMaxTotalBytes {
+			return 0, 0, fmt.Errorf("tar 累计解压将超过上限（>%dB），已中止", syncMaxTotalBytes)
+		}
 		dst := filepath.Join(bases[base], filepath.FromSlash(rel))
+		if err := rejectSymlinkInPath(bases[base], dst); err != nil {
+			return 0, 0, fmt.Errorf("目标路径不安全（%s）: %w", rel, err)
+		}
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return 0, 0, err
+		}
+		// 再次校验目标文件本身不是符号链接（防止在目录创建后/并发前存在符号链接）。
+		if fi, lerr := os.Lstat(dst); lerr == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return 0, 0, fmt.Errorf("拒绝覆盖符号链接目标: %s", rel)
 		}
 		f, err := os.Create(dst)
 		if err != nil {
 			return 0, 0, err
 		}
-		if _, err := io.Copy(f, tr); err != nil {
-			f.Close()
-			return 0, 0, fmt.Errorf("写 %s: %w", rel, err)
+		written, cerr := io.Copy(f, io.LimitReader(tr, syncMaxFileBytes+1))
+		closeErr := f.Close()
+		if cerr != nil {
+			_ = os.Remove(dst)
+			return 0, 0, fmt.Errorf("写 %s: %w", rel, cerr)
 		}
-		f.Close()
+		if closeErr != nil {
+			_ = os.Remove(dst)
+			return 0, 0, fmt.Errorf("写 %s: %w", rel, closeErr)
+		}
+		if written > syncMaxFileBytes {
+			_ = os.Remove(dst)
+			return 0, 0, fmt.Errorf("模板 %s 实际解压超过单文件上限（>%dB），已中止", rel, syncMaxFileBytes)
+		}
+		totalBytes += written
+		if totalBytes > syncMaxTotalBytes {
+			_ = os.Remove(dst)
+			return 0, 0, fmt.Errorf("tar 累计解压超过上限（>%dMB），已中止", syncMaxTotalBytes/(1<<20))
+		}
 		keep[base][rel] = true
 	}
 	total := 0

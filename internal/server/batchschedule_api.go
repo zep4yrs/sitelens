@@ -36,6 +36,12 @@ func (s *Server) hBatchScheduleCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"error": "entries 不能为空"})
 		return
 	}
+	if maxURLs := s.scheduleMaxEntries(); maxURLs > 0 && len(sc.Entries) > maxURLs {
+		writeJSON(w, 400, map[string]any{"error": "entries 数量超过 batch.max_urls 上限"})
+		return
+	}
+	// 新建路径强制清零入参 ID：防止调用方通过指定已有 ID 覆写/劫持其他租户的定时任务。
+	sc.ID = ""
 	// BL-5：任务归属当前请求租户；不采信请求体里的 tenant 字段（防伪造归属）。
 	sc.Tenant = tenantFromRequest(r)
 	out, err := s.UpsertSchedule(sc)
@@ -44,6 +50,14 @@ func (s *Server) hBatchScheduleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"schedule": out})
+}
+
+func (s *Server) scheduleMaxEntries() int {
+	cfg := s.cfgSnap()
+	if cfg != nil && cfg.Batch.MaxURLs > 0 {
+		return cfg.Batch.MaxURLs
+	}
+	return 500
 }
 
 // hBatchScheduleUpdate PATCH 局部更新：读取现有 → 覆盖提供的字段 → 保存。
@@ -85,6 +99,10 @@ func (s *Server) hBatchScheduleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	next.ID = id
 	next.Tenant = cur.Tenant // 归属不可通过 PATCH 改写
+	if maxURLs := s.scheduleMaxEntries(); maxURLs > 0 && len(next.Entries) > maxURLs {
+		writeJSON(w, 400, map[string]any{"error": "entries 数量超过 batch.max_urls 上限"})
+		return
+	}
 	out, err := s.UpsertSchedule(next)
 	if err != nil {
 		writeJSON(w, 500, map[string]any{"error": "保存失败：" + err.Error()})

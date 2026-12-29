@@ -26,14 +26,21 @@ func TestRandHex(t *testing.T) {
 	}
 }
 
-// TestNewIDFormat newID 总长与格式（8 位时间前缀 + 8 位随机后缀）。
+// TestNewIDFormat newID 总长与格式（crypto/rand 生成 128-bit = 32 位十六进制，高熵且唯一）。
 func TestNewIDFormat(t *testing.T) {
-	id := newID()
-	if len(id) != 12 {
-		t.Fatalf("newID 长度应为 12: %q", id)
-	}
-	hexRe := regexp.MustCompile("^[0-9a-f]{12}$")
-	if !hexRe.MatchString(id) {
-		t.Fatalf("newID 应为十六进制: %q", id)
+	hexRe := regexp.MustCompile("^[0-9a-f]{32}$")
+	seen := map[string]bool{}
+	for i := 0; i < 16; i++ {
+		id := newID()
+		if len(id) != 32 {
+			t.Fatalf("newID 长度应为 32（128-bit）: %q", id)
+		}
+		if !hexRe.MatchString(id) {
+			t.Fatalf("newID 应为 32 位十六进制: %q", id)
+		}
+		if seen[id] {
+			t.Fatalf("newID 出现重复: %q", id)
+		}
+		seen[id] = true
 	}
 }

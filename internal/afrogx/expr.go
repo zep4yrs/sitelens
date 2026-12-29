@@ -108,7 +108,12 @@ var (
 	cacheCount atomic.Int64
 )
 
-const cacheMax = 8192
+const (
+	cacheMax           = 8192
+	maxExprLen         = 8192 // 表达式长度上限（对齐 internal/dsl）
+	maxDepth           = 64   // 括号与一元取反嵌套深度上限（防递归爆栈）
+	maxRegexPatternLen = 1024 // 正则模式长度上限（对齐 internal/dsl）
+)
 
 type cacheEntry struct {
 	prog *Program
@@ -128,8 +133,11 @@ func Get(expr string) (*Program, error) {
 	return prog, err
 }
 
-// Compile 解析并编译表达式。含不支持的原子或语法错误时返回 error。
+// Compile 解析并编译表达式。含不支持的原子、超长/深嵌套或语法错误时返回 error。
 func Compile(expr string) (*Program, error) {
+	if len(expr) > maxExprLen {
+		return nil, fmt.Errorf("表达式超过 %d 字符上限", maxExprLen)
+	}
 	toks, err := lex(expr)
 	if err != nil {
 		return nil, err
@@ -293,9 +301,10 @@ func isIdentPart(c byte) bool {
 /* ---------------- 语法 ---------------- */
 
 type parser struct {
-	toks []token
-	pos  int
-	src  string
+	toks  []token
+	pos   int
+	src   string
+	depth int // 括号与一元取反嵌套深度（防递归栈溢出）
 	// pendingFunc parsePath 识别出的函数名（bcontains/contains/…）。
 	// 路径与函数名分开处理：路径只到数据源（response.body），
 	// 函数名决定判定方式。
@@ -356,6 +365,11 @@ func (p *parser) parseAnd() (node, error) {
 // parseUnary := '!' unary | primary
 func (p *parser) parseUnary() (node, error) {
 	if p.acceptOp("!") {
+		p.depth++
+		defer func() { p.depth-- }()
+		if p.depth > maxDepth {
+			return nil, fmt.Errorf("表达式嵌套超过 %d 层", maxDepth)
+		}
 		x, err := p.parseUnary()
 		if err != nil {
 			return nil, err
@@ -368,6 +382,11 @@ func (p *parser) parseUnary() (node, error) {
 // parsePrimary := '(' or ')' | atom
 func (p *parser) parsePrimary() (node, error) {
 	if p.acceptOp("(") {
+		p.depth++
+		defer func() { p.depth-- }()
+		if p.depth > maxDepth {
+			return nil, fmt.Errorf("表达式嵌套超过 %d 层", maxDepth)
+		}
 		n, err := p.parseOr()
 		if err != nil {
 			return nil, err
@@ -406,6 +425,9 @@ func (p *parser) parseAtom() (node, error) {
 		}
 		if target != "response.body" {
 			return nil, fmt.Errorf("bmatches 仅支持 response.body，实际 %q", target)
+		}
+		if len(t.str) > maxRegexPatternLen {
+			return nil, fmt.Errorf("正则模式长度超过 %d", maxRegexPatternLen)
 		}
 		re, err := regexp.Compile(t.str)
 		if err != nil {

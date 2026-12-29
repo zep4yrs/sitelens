@@ -301,6 +301,9 @@ func (s *Server) UpsertSchedule(sc Schedule) (Schedule, error) {
 	replaced := false
 	for i := range list {
 		if list[i].ID == sc.ID {
+			if strings.TrimSpace(list[i].Tenant) != strings.TrimSpace(sc.Tenant) {
+				return Schedule{}, errors.New("无权覆盖其他租户的定时任务")
+			}
 			list[i] = sc
 			replaced = true
 			break

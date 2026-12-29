@@ -12,7 +12,8 @@ import (
 // /api/scan 是 MCP/CLI/前端共用的入口：URL 自动修正必须在这里回显
 // （input_url / normalized_url / url_corrections），否则调用方不知道实际扫了哪个地址。
 func TestScanAPIReportsURLCorrections(t *testing.T) {
-	_, api := newServer(t)
+	s, api := newServer(t)
+	allowLocalServer(t, s)
 
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -61,7 +62,8 @@ func TestScanAPIReportsURLCorrections(t *testing.T) {
 
 // /api/preflight 与 /api/scan 共用同一套 URL 自动修正字段，建议卡依赖它展示修正原因。
 func TestPreflightAPIReportsURLCorrections(t *testing.T) {
-	_, api := newServer(t)
+	s, api := newServer(t)
+	allowLocalServer(t, s)
 
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

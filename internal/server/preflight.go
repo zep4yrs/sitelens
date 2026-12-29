@@ -27,9 +27,20 @@ type preflightCache struct {
 }
 
 type preflightEntry struct {
-	id string
-	pf *engine.Preflight
-	at time.Time
+	id        string
+	tenant    string
+	norm      string
+	browserUA bool
+	pf        *engine.Preflight
+	at        time.Time
+}
+
+func preflightCacheKey(tenant, norm string, browserUA bool) string {
+	ua := "0"
+	if browserUA {
+		ua = "1"
+	}
+	return strings.TrimSpace(tenant) + "\x00" + ua + "\x00" + norm
 }
 
 func newPreflightCache() *preflightCache {
@@ -45,15 +56,16 @@ func (c *preflightCache) gcLocked(now time.Time) {
 	for id, e := range c.byID {
 		if now.Sub(e.at) > c.ttl {
 			delete(c.byID, id)
-			if cur, ok := c.byURL[engine.NormalizePreflightURL(e.pf.RequestedURL)]; ok && cur.id == id {
-				delete(c.byURL, engine.NormalizePreflightURL(e.pf.RequestedURL))
+			key := preflightCacheKey(e.tenant, e.norm, e.browserUA)
+			if cur, ok := c.byURL[key]; ok && cur.id == id {
+				delete(c.byURL, key)
 			}
 		}
 	}
 }
 
-// get 按 id 取未过期的预检结果。
-func (c *preflightCache) get(id string) *engine.Preflight {
+// get 按 id + 租户 + 归一化 URL 取未过期的预检结果（租户或 URL 不匹配一律返回 nil）。
+func (c *preflightCache) get(id, tenant, norm string) *engine.Preflight {
 	if id == "" {
 		return nil
 	}
@@ -65,16 +77,22 @@ func (c *preflightCache) get(id string) *engine.Preflight {
 	if e == nil || now.Sub(e.at) > c.ttl {
 		return nil
 	}
+	if strings.TrimSpace(e.tenant) != strings.TrimSpace(tenant) {
+		return nil
+	}
+	if norm != "" && e.norm != norm {
+		return nil
+	}
 	return e.pf
 }
 
-// recent 按归一化 URL 取最近一次预检（maxAge 内），返回 id 与结果。
-func (c *preflightCache) recent(norm string, maxAge time.Duration) (string, *engine.Preflight) {
+// recent 按 (tenant, norm, browserUA) 取最近一次预检（maxAge 内），返回 id 与结果。
+func (c *preflightCache) recent(tenant, norm string, browserUA bool, maxAge time.Duration) (string, *engine.Preflight) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
 	c.gcLocked(now)
-	e := c.byURL[norm]
+	e := c.byURL[preflightCacheKey(tenant, norm, browserUA)]
 	if e == nil || now.Sub(e.at) > maxAge || now.Sub(e.at) > c.ttl {
 		return "", nil
 	}
@@ -82,7 +100,7 @@ func (c *preflightCache) recent(norm string, maxAge time.Duration) (string, *eng
 }
 
 // put 写入缓存并返回预检 id；超过上限时淘汰最旧条目。
-func (c *preflightCache) put(norm string, pf *engine.Preflight) string {
+func (c *preflightCache) put(tenant, norm string, browserUA bool, pf *engine.Preflight) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
@@ -100,14 +118,18 @@ func (c *preflightCache) put(norm string, pf *engine.Preflight) string {
 			break
 		}
 		if e := c.byID[oldestID]; e != nil {
-			delete(c.byURL, engine.NormalizePreflightURL(e.pf.RequestedURL))
+			key := preflightCacheKey(e.tenant, e.norm, e.browserUA)
+			if cur, ok := c.byURL[key]; ok && cur.id == oldestID {
+				delete(c.byURL, key)
+			}
 		}
 		delete(c.byID, oldestID)
 	}
 	id := "pf_" + newID()
-	e := &preflightEntry{id: id, pf: pf, at: now}
+	tenant = strings.TrimSpace(tenant)
+	e := &preflightEntry{id: id, tenant: tenant, norm: norm, browserUA: browserUA, pf: pf, at: now}
 	c.byID[id] = e
-	c.byURL[norm] = e
+	c.byURL[preflightCacheKey(tenant, norm, browserUA)] = e
 	return id
 }
 
@@ -136,16 +158,24 @@ func (s *Server) hPreflight(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"error": "url 不能为空"})
 		return
 	}
+	tenant := tenantFromRequest(r)
 	norm := engine.NormalizePreflightURL(urlStr)
-	if id, pf := s.preflights.recent(norm, preflightDedupe); pf != nil {
-		writeJSON(w, 200, preflightResp{ID: id, Preflight: pf})
-		return
+	hasCookie := strings.TrimSpace(body.AuthCookie) != ""
+	if !hasCookie {
+		if id, pf := s.preflights.recent(tenant, norm, body.BrowserUA, preflightDedupe); pf != nil {
+			writeJSON(w, 200, preflightResp{ID: id, Preflight: pf})
+			return
+		}
 	}
 	pf, err := s.eng.Preflight(urlStr, engine.Options{BrowserUA: body.BrowserUA, AuthCookie: body.AuthCookie})
 	if err != nil {
 		writeJSON(w, 502, map[string]any{"error": err.Error()})
 		return
 	}
-	id := s.preflights.put(norm, pf)
+	// 带 auth_cookie 的认证态预检绝不写入共享缓存，防跨会话/跨租户信息泄露。
+	id := ""
+	if !hasCookie {
+		id = s.preflights.put(tenant, norm, body.BrowserUA, pf)
+	}
 	writeJSON(w, 200, preflightResp{ID: id, Preflight: pf})
 }

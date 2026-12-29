@@ -311,7 +311,7 @@ func complianceFindings(res *engine.Result) []complianceFinding {
 		sort.Strings(srcs)
 		u := ""
 		if len(g.URLs) > 0 {
-			u = g.URLs[0]
+			u = maskUserinfo(g.URLs[0])
 		}
 		out = append(out, complianceFinding{
 			Severity: complianceSeverity(g.Severity),
@@ -329,7 +329,7 @@ func complianceFindings(res *engine.Result) []complianceFinding {
 		out = append(out, complianceFinding{
 			Severity: complianceSeverity(strOf(v["severity"])),
 			Title:    strOf(v["title"]),
-			URL:      strOf(v["url"]),
+			URL:      maskUserinfo(strOf(v["url"])),
 			Check:    strOf(v["check"]),
 			Advice:   strOf(v["advice"]),
 			Source:   "配置卫生",
@@ -347,7 +347,7 @@ func complianceFindings(res *engine.Result) []complianceFinding {
 		out = append(out, complianceFinding{
 			Severity: complianceSeverity(v.Severity),
 			Title:    title,
-			URL:      res.URL,
+			URL:      maskUserinfo(res.URL),
 			Check:    "cve-intel",
 			Advice:   "升级受影响组件至修复版本，并跟踪 KEV/威胁情报更新。",
 			Source: "漏洞情报" + func() string {
@@ -489,7 +489,7 @@ func buildComplianceData(res *engine.Result, meta complianceMeta, fw ComplianceF
 	d := &complianceReportData{
 		Framework:     fw,
 		FrameworkName: complianceFrameworkLabel(fw),
-		URL:           meta.URL,
+		URL:           maskUserinfo(meta.URL),
 		Host:          meta.Host,
 		Title:         meta.Title,
 		ScannedAt:     meta.ScannedAt,
@@ -502,7 +502,7 @@ func buildComplianceData(res *engine.Result, meta complianceMeta, fw ComplianceF
 	}
 	if res != nil {
 		if d.URL == "" {
-			d.URL = res.URL
+			d.URL = maskUserinfo(res.URL)
 		}
 		if d.Host == "" {
 			d.Host = res.Host

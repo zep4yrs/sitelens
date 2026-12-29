@@ -29,6 +29,7 @@ func TestPreflightAndHomeReuse(t *testing.T) {
 	defer srv.Close()
 
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false // 允许 127.0.0.1 夹具
 	e := New(cfg, nil, nil)
 
@@ -105,6 +106,7 @@ func TestPreflightBlockedResponse(t *testing.T) {
 	}))
 	defer srv.Close()
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false
 	e := New(cfg, nil, nil)
 	pf, err := e.Preflight(srv.URL, Options{})

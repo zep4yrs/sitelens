@@ -84,6 +84,7 @@ func authDeepSite(t *testing.T) *httptest.Server {
 func TestAuthModeCrawlNotCappedByAnonDefault(t *testing.T) {
 	srv := authDeepSite(t)
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true // 靶场夹具监听 127.0.0.1，显式声明允许扫本机
 	cfg.Scan.Resolve = false
 	cfg.Scan.RateIntervalMS = 0
 	cfg.Crawler.MaxPages = 4 // 匿名态默认值（保持不动）

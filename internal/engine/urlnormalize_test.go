@@ -12,6 +12,7 @@ import (
 func TestScanAppliesURLNormalize(t *testing.T) {
 	srv := newEngineSite(t)
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false
 	cfg.Scan.RateIntervalMS = 0
 	e := New(cfg, loadMatcher(t), nil)
@@ -72,6 +73,7 @@ func TestNormalizePreflightURLAppliesInputCorrection(t *testing.T) {
 func TestPreflightReportsURLCorrections(t *testing.T) {
 	srv := newEngineSite(t)
 	cfg := config.Default()
+	cfg.Target.AllowPrivate = true
 	cfg.Scan.Resolve = false
 	cfg.Scan.RateIntervalMS = 0
 	e := New(cfg, loadMatcher(t), nil)

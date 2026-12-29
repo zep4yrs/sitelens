@@ -84,10 +84,54 @@ func extractTargets(raw json.RawMessage) []string {
 	return out
 }
 
-// preflightScope 危险操作范围检查：allow_hosts 为空 → 拒绝；目标缺失/越权 → 拒绝。
+// nestedDisallowedTargetKeys 禁止出现在嵌套对象（如 options）中的目标/覆盖键，
+// 防止通过 options.url / options.auth_login 等绕过顶层 allow_hosts 校验。
+var nestedDisallowedTargetKeys = map[string]bool{
+	"url": true, "endpoint": true, "host": true, "base_url": true, "target": true,
+	"urls": true, "targets": true, "hosts": true,
+	"auth_login": true, "auth_cookie": true, "preflight_id": true,
+}
+
+// findNestedTargetKey 递归扫描嵌套对象/数组（depth >= 1），若发现禁止的目标键则返回键名。
+func findNestedTargetKey(v any, depth int) string {
+	const maxInspectDepth = 32
+	if depth > maxInspectDepth {
+		return "(嵌套过深)"
+	}
+	switch x := v.(type) {
+	case map[string]any:
+		for k, val := range x {
+			low := strings.ToLower(strings.TrimSpace(k))
+			if depth >= 1 && nestedDisallowedTargetKeys[low] {
+				return k
+			}
+			if bad := findNestedTargetKey(val, depth+1); bad != "" {
+				return bad
+			}
+		}
+	case []any:
+		for _, item := range x {
+			if bad := findNestedTargetKey(item, depth+1); bad != "" {
+				return bad
+			}
+		}
+	}
+	return ""
+}
+
+// preflightScope 危险操作范围检查：allow_hosts 为空 → 拒绝；目标缺失/越权/嵌套目标键 → 拒绝。
 func preflightScope(toolName string, allow []string, raw json.RawMessage) ([]string, error) {
 	if len(allow) == 0 {
 		return nil, fmt.Errorf("危险工具 %s 需要先配置 allow_hosts（启动参数 --allow-hosts 或环境变量 SITELENS_MCP_ALLOW_HOSTS，如 example.com,*.corp.example）；未配置授权范围时一律拒绝", toolName)
+	}
+	if len(strings.TrimSpace(string(raw))) > 0 {
+		var top any
+		if err := json.Unmarshal(raw, &top); err != nil {
+			return nil, fmt.Errorf("危险工具 %s 参数解析失败: %w", toolName, err)
+		}
+		if bad := findNestedTargetKey(top, 0); bad != "" {
+			return nil, fmt.Errorf("危险工具 %s 禁止在嵌套对象中携带目标覆盖字段 %q（已拒绝）", toolName, bad)
+		}
 	}
 	targets := extractTargets(raw)
 	if len(targets) == 0 {
