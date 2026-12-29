@@ -57,6 +57,15 @@ else
   cp -R "$ROOT/data/." "$ENGINE_DIR/data/"
 fi
 rm -rf "$ENGINE_DIR/data/state"   # 不把开发机扫描历史打进包
+# 三端产品口径一致：Linux/macOS 也不得把桌面包之外的 ML/ONNX 权重、词表
+# 或运行库带进去。Windows 的 build-engine.js 已执行同样的清理；这里不能
+# 只依赖 build/engine/data，因为独立 CI runner 会直接从仓库 data/ 复制。
+rm -rf "$ENGINE_DIR/data/go/ml_assets" "$ENGINE_DIR/data/onnxruntime" "$ENGINE_DIR/data/ml"
+if [ -e "$ENGINE_DIR/data/go/ml_assets" ] || [ -e "$ENGINE_DIR/data/onnxruntime" ] || [ -e "$ENGINE_DIR/data/ml" ]; then
+  echo "× 模型资产清理失败，拒绝生成桌面包" >&2
+  exit 1
+fi
+echo "  ✓ 已排除 ML/ONNX 模型资产与运行库"
 
 # 4) 版本一致性硬闸（与 Windows 线同口径：壳 Version == 引擎 Version）。
 SHELL_VER="$(grep -oE 'const Version = "[0-9.]+"' "$ROOT/desktop-wails/version.go" | head -1 | grep -oE '[0-9.]+')"
