@@ -2,6 +2,36 @@
 
 ## 未发布
 
+### Windows 自写删除器（#119）
+
+5.3.4 起 Windows 安装器是自写的 Avalonia/C# 程序，但「移除」那一半是 Go 写的小程序
+（`desktop-setup/uninstaller/main_windows.go`，只弹一个 MessageBox 就删）。现在删除器也是自写的、
+带界面的 Windows 程序，和安装器共用一套移除内核。
+
+- **新增 `desktop-setup/SiteLens.Uninstall`**（产物 `uninstall.exe`，随客户端装进安装目录）：
+  确认 → 移除 → 完成/错误四态界面，沿用安装器的品牌窗口与 `OpticView` 插画；支持 `/S` 静默卸载
+  （供命令行与自动更新清理调用）。
+- **抽出共享内核 `SiteLens.Setup.Core`**（net8.0）：安装事务、安装清单读写、路径校验、品牌样式、
+  自删除都收进这里。安装器的「移除」页与独立删除器走同一条 `Removal.Remove`，不再有两套移除实现。
+  卸载登记（HKLM 卸载项 + 快捷方式）与客户端进程结束也统一在 `WindowsRegistration` / `DesktopSession`。
+- **移除只删干净的文件**：仍按安装清单的 SHA-256 逐个核对，被修改的文件、
+  用户另放的文件/子目录都保留；清单里出现越界路径（`..`、盘符、反斜杠）、目录里有链接时直接拒绝；
+  清单缺失或损坏不猜测删除。删除不可逆，中途失败按实际已删数量报告，不假装回滚。
+- **修「移除后程序文件还在盘上」**：旧实现把文件移到暂存目录却没有真正删除，
+  只在安装目录外留下一个 `.sitelens-remove-<guid>`；现在直接删文件，不再建暂存目录。
+  卸载器自身（`uninstall.exe`）运行中删不掉，记在清单里由退出后的短脚本收尾。
+- **安装清单改走源生成 JSON**（`SetupJson`）：删除器是裁剪发布（20MB 单文件），
+  反射式 `JsonSerializer` 会被剪掉导致读不到清单。
+- **新增 `desktop-setup/Tests`**（xUnit，42 项）：安装→移除闭环、修复/回滚、清单伪造与越界、
+  自删除脚本转义，以及 Avalonia 无头 UI 状态机（确认/移除/已移除/错误四态的切换与按钮可见性）。
+  Linux 上可跑，CI 新增「安装器/删除器回归」stage 跑它（.NET SDK 走 dotnet-install.sh，重试 3 次）。
+- **新增 `desktop-setup/Tools/Preview`**：Avalonia Headless + Skia 无头渲染删除器各状态，
+  导出 `docs/assets/uninstall-preview/*.png`。
+- **发版接线**：`tools/release_local.sh` 与 `.github/workflows/desktop-release.yml` 的卸载器
+  从 `go build ./desktop-setup/uninstaller` 改为 `dotnet publish SiteLens.Uninstall`；
+  `desktop-setup` 版本号统一从 `desktop-wails/version.go` 读（此前安装器写死 5.3.4，与产品版本漂移）。
+- **修回滚时留下空目录**：安装中途失败回滚后会把新建的空目录骨架清干净。
+
 ### 开屏动画在真实桌面上「看不见」与「跟主窗一起弹出」（#121）
 
 - **为何与主界面一起启动**：入场预算是 `870ms - time.Since(ApplicationStarted)`，而 Wails 的 `ApplicationStarted` 在引擎预热、WebView 初始化**之前**——冷启动时这段「屏幕上什么都没有」的时间就有 0.9~1.5s，预算被前算耗尽（`entrance` 归零），`main.Show()` 与启动页首帧落在同一帧。现改为**从启动页首帧（`firstPageEvent`）起算**：`awaitSplashPaint` 等首帧并把它作为入场起点，预算只被「已经看得见的时间」消耗。首帧通知丢失/平台不上报时最多等 2s 后按 `ApplicationStarted` 计时，不会把主窗憋死；`SITLENS_RM=1` 降级路径不等待（没有动画可播）。
