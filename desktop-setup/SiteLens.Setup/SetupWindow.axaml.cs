@@ -348,8 +348,8 @@ public partial class SetupWindow : Window
         Present(remove?Screen.Removing:Screen.Installing);
         try
         {
-            var change = await Task.Run(()=>remove ? installer.Remove(parent,progress,current.Token)
-                : installer.Install(parent,progress,current.Token));
+            var change = await Task.Run(()=> remove ? Removal.Remove(parent, progress, current.Token, null)
+                : installer.Install(parent, progress, current.Token));
             if (!testMode)
             {
                 if (remove) WindowsRegistration.Unregister();

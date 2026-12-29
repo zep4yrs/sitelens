@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>SiteLens.Setup</RootNamespace>
+    <AssemblyName>SiteLens.Setup.Core</AssemblyName>
+    <Description>SiteLens 桌面安装器与卸载器共享内核</Description>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24" />
+    <PackageReference Include="Microsoft.Win32.Registry" Version="5.0.0" />
+    <EmbeddedResource Include="../../desktop-wails/assets/icon.png" LogicalName="SiteLens.png" />
+    <EmbeddedResource Include="../../desktop-wails/assets/icon.ico" LogicalName="SiteLens.ico" />
+  </ItemGroup>
+</Project>

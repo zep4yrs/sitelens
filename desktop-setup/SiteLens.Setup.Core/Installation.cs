@@ -1,15 +1,13 @@
-using System.Text.Json;
-
 namespace SiteLens.Setup;
 
-internal sealed class Installation(ReviewBundle bundle)
+public sealed class Installation(ReviewBundle bundle)
 {
     private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
         ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-    private string[] Owned => [..bundle.Files, Product.ReceiptName];
-    internal Action<int>? AfterMoveForTests { get; init; }
+    private string[] Owned => [.. bundle.Files, Product.ReceiptName];
+    public Action<int>? AfterMoveForTests { get; init; }
 
-    internal static string Resolve(string parent)
+    public static string Resolve(string parent)
     {
         if (string.IsNullOrWhiteSpace(parent) || !Path.IsPathFullyQualified(parent))
             throw new InvalidDataException("请选择一个完整的本机文件夹。");
@@ -19,57 +17,18 @@ internal sealed class Installation(ReviewBundle bundle)
         return string.Equals(Path.GetFileName(full), Product.Folder, PathComparison) ? full : Path.Combine(full, Product.Folder);
     }
 
-    private static bool Present(string path)
-    {
-        try
-        {
-            var attributes = File.GetAttributes(path);
-            if ((attributes & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidDataException("安装位置含有链接或重定向，请改选普通文件夹。");
-            return true;
-        }
-        catch (FileNotFoundException) { return false; }
-        catch (DirectoryNotFoundException) { return false; }
-    }
-
-    private static void CheckPath(string path)
-    {
-        for (var d = new DirectoryInfo(path); d != null; d = d.Parent)
-            if (Present(d.FullName) && !Directory.Exists(d.FullName))
-                throw new InvalidDataException("这个位置已被同名文件占用。");
-    }
-
-    private static void CheckEntryPath(string root, string relative)
-    {
-        var current = root;
-        foreach (var part in relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
-        {
-            current = Path.Combine(current, part);
-            _ = Present(current); // rejects reparse points on every parent, not just the leaf file.
-        }
-    }
-
     private Receipt? ReadReceipt(string root)
     {
-        var path = Path.Combine(root, Product.ReceiptName);
-        if (!Present(path) || !File.Exists(path) || new FileInfo(path).Length > 8192)
-            return null;
-        try
-        {
-            var receipt = JsonSerializer.Deserialize<Receipt>(File.ReadAllBytes(path));
-            if (receipt?.ProductId != Product.Id || !Version.TryParse(receipt.Version, out _) ||
-                receipt.Hashes?.Count != bundle.Files.Count ||
-                !bundle.Files.All(f => receipt.Hashes.TryGetValue(f, out var hash) &&
-                    hash is { Length: 64 } && hash.All(Uri.IsHexDigit))) return null;
-            return receipt;
-        }
-        catch (JsonException) { return null; }
+        if (!PathGuard.Present(ReceiptStore.PathOf(root))) return null;
+        var receipt = ReceiptStore.Read(root);
+        if (receipt is null || receipt.Hashes.Count != bundle.Files.Count) return null;
+        return bundle.Files.All(f => receipt.Hashes.ContainsKey(f)) ? receipt : null;
     }
 
     public Location Inspect(string parent)
     {
         var root = Resolve(parent);
-        CheckPath(root);
+        PathGuard.Check(root);
         if (!Directory.Exists(root) || !Directory.EnumerateFileSystemEntries(root).Any())
             return new(root, Existing.New);
         var r = ReadReceipt(root);
@@ -86,9 +45,9 @@ internal sealed class Installation(ReviewBundle bundle)
         bool missing = false;
         foreach (var name in bundle.Files)
         {
-            CheckEntryPath(root, name);
+            if (!PathGuard.CheckEntry(root, name)) return new(root, Existing.Other, null, "安装记录中的路径异常。");
             var file = Path.Combine(root, name);
-            if (!Present(file)) { missing = true; continue; }
+            if (!PathGuard.Present(file)) { missing = true; continue; }
             if (!File.Exists(file) || ReviewBundle.Fingerprint(file) != r.Hashes[name])
                 return new(root, Existing.Modified, r.Version, "本地文件已被修改。为保护你的内容，请更换安装位置或先另存修改。");
         }
@@ -109,20 +68,13 @@ internal sealed class Installation(ReviewBundle bundle)
     }
 
     public Result Install(string parent, IProgress<Step> progress, CancellationToken token)
-        => Apply(parent, false, progress, token);
-
-    public Result Remove(string parent, IProgress<Step> progress, CancellationToken token)
-        => Apply(parent, true, progress, token);
-
-    private Result Apply(string parent, bool remove, IProgress<Step> progress, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var root = Resolve(parent);
-        CheckPath(root);
+        PathGuard.Check(root);
         var container = Path.GetDirectoryName(root)!;
-        if (remove && !Directory.Exists(root)) throw new InvalidDataException("原安装目录不存在。");
         Directory.CreateDirectory(container);
-        CheckPath(container);
+        PathGuard.Check(container);
         // A named in-process/OS mutex keeps other installers out without deleting a user's lock file.
         var identity = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes(root.ToUpperInvariant())))[..24];
@@ -131,31 +83,27 @@ internal sealed class Installation(ReviewBundle bundle)
         try { locked = gate.WaitOne(0); }
         catch (AbandonedMutexException) { locked = true; }
         if (!locked) throw new IOException("另一个安装器正在使用这个位置，请稍后再试。");
-        try { return RunTransaction(parent, root, container, remove, progress, token); }
+        try { return RunTransaction(parent, root, container, progress, token); }
         finally { gate.ReleaseMutex(); }
     }
 
-    private Result RunTransaction(string parent, string root, string container, bool remove,
+    private Result RunTransaction(string parent, string root, string container,
         IProgress<Step> progress, CancellationToken token)
     {
         var state = Inspect(parent);
-        if (state.State is Existing.Newer or Existing.Other or Existing.Modified ||
-            remove && state.State == Existing.Incomplete)
+        if (state.State is Existing.Newer or Existing.Other or Existing.Modified)
             throw new InvalidDataException(state.Explanation);
-        if (remove && state.State == Existing.New)
-            throw new InvalidDataException("这里没有可移除的安装记录。");
-        if (!remove && DiskSpace(container) is long available && available < bundle.Size + 65536)
+        if (DiskSpace(container) is long available && available < bundle.Size + 65536)
             throw new IOException("磁盘可用空间不足，请选择其他位置。");
         var transaction = Path.Combine(container, ".sitelens-install-" + Guid.NewGuid().ToString("N"));
         var before = Path.Combine(transaction, "before");
         var after = Path.Combine(transaction, "after");
-        if (Present(transaction)) throw new IOException("请重试本次操作。");
+        if (PathGuard.Present(transaction)) throw new IOException("请重试本次操作。");
         bool rootExisted = Directory.Exists(root), preserveBackup = false;
-        int preserved = 0;
         var journal = new List<(string From, string To)>();
         void Move(string from, string to)
         {
-            if (!Present(from) || Present(to)) throw new IOException("文件内容或位置已变化，安装已停止。");
+            if (!PathGuard.Present(from) || PathGuard.Present(to)) throw new IOException("文件内容或位置已变化，安装已停止。");
             Directory.CreateDirectory(Path.GetDirectoryName(to)!);
             File.Move(from, to, false);
             journal.Add((from, to));
@@ -165,10 +113,9 @@ internal sealed class Installation(ReviewBundle bundle)
         {
             Directory.CreateDirectory(before);
             Directory.CreateDirectory(after);
-            if (!remove) bundle.Expand(after, progress, token);
-            else progress.Report(new(24, "核对安装记录", "仅移除内容未改变的已安装文件"));
+            bundle.Expand(after, progress, token);
             token.ThrowIfCancellationRequested();
-            CheckPath(root);
+            PathGuard.Check(root);
             var current = Inspect(parent);
             if (state.State != current.State || state.Version != current.Version)
                 throw new IOException("安装目录已经变化，请重新确认。");
@@ -180,29 +127,25 @@ internal sealed class Installation(ReviewBundle bundle)
                 throw new InvalidDataException("安装记录已变更，请重新检查。");
 
             // Atomic moves on one volume. Once the commit starts, complete it or roll it back.
-            progress.Report(new(88, remove ? "正在移除" : "正在保存", "正在完成文件交接"));
+            progress.Report(new(88, "正在保存", "正在完成文件交接"));
             Directory.CreateDirectory(root);
-            CheckPath(root);
+            PathGuard.Check(root);
             foreach (var name in Owned)
             {
-                CheckEntryPath(root, name);
+                if (!PathGuard.CheckEntry(root, name)) throw new InvalidDataException("安装记录中的路径异常。");
                 var file = Path.Combine(root, name);
-                if (Present(file))
+                if (PathGuard.Present(file))
                 {
                     if (old == null && !adoptingLegacy) throw new IOException("发现未登记的文件，已停止写入。");
                     if (old != null && name != Product.ReceiptName &&
                         (!File.Exists(file) ||
                          ReviewBundle.Fingerprint(file) != old.Hashes[name]))
-                    {
-                        if (!remove) throw new IOException("发现本地修改，原文件已保留。");
-                        preserved++;
-                        continue;
-                    }
+                        throw new IOException("发现本地修改，原文件已保留。");
                     Move(file, Path.Combine(before, name));
                 }
-                if (!remove) Move(Path.Combine(after, name), file);
+                Move(Path.Combine(after, name), file);
             }
-            if (!remove && Inspect(parent).State != Existing.Installed)
+            if (Inspect(parent).State != Existing.Installed)
                 throw new IOException("最终文件检查失败。");
         }
         catch (Exception ex)
@@ -211,10 +154,10 @@ internal sealed class Installation(ReviewBundle bundle)
             for (var i = journal.Count - 1; i >= 0; i--)
             {
                 var (from, to) = journal[i];
-                try { CheckPath(Path.GetDirectoryName(from)!); File.Move(to, from, false); }
+                try { PathGuard.Check(Path.GetDirectoryName(from)!); File.Move(to, from, false); }
                 catch (Exception) { conflicts = true; }
             }
-            if (!rootExisted) TryEmpty(root);
+            if (!rootExisted) PruneEmpty(root);
             if (conflicts)
             {
                 preserveBackup = true;
@@ -228,35 +171,41 @@ internal sealed class Installation(ReviewBundle bundle)
             {
                 CleanStaging(before);
                 CleanStaging(after);
-                TryEmpty(transaction);
+                PathGuard.TryEmpty(transaction);
             }
         }
-        if (remove) TryEmpty(root);
-        progress.Report(new(100, remove ? "已移除" : "安装完成", root));
-        return new(root, preserved, Directory.Exists(transaction));
+        progress.Report(new(100, "安装完成", root));
+        return new(root, 0, Directory.Exists(transaction));
+    }
+
+    // 回滚后把「我们新建且已经空了」的目录清掉，避免留下半个安装的骨架。
+    private static void PruneEmpty(string root)
+    {
+        try
+        {
+            foreach (var directory in Directory.EnumerateDirectories(root, "*", SearchOption.AllDirectories)
+                         .OrderByDescending(d => d.Length))
+                PathGuard.TryEmpty(directory);
+            PathGuard.TryEmpty(root);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { }
     }
 
     private void CleanStaging(string folder)
     {
         try
         {
-            CheckPath(folder);
+            PathGuard.Check(folder);
             foreach (string name in Owned)
             {
                 var file = Path.Combine(folder, name);
-                if (Present(file) && File.Exists(file)) File.Delete(file);
+                if (PathGuard.Present(file) && File.Exists(file)) File.Delete(file);
             }
             foreach (var directory in Directory.EnumerateDirectories(folder, "*", SearchOption.AllDirectories)
                          .OrderByDescending(d => d.Length))
-                TryEmpty(directory);
-            TryEmpty(folder);
+                PathGuard.TryEmpty(directory);
+            PathGuard.TryEmpty(folder);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { }
-    }
-
-    private static void TryEmpty(string dir)
-    {
-        try { Directory.Delete(dir, recursive: false); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 }

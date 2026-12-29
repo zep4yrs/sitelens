@@ -45,7 +45,7 @@ public sealed class OpticView : Control
     private readonly StreamGeometry marks = StreamGeometry.Parse("M 3,19 V 3 H 19 M 97,3 H 113 V 19 M 3,96 V 112 H 19 M 97,112 H 113 V 96");
     private double? fixedTime;
     private bool busy, success;
-    internal bool MotionAllowed { get; set; } = true;
+    public bool MotionAllowed { get; set; } = true;
 
     public OpticView()
     {
@@ -64,7 +64,7 @@ public sealed class OpticView : Control
         InvalidateVisual();
     }
 
-    internal void Freeze(double value) { fixedTime=value; motion.Stop(); InvalidateVisual(); }
+    public void Freeze(double value) { fixedTime=value; motion.Stop(); InvalidateVisual(); }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {

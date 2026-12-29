@@ -70,6 +70,16 @@
         # 子 shell 包住 gofmt 断言：列表项被 CNB 用 && 串起来，裸 || 会把前面
         # 任何一步的失败都误报成「未过 gofmt」（曾把依赖下载失败带偏成格式问题）。
         - (test -z "$(cd desktop-wails && gofmt -l .)" || { echo "× desktop-wails 未过 gofmt，本地 gofmt -w 后提交："; (cd desktop-wails && gofmt -l .); exit 1; })
+    - name: 安装器/删除器回归
+      script:
+        # desktop-setup 是 C# / Avalonia 的自写安装器与删除器（Windows 交付），
+        # 与 Go 侧无关、go test 扫不到，必须单独跑。共享内核 SiteLens.Setup.Core
+        # 是 net8.0，可在 Linux 上真跑（含 Avalonia 无头 UI 状态机回归）。
+        # SDK 走官方 dotnet-install.sh：镜像里没有 .NET，重试 3 次，装不上就明确红。
+        # 写成单个 list item（CNB 用 && 串列表项）。
+        - (for i in 1 2 3; do curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh && bash /tmp/dotnet-install.sh --channel 8.0 --install-dir "$HOME/.dotnet" --no-path && break; echo "× .NET SDK 安装失败（第 $i/3 次），10s 后重试"; sleep 10; done; test -x "$HOME/.dotnet/dotnet" || { echo "× .NET SDK 安装 3 次均失败：检查 dot.net 可达性"; exit 1; })
+        # 安装器/删除器单测 + 安装→移除闭环 + Avalonia 无头 UI 状态机（42 项）
+        - (export DOTNET_CLI_TELEMETRY_OPTOUT=1 PATH="$HOME/.dotnet:$PATH"; dotnet test desktop-setup/Tests/SiteLens.Setup.Tests.csproj -c Release)
 
 main:
   push:
