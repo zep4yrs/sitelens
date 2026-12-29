@@ -534,14 +534,20 @@ function renderLivePanel(options) {
     '<div class="lv-feed" id="lv-feed"></div>' +
     '<div class="lv-meta">已用时 <b id="lv-elapsed">0 秒</b> · 预计剩余 <b id="lv-eta">' +
     fmtT(liveEst) + "</b></div></div>";
+  if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
   liveTimer = setInterval(function () {
     var el = (Date.now() - liveStart) / 1000;
     var eta = document.getElementById("lv-eta");
     var el2 = document.getElementById("lv-elapsed");
-    if (!eta) { clearInterval(liveTimer); return; }
+    if (!eta) { clearInterval(liveTimer); liveTimer = null; return; }
     el2.textContent = fmtT(el);
     eta.textContent = fmtT(window.slLive ? window.slLive.etaSeconds(livePct, el, liveEst) : Math.max(liveEst - el, 3));
   }, 1000);
+  if (window.slOnCleanup) {
+    window.slOnCleanup(function () {
+      if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
+    });
+  }
 }
 function markStage(p) {
   STAGES.forEach(function (st, i) {
@@ -911,8 +917,8 @@ function coverageCard(r) {
 function renderResult(r, scanId) {
   var html = "";
 
-  /* 证据链复现/复制的注册表：键为渲染期序号，值为核心文本 */
-  window._EV = window._EV || {};
+  /* 证据链复现/复制的注册表：键为渲染期序号，值为核心文本（每次渲染重置，防旧扫描数据滞留） */
+  window._EV = {};
   var evSeq = 0;
   function regEv(t) { var k = "e" + (++evSeq); window._EV[k] = t || ""; return k; }
   window.copyEvd = function (k) {
@@ -1610,10 +1616,12 @@ initHero();
   bindMulti("dd-scope", "dd-scope-label", "扫描范围");
   bindMulti("dd-verify", "dd-verify-label", "验证方式");
   bindMulti("dd-adv", "dd-adv-label", "高级检测（默认关）");
-  document.addEventListener("click", function (e) {
+  if (window.__slAppMultiDocClick) document.removeEventListener("click", window.__slAppMultiDocClick);
+  window.__slAppMultiDocClick = function (e) {
     if (!e.target.closest || e.target.closest(".cdd")) return;
     document.querySelectorAll(".cdd.open").forEach(function (c) { c.classList.remove("open"); });
-  });
+  };
+  document.addEventListener("click", window.__slAppMultiDocClick);
 
   // URL 一键清空
   var url = document.getElementById("url");

@@ -90,9 +90,6 @@
 "use strict";
 var CUR = 0;
 
-function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){
-  return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c];});}
-
 function kindLabel(k){
   return {recon:"信息面",entry:"入口",exploit:"可利用",impact:"影响",priv:"权限变化"}[k]||k;
 }
@@ -104,8 +101,11 @@ function edgeLabel(k){
 var scanDD = null;
 
 function loadList(){
-  fetch("/api/history?limit=60", { headers: apiTok() }).then(function(r){return r.json();}).then(function(rows){
-    rows = rows||[];
+  fetch("/api/history?limit=60", { headers: apiTok() }).then(function(r){
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  }).then(function(res){
+    var rows = Array.isArray(res) ? res : ((res && res.scans) || []);
     var root = document.getElementById("scan");
     var pop = root.querySelector(".cdd-pop");
     if(!rows.length){
@@ -113,8 +113,8 @@ function loadList(){
       return;
     }
     pop.innerHTML = rows.map(function(x){
-      return '<button type="button" class="cdd-opt'+(x.id===CUR?' active':'')+'" data-v="'+x.id+'">'+
-        '<b>#'+x.id+'</b><span>'+esc(x.url)+'</span></button>';
+      return '<button type="button" class="cdd-opt'+(x.id===CUR?' active':'')+'" data-v="'+esc(x.id)+'">'+
+        '<b>#'+esc(x.id)+'</b><span>'+esc(x.url)+'</span></button>';
     }).join("");
     // 默认选第一条；带 ?id=N 深链时优先选该条（结果页「查看证据链」入口）
     var want = parseInt(new URLSearchParams(location.search).get("id") || "", 10) || 0;
@@ -199,9 +199,15 @@ function render(g){
   };
 
   // 链视图（节点 + 边）
-  fetch("/api/graph/"+g.scan_id+"/chain", { headers: apiTok() }).then(function(r){ return r.json(); }).then(function(ch){
+  fetch("/api/graph/"+g.scan_id+"/chain", { headers: apiTok() }).then(function(r){
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  }).then(function(ch){
     renderChain(g, ch);
-  }).catch(function(){ renderTables(g); });
+  }).catch(function(e){
+    document.getElementById("body").innerHTML =
+      '<div class="empty">加载攻击链视图失败：' + esc((e && e.message) || e) + "</div>";
+  });
 
   loadPaths(g.scan_id);
 }

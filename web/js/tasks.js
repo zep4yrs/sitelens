@@ -184,9 +184,16 @@
     if (backdrop) backdrop.addEventListener("click", closeDrawer);
     if (close) close.addEventListener("click", closeDrawer);
     if (refresh) refresh.addEventListener("click", function () { fetchTasks(true); });
-    document.addEventListener("keydown", function (e) {
+    var onKeyDown = function (e) {
       if (e.key === "Escape" && state.open) { e.preventDefault(); closeDrawer(); }
-    });
+    };
+    document.addEventListener("keydown", onKeyDown);
+    if (window.slOnCleanup) {
+      window.slOnCleanup(function () {
+        stopPolling();
+        document.removeEventListener("keydown", onKeyDown);
+      });
+    }
   }
 
   function drawerEls() {
@@ -304,7 +311,10 @@
   function boot() {
     mount();
     // common.js 的壳渲染/i18n 可能在 DOMContentLoaded 后重渲染顶栏，补挂一次
-    setTimeout(function () { mount(); }, EXTRA_WAIT_MS);
+    var retryTimer = setTimeout(function () { mount(); }, EXTRA_WAIT_MS);
+    if (window.slOnCleanup) {
+      window.slOnCleanup(function () { clearTimeout(retryTimer); });
+    }
   }
 
   if (document.readyState === "loading") {

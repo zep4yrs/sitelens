@@ -239,6 +239,11 @@
     } else {
       hookTurbo();
     }
+
+    // 未捕获的 Promise 异常一律上报，不再无声失败（仅注册一次，防 Turbo 换页叠加）。
+    window.addEventListener("unhandledrejection", function (ev) {
+      if (window.slReportError) window.slReportError(ev.reason);
+    });
   }
   window.__slOnSchemeChange = applyTheme; // 每次执行刷新 trampoline 到当前闭包
 
@@ -499,6 +504,9 @@
       sync();
     });
     window.addEventListener("resize", sync);
+    if (window.slOnCleanup) {
+      window.slOnCleanup(function () { window.removeEventListener("resize", sync); });
+    }
   }
 
   /* 模式行 aria-selected / aria-current 同步（app.js switchTab 只切 class）。 */
@@ -878,16 +886,13 @@
     }
     if (!quiet && window.toast) window.toast(msg, "err");
   };
-  // 未捕获的 Promise 异常一律上报，不再无声失败。
-  window.addEventListener("unhandledrejection", function (ev) {
-    window.slReportError(ev.reason);
-  });
 
   /* 带 X-Token 的下载：location.href 导航无法携带自定义头，token 模式下
-     /api/* 导航必 401，故统一 fetch→Blob→a.download。preferOpen 为真且
-     响应无 attachment 头（如 HTML 报告预览）时改为新开标签。
-     请求头统一走 slHeaders()（含 CSRF 自定义头，见上方注释）。 */
+     /api/* 导航必 401，故统一 fetch→Blob→a.download。HTML 报告同样走附件下载，
+     避免以同源 blob: 标签页打开导致报告脚本共享 workbench origin 与 token，
+     并确保 Blob URL 始终释放。请求头统一走 slHeaders()（含 CSRF 自定义头）。 */
   window.slDownload = function (url, fallbackName, preferOpen) {
+    void preferOpen;
     return fetch(url, { headers: window.slHeaders() }).then(function (r) {
       if (!r.ok) {
         return r.json().catch(function () { return {}; }).then(function (j) {
@@ -899,18 +904,16 @@
       var name = (m && m[1]) || fallbackName || "download";
       return r.blob().then(function (b) {
         var u = URL.createObjectURL(b);
-        if (preferOpen && !cd) {
-          var w = window.open(u, "_blank");
-          if (!w) location.href = u;
-          return;
+        try {
+          var a = document.createElement("a");
+          a.href = u;
+          a.download = name;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        } finally {
+          setTimeout(function () { URL.revokeObjectURL(u); }, 10000);
         }
-        var a = document.createElement("a");
-        a.href = u;
-        a.download = name;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(function () { URL.revokeObjectURL(u); }, 10000);
       });
     });
   };

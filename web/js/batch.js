@@ -24,10 +24,10 @@
     });
   } catch (e) {}
 
-  function parseEntries() {
+  function parseAllEntries() {
     var lines = box.value.split("\n").map(function (s) { return s.trim(); }).filter(Boolean);
     var out = [];
-    for (var i = 0; i < lines.length && out.length < LIMIT; i++) {
+    for (var i = 0; i < lines.length; i++) {
       var parts = lines[i].split(/\s+/);
       var level = "";
       if (parts.length >= 2) {
@@ -40,15 +40,20 @@
     return out;
   }
 
+  function parseEntries() {
+    return parseAllEntries().slice(0, LIMIT);
+  }
+
   function updateCount() {
-    var entries = parseEntries();
+    var all = parseAllEntries();
+    var entries = all.slice(0, LIMIT);
     var n = document.getElementById("batch-n");
     if (!n) return;
     var byLevel = {};
     entries.forEach(function (e) { if (e.level) byLevel[e.level] = (byLevel[e.level] || 0) + 1; });
     var lv = Object.keys(byLevel).map(function (k) { return (LEVEL_LABEL[k] || k) + " " + byLevel[k]; }).join(" · ");
-    n.textContent = entries.length + " / " + LIMIT +
-      (entries.length > LIMIT ? "（超出部分将被忽略）" : "") +
+    n.textContent = all.length + " / " + LIMIT +
+      (all.length > LIMIT ? "（超出部分将被忽略）" : "") +
       (lv ? " · 档位：" + lv : "");
   }
 

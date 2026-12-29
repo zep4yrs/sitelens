@@ -311,3 +311,24 @@ func TestWaitReadySendsAPIToken(t *testing.T) {
 		t.Fatal("不带 token 时应超时失败，而不是误判就绪")
 	}
 }
+
+// TestHTTPSClientRejectsDowngradeRedirect 校验更新客户端（checkUpdate/downloadAndInstall 共用）
+// 拒绝重定向降级到非 https 地址以及过多次重定向。
+func TestHTTPSClientRejectsDowngradeRedirect(t *testing.T) {
+	c := newHTTPSClient(5 * time.Second)
+	if c.CheckRedirect == nil {
+		t.Fatal("newHTTPSClient 必须设置 CheckRedirect")
+	}
+	httpReq, _ := http.NewRequest(http.MethodGet, "http://example.com/latest.yml", nil)
+	if err := c.CheckRedirect(httpReq, []*http.Request{httpReq}); err == nil {
+		t.Fatal("重定向到 http 必须被拒绝")
+	}
+	httpsReq, _ := http.NewRequest(http.MethodGet, "https://example.com/latest.yml", nil)
+	if err := c.CheckRedirect(httpsReq, []*http.Request{httpsReq}); err != nil {
+		t.Fatalf("单跳 https 重定向应放行：%v", err)
+	}
+	tooMany := make([]*http.Request, 5)
+	if err := c.CheckRedirect(httpsReq, tooMany); err == nil {
+		t.Fatal("超过 5 跳重定向必须被拒绝")
+	}
+}

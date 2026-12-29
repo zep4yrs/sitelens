@@ -19,7 +19,7 @@ async function api(base, p, method = "GET", body) {
   return r.json();
 }
 
-export const LEVELS = ["quick", "standard", "deep", "full", "assets", "stealth", "apocalypse"];
+export const LEVELS = ["quick", "standard", "deep", "full", "exhaustive", "assets", "stealth", "apocalypse"];
 
 // scan 提交并轮询到终态。onEvent(kind, text) / onProgress(pct, message)
 // 即时回调；返回 job 终态对象（含 results 摘要字段）。

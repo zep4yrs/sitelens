@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -95,21 +96,53 @@ func confirmInstallDialog(latest, current string) bool {
 	return int(ret) == idYes
 }
 
+var procShellExecuteW = syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteW")
+
+const swShowNormal = 1
+
 // launchInstaller 拉起 SiteLens 自写桌面安装器（/S 静默就地更新）。
 //
 // 为什么不能直接 exec.Command(installer, "/S")：安装器清单是
 // RequestExecutionLevel=admin（机器级安装到 Program Files），非提权壳进程直接
-// CreateProcess 会得到 ERROR_ELEVATION_REQUIRED(740)，安装器根本起不来——
-// 这正是 5.2.3/5.3.0/5.3.1 自动更新"看起来没反应"的根因。
+// CreateProcess 会得到 ERROR_ELEVATION_REQUIRED(740)，安装器根本起不来。
 //
-// 走 `cmd /c start "" installer /S` 是 ShellExecute 语义：由 shell 负责触发
-// UAC 提权（用户确认后安装器以管理员运行）。已提权进程调用则直接继承提权，
-// 不会重复弹 UAC。
+// 直接调用 shell32.dll 的 ShellExecuteW("runas", path, "/S", dir, SW_SHOWNORMAL)：
+// 由系统安全地触发 UAC 提权，不经过 cmd.exe，彻底消除 shell 元字符与特殊路径解析风险。
 func launchInstaller(path string) error {
-	if strings.TrimSpace(path) == "" {
+	path = strings.TrimSpace(path)
+	if path == "" {
 		return fmt.Errorf("安装器路径为空")
 	}
-	cmd := exec.Command("cmd", "/c", "start", "", path, "/S")
-	hideChildWindow(cmd)
-	return cmd.Start()
+	verb, err := syscall.UTF16PtrFromString("runas")
+	if err != nil {
+		return err
+	}
+	file, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	params, err := syscall.UTF16PtrFromString("/S")
+	if err != nil {
+		return err
+	}
+	dir, err := syscall.UTF16PtrFromString(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	ret, _, callErr := procShellExecuteW.Call(
+		0,
+		uintptr(unsafe.Pointer(verb)),
+		uintptr(unsafe.Pointer(file)),
+		uintptr(unsafe.Pointer(params)),
+		uintptr(unsafe.Pointer(dir)),
+		uintptr(swShowNormal),
+	)
+	// ShellExecuteW 约定：返回值 > 32 表示成功，≤ 32 表示失败（如用户取消 UAC）。
+	if ret <= 32 {
+		if callErr != nil && callErr != syscall.Errno(0) {
+			return fmt.Errorf("ShellExecuteW 拉起安装器失败（code=%d）：%w", ret, callErr)
+		}
+		return fmt.Errorf("ShellExecuteW 拉起安装器失败（code=%d）", ret)
+	}
+	return nil
 }

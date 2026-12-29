@@ -126,14 +126,14 @@
       "label": "安全配置错误",
       "owasp": "A05:2021-Security Misconfiguration",
       "cnvd": "配置错误",
-      "aliases": ["misconfiguration", "security misconfiguration", "配置错误", "安全配置", "默认页面", "directory listing", "目录遍历"]
+      "aliases": ["misconfiguration", "security misconfiguration", "配置错误", "安全配置", "默认页面", "directory listing", "目录浏览", "目录列举"]
     },
     {
       "id": "info_disclosure",
       "label": "敏感信息泄露",
       "owasp": "A05:2021-Security Misconfiguration",
       "cnvd": "信息泄露",
-      "aliases": ["information disclosure", "info leak", "sensitive information", "信息泄露", "敏感信息", "源码泄露", "备份文件"]
+      "aliases": ["information disclosure", "info leak", "sensitive information", "信息泄露", "敏感信息", "源码泄露"]
     },
     {
       "id": "sensitive_file",
@@ -189,14 +189,14 @@
       "label": "弱加密算法/CBC 模式",
       "owasp": "A02:2021-Cryptographic Failures",
       "cnvd": "弱加密",
-      "aliases": ["weak crypto", "weak cipher", "cbc", "cwe-327", "弱加密", "弱加密套件", "ecb"]
+      "aliases": ["weak crypto", "weak encryption", "cbc", "cwe-327", "弱加密", "ecb"]
     },
     {
       "id": "weak_hash",
       "label": "弱哈希算法",
       "owasp": "A02:2021-Cryptographic Failures",
       "cnvd": "弱哈希",
-      "aliases": ["weak hash", "md5", "sha1", "cwe-328", "弱哈希", "弱签名"]
+      "aliases": ["weak hash", "md5", "sha1", "cwe-328", "弱哈希", "弱散列"]
     },
     {
       "id": "weak_random",

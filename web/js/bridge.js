@@ -101,6 +101,43 @@
   }
   var info = injectedInfo();
 
+  function encodeInfo(obj) {
+    try {
+      var json = JSON.stringify(obj);
+      var bytes = (typeof TextEncoder !== "undefined")
+        ? new TextEncoder().encode(json)
+        : null;
+      var bin = "";
+      if (bytes) {
+        for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      } else {
+        bin = unescape(encodeURIComponent(json));
+      }
+      if (typeof btoa === "function") {
+        return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      }
+      if (typeof Buffer !== "undefined") {
+        return Buffer.from(json, "utf8").toString("base64url");
+      }
+    } catch (e) {}
+    return "";
+  }
+
+  function syncCachedInfo(patch) {
+    if (!info || typeof info !== "object") return;
+    for (var k in patch) {
+      if (Object.prototype.hasOwnProperty.call(patch, k)) info[k] = patch[k];
+    }
+    var b64 = encodeInfo(info);
+    if (!b64 || !root) return;
+    try { root.__slShellInfoB64 = b64; } catch (e) {}
+    try {
+      if (root.localStorage && typeof root.localStorage.setItem === "function") {
+        root.localStorage.setItem("sl_shell_si", b64);
+      }
+    } catch (e) {}
+  }
+
   // 桌面形态判定（5.2.3 修复）：加载瞬间 window._wails 可能尚未注入（Wails 运行时
   // 晚于页面脚本执行），但 si 注入（壳静态信息）本身已证明当前在桌面壳内。
   // 因此以「si 已注入 或 桥当前可用」为准；浏览器形态两者皆无 → false。
@@ -137,24 +174,32 @@
     },
     SetAutoStart: function (on) {
       if (!shellReady()) return Promise.resolve(false);
-      send("SetAutoStart", [!!on]);
-      return Promise.resolve(!!on);
+      var v = !!on;
+      send("SetAutoStart", [v]);
+      syncCachedInfo({ autostart: v });
+      return Promise.resolve(v);
     },
     GetCloseAction: function () {
       return infoOr("GetCloseAction", function (i) { return i.close_action || "exit"; }, "exit");
     },
     GetAutoUpdate: function () {
-      return infoOr("GetAutoUpdate", function (v) { return v !== false; }, true).then(asBool);
+      return infoOr("GetAutoUpdate", function (i) {
+        if (i && typeof i === "object") return i.auto_update !== false;
+        return i !== false;
+      }, true).then(asBool);
     },
     SetAutoUpdate: function (on) {
       if (!shellReady()) return Promise.resolve(false);
-      send("SetAutoUpdate", [!!on]);
-      return Promise.resolve(!!on);
+      var v = !!on;
+      send("SetAutoUpdate", [v]);
+      syncCachedInfo({ auto_update: v });
+      return Promise.resolve(v);
     },
     SetCloseAction: function (a) {
       if (!shellReady()) return Promise.resolve("exit");
       var v = toGoAction(a);
       send("SetCloseAction", [v]);
+      syncCachedInfo({ close_action: v });
       return Promise.resolve(v);
     },
     // 更新检查是长动作：壳收到即轮询更新源并把结果写 shell.log / 托盘通知；
@@ -191,9 +236,7 @@
       });
     },
     desktopSetAutoStart: function (on) {
-      if (!shellReady()) return Promise.resolve(false);
-      send("SetAutoStart", [!!on]);
-      return Promise.resolve(!!on);
+      return api.SetAutoStart(on);
     },
     desktopGetAutoUpdate: function () {
       return api.GetAutoUpdate();
@@ -205,6 +248,7 @@
       if (!shellReady()) return Promise.resolve("quit");
       var go = toGoAction(v);
       send("SetCloseAction", [go]);
+      syncCachedInfo({ close_action: go });
       return Promise.resolve(toUIAction(go));
     },
     desktopOpenDataDir: function () {

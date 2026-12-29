@@ -179,3 +179,45 @@ test("无 setTimeout 的极端环境也不抛异常", async () => {
   // 清掉未决调用的 8s 超时定时器
   win.__slShellReply({ id: 1, ok: true, result: null });
 });
+
+test("GetAutoUpdate 正确读取注入的 auto_update=false 且 Set* 同步更新本地缓存", async () => {
+  const sent = [];
+  const store = new Map();
+  const initialSi = b64url({
+    product_version: "5.3.4", engine_version: "5.3.4",
+    install_dir: "C:\\App", data_dir: "C:\\State",
+    autostart: false, close_action: "exit", auto_update: false,
+  });
+  store.set("sl_shell_si", initialSi);
+  const win = loadBridge({
+    _wails: { invoke: (s) => sent.push(JSON.parse(s)) },
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+    },
+  });
+  const api = win.sitelens;
+  assert.equal(await api.GetAutoUpdate(), false, "注入 auto_update=false 时 GetAutoUpdate 必须返回 false");
+  assert.equal(await api.desktopGetAutoUpdate(), false);
+
+  // 修改三项偏好后，当前缓存与 localStorage[\"sl_shell_si\"] 同步刷新
+  assert.equal(await api.SetAutoStart(true), true);
+  assert.equal(await api.desktopSetAutoUpdate(true), true);
+  assert.equal(await api.desktopSetCloseAction("tray"), "tray");
+
+  assert.equal(await api.GetAutoStart(), true);
+  assert.equal(await api.GetAutoUpdate(), true);
+  assert.equal(await api.GetCloseAction(), "tray");
+
+  // 模拟跨页重新加载 bridge.js：从持久化 sl_shell_si 读到更新后的值
+  const win2 = loadBridge({
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+    },
+  });
+  const info2 = await win2.sitelens.desktopGetInfo();
+  assert.equal(info2.autoStart, true);
+  assert.equal(info2.autoUpdate, true);
+  assert.equal(info2.closeAction, "tray");
+  assert.equal(await win2.sitelens.GetAutoUpdate(), true);
+});

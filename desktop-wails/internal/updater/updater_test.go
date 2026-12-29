@@ -85,9 +85,15 @@ func TestResolveErrors(t *testing.T) {
 		// D-05：明文源直接拒绝
 		{"http 源", "http://x/", Manifest{Version: "9.9.9", Path: "a.exe", SHA512: good}},
 		{"无 scheme 源", "x/", Manifest{Version: "9.9.9", Path: "a.exe", SHA512: good}},
-		// path 必须是纯文件名（防路径穿越）
+		// path 必须是纯文件名且为安全 .exe（防路径穿越、非 .exe 脚本与 shell 元字符）
 		{"path 带目录", "https://x/", Manifest{Version: "9.9.9", Path: "../a.exe", SHA512: good}},
 		{"path 反斜杠", "https://x/", Manifest{Version: "9.9.9", Path: `..\a.exe`, SHA512: good}},
+		{"path 非 exe", "https://x/", Manifest{Version: "9.9.9", Path: "setup.bat", SHA512: good}},
+		{"path 含 cmd 元字符 &", "https://x/", Manifest{Version: "9.9.9", Path: "a&calc.exe", SHA512: good}},
+		{"path 含管道 |", "https://x/", Manifest{Version: "9.9.9", Path: "a|b.exe", SHA512: good}},
+		{"path 含环境变量 %", "https://x/", Manifest{Version: "9.9.9", Path: "%TEMP%.exe", SHA512: good}},
+		{"path 含空格", "https://x/", Manifest{Version: "9.9.9", Path: "site lens.exe", SHA512: good}},
+		{"path 含引号", "https://x/", Manifest{Version: "9.9.9", Path: `a"b.exe`, SHA512: good}},
 	}
 	for _, c := range cases {
 		if d := Resolve(c.base, c.m, "5.1.0"); d.State != "error" || d.Err == nil {

@@ -62,11 +62,39 @@ function writeFile(file, content) {
   fs.writeFileSync(file, content, "utf8");
 }
 
-/** 文本归一：小写 + 只保留 Unicode 字母/数字（中英文、空格/连字符差异消除）。 */
+/** 文本归一：小写 + 只保留 Unicode 字母/数字（用于别名去重键与长度排序）。 */
 function norm(s) {
   return String(s ?? "")
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+/** 词边界归一：保留空白与中英文切换边界，防止英文短别名（如 rce）误命中 sourcemap/resource/force。 */
+function normWords(s) {
+  return String(s ?? "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .replace(/([a-z0-9])([^\x00-\x7f])/g, "$1 $2")
+    .replace(/([^\x00-\x7f])([a-z0-9])/g, "$1 $2")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function escapeRegExp(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** 编译别名匹配器：ASCII 端强制字母数字边界 (?<![a-z0-9]) / (?![a-z0-9])，词间允许零或多空白。 */
+function compileAlias(raw) {
+  const key = norm(raw);
+  if (key.length < 3) return null;
+  const words = normWords(raw);
+  if (!words) return null;
+  const parts = words.split(" ").map(escapeRegExp);
+  let body = parts.join("\\s*");
+  if (/^[a-z0-9]/.test(words)) body = "(?<![a-z0-9])" + body;
+  if (/[a-z0-9]$/.test(words)) body = body + "(?![a-z0-9])";
+  return { key, raw: String(raw), re: new RegExp(body, "u") };
 }
 
 /** 安全除法：分母为 0 时记 0（报告里同时给出原始计数，避免误读）。 */
@@ -178,6 +206,7 @@ function loadCatalog(file) {
     fail(`目录文件 ${file} 缺少非空 types[]`);
   }
   const byId = new Map();
+  const aliasOwner = new Map();
   const types = [];
   for (const t of j.types) {
     if (!t || typeof t.id !== "string" || t.id.trim() === "") {
@@ -187,9 +216,17 @@ function loadCatalog(file) {
     if (byId.has(id)) fail(`目录 ${file} 类型 id 重复：${id}`);
     const rawAliases = [id, ...(Array.isArray(t.aliases) ? t.aliases : [])];
     const aliases = [];
+    const localSeen = new Set();
     for (const a of rawAliases) {
-      const n = norm(a);
-      if (n.length >= 3 && !aliases.includes(n)) aliases.push(n);
+      const compiled = compileAlias(a);
+      if (!compiled || localSeen.has(compiled.key)) continue;
+      const prev = aliasOwner.get(compiled.key);
+      if (prev && prev !== id) {
+        fail(`目录 ${file} 存在跨类型重复别名 ${JSON.stringify(a)}（归一为 ${compiled.key}）：同时属于 ${prev} 与 ${id}`);
+      }
+      localSeen.add(compiled.key);
+      aliasOwner.set(compiled.key, id);
+      aliases.push(compiled);
     }
     if (aliases.length === 0) fail(`目录类型 ${id} 无可用的别名（长度需 ≥3）`);
     const item = {
@@ -238,7 +275,7 @@ function loadTruth(file, catalog) {
         fail(`目标 ${id} 的 expected 重复类型 ${type}：同一用例同一类型只标注一次，多实例请拆成独立 target id`);
       }
       expSeen.add(type);
-      const match = Array.isArray(e && e.match) ? e.match.map(norm).filter((x) => x.length >= 3) : null;
+      const match = Array.isArray(e && e.match) ? e.match.map(compileAlias).filter(Boolean) : null;
       expected.push({
         type,
         note: (e && e.note) || "",
@@ -266,21 +303,21 @@ const PRIMARY_TEXT_KEYS = ["type", "name", "title", "check", "cve", "product"];
 const SECONDARY_TEXT_KEYS = ["evidence", "advice", "severity", "src"];
 
 function textOf(f, keys) {
-  return norm(keys.map((k) => (typeof f[k] === "string" ? f[k] : "")).join(" "));
+  return normWords(keys.map((k) => (typeof f[k] === "string" ? f[k] : "")).join(" "));
 }
 
 /** 把单条 raw finding 映射到目录类型；映射不上返回 null。
  * 先按结构化字段（type/name/title/check…）匹配，匹配不到再看 evidence；
- * 最长别名优先（避免 "sql injection" 被更短的 "sqli" 抢先）。 */
+ * 英文短别名强制词边界匹配，最长别名优先（避免 "sql injection" 被更短的 "sqli" 抢先）。 */
 function classifyFinding(f, catalog) {
   const primary = textOf(f, PRIMARY_TEXT_KEYS);
   let best = null;
   let bestLen = 0;
   for (const t of catalog.types) {
     for (const a of t.aliases) {
-      if (a.length > bestLen && primary.includes(a)) {
+      if (a.key.length > bestLen && a.re.test(primary)) {
         best = t.id;
-        bestLen = a.length;
+        bestLen = a.key.length;
       }
     }
   }
@@ -288,9 +325,9 @@ function classifyFinding(f, catalog) {
   const secondary = textOf(f, SECONDARY_TEXT_KEYS);
   for (const t of catalog.types) {
     for (const a of t.aliases) {
-      if (a.length > bestLen && secondary.includes(a)) {
+      if (a.key.length > bestLen && a.re.test(secondary)) {
         best = t.id;
-        bestLen = a.length;
+        bestLen = a.key.length;
       }
     }
   }
@@ -398,7 +435,7 @@ function score({ catalog, truth, rawDir }) {
         if (!type) {
           const text = textOf(f.raw, PRIMARY_TEXT_KEYS) + " " + textOf(f.raw, SECONDARY_TEXT_KEYS);
           for (const ta of targetAliases) {
-            if (text.includes(ta.alias)) {
+            if (ta.alias.re.test(text)) {
               type = ta.type;
               break;
             }
@@ -732,12 +769,49 @@ function runSelftest() {
   // 3) 渲染产物：文件落盘 + 关键内容
   const mdOnDisk = fs.readFileSync(path.join(outDir, "summary.md"), "utf8");
   const csvOnDisk = fs.readFileSync(path.join(outDir, "summary.csv"), "utf8");
-  eq("summary.md 含 Precision", mdOnDisk.includes("Precision"), true);
-  eq("summary.md 含 F1=0.8000", mdOnDisk.includes("0.8000"), true);
+  eq("summary.md 含 Precision=0.8000", mdOnDisk.includes("| Precision | 0.8000 |"), true);
+  eq("summary.md 含 F1=0.7273", mdOnDisk.includes("| F1 | 0.7273 |"), true);
   eq("summary.md 含 FN 小节", mdOnDisk.includes("False Negative（2）"), true);
   const csvLines = csvOnDisk.trimEnd().split("\n");
   eq("summary.csv 行数（表头+6 用例+TOTAL）", csvLines.length, 8);
   eq("summary.csv TOTAL 行", csvLines[csvLines.length - 1].startsWith("TOTAL,"), true);
+
+  // 4) 词边界匹配与真实目录别名唯一性校验（S-10）
+  const realCatalog = loadCatalog(path.join(SCRIPT_DIR, "coverage-catalog.json"));
+  eq(
+    "sourcemap-leak 不误判为 command_injection",
+    classifyFinding({ check: "sourcemap-leak", title: "SourceMap 文件暴露" }, realCatalog),
+    null
+  );
+  eq(
+    "resource/force 不误判为 command_injection",
+    classifyFinding({ check: "resource-force-https", title: "Enforce Resource Policy" }, realCatalog),
+    null
+  );
+  eq(
+    "真实 RCE 词边界正常命中 command_injection",
+    classifyFinding({ check: "dast-rce", title: "远程 RCE 执行" }, realCatalog),
+    "command_injection"
+  );
+  // 跨类型重复别名必须被 loadCatalog 拒绝
+  const dupFile = path.join(outDir, "dup-catalog.json");
+  writeFile(
+    dupFile,
+    JSON.stringify({
+      version: "dup-test",
+      types: [
+        { id: "type_a", aliases: ["shared alias"] },
+        { id: "type_b", aliases: ["shared-alias"] },
+      ],
+    })
+  );
+  let dupRejected = false;
+  try {
+    loadCatalog(dupFile);
+  } catch (e) {
+    dupRejected = /跨类型重复别名/.test(String(e.message));
+  }
+  eq("loadCatalog 拒绝跨类型重复别名", dupRejected, true);
 
   fs.rmSync(outDir, { recursive: true, force: true });
 

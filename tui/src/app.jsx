@@ -20,6 +20,7 @@ const LEVEL_DESC = {
   standard: "标准——同域浅爬取 + 指纹 + 被动检测",
   deep: "深度——check 核心集 + DAST 参数探测",
   full: "全面——目录/子域/WebShell/全量 check",
+  exhaustive: "穷尽——全量验证集 + 社区模板池（12000 上限）+ 最大字典",
   assets: "资产测绘——目录/子域/接管/主动指纹",
   stealth: "隐匿——浏览器 UA + 被动 + 网络层",
   apocalypse: "毁天灭地——全模块 + 全量模板（仅授权目标）",
@@ -81,7 +82,7 @@ function App({ onAction }) {
       serve?.stop();
       exit();
     }
-    if (key.ctrlC || key.escape) {
+    if ((key.ctrl && input === "c") || key.escape) {
       serve?.stop();
       exit();
     }
@@ -89,8 +90,9 @@ function App({ onAction }) {
 
   const startScan = async (target, level) => {
     setPhase("scanning");
+    let srv = null;
     try {
-      const srv = await startServe({}, { allowPrivate: process.env.SITELENS_ALLOW_PRIVATE === "1" });
+      srv = await startServe(() => {}, { allowPrivate: process.env.SITELENS_ALLOW_PRIVATE === "1" });
       setServe(srv);
       const job = await scan(srv.baseUrl, target, {
         level,
@@ -100,11 +102,12 @@ function App({ onAction }) {
       });
       setResult(job.results ?? null);
       setPhase("summary");
-      await srv.stop();
     } catch (e) {
       setErr(e.message || String(e));
       setPhase("error");
-      await serve?.stop();
+    } finally {
+      await srv?.stop();
+      setServe(null);
     }
   };
 
