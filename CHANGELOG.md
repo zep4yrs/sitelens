@@ -1,36 +1,57 @@
 # 更新日志
 
-## 未发布
+## v5.3.5（2026-12-30）
 
-### Windows 自写删除器（#119）
+> 5.3.4 之后的累计更新：引擎与指纹可靠性、桌面壳与工作台加固、设置页引擎配置入口、
+> 登录与弱口令审计、白盒/黑盒纵深、默认预算放开、界面文案精简、Windows 自写删除器，
+> 以及一轮本仓源码自审修复。其中登录/纵深相关的条目前几条随 5.3.4 重打包的安装包发布；
+> 引擎可靠性（#111）、客户端加固（#112）与本次审计修复只进了源码主分支，在 5.3.5 首次随包。
+> 逐条细节见下方「5.3.4 之后的扫描链路与纵深」。
 
-5.3.4 起 Windows 安装器是自写的 Avalonia/C# 程序，但「移除」那一半是 Go 写的小程序
-（`desktop-setup/uninstaller/main_windows.go`，只弹一个 MessageBox 就删）。现在删除器也是自写的、
-带界面的 Windows 程序，和安装器共用一套移除内核。
+### 设置页补齐引擎配置入口（#113）
 
-- **新增 `desktop-setup/SiteLens.Uninstall`**（产物 `uninstall.exe`，随客户端装进安装目录）：
-  确认 → 移除 → 完成/错误四态界面，沿用安装器的品牌窗口与 `OpticView` 插画；支持 `/S` 静默卸载
-  （供命令行与自动更新清理调用）。
-- **抽出共享内核 `SiteLens.Setup.Core`**（net8.0）：安装事务、安装清单读写、路径校验、品牌样式、
-  自删除都收进这里。安装器的「移除」页与独立删除器走同一条 `Removal.Remove`，不再有两套移除实现。
-  卸载登记（HKLM 卸载项 + 快捷方式）与客户端进程结束也统一在 `WindowsRegistration` / `DesktopSession`。
-- **移除只删干净的文件**：仍按安装清单的 SHA-256 逐个核对，被修改的文件、
-  用户另放的文件/子目录都保留；清单里出现越界路径（`..`、盘符、反斜杠）、目录里有链接时直接拒绝；
-  清单缺失或损坏不猜测删除。删除不可逆，中途失败按实际已删数量报告，不假装回滚。
-- **修「移除后程序文件还在盘上」**：旧实现把文件移到暂存目录却没有真正删除，
-  只在安装目录外留下一个 `.sitelens-remove-<guid>`；现在直接删文件，不再建暂存目录。
-  卸载器自身（`uninstall.exe`）运行中删不掉，记在清单里由退出后的短脚本收尾。
-- **安装清单改走源生成 JSON**（`SetupJson`）：删除器是裁剪发布（20MB 单文件），
-  反射式 `JsonSerializer` 会被剪掉导致读不到清单。
-- **新增 `desktop-setup/Tests`**（xUnit，42 项）：安装→移除闭环、修复/回滚、清单伪造与越界、
-  自删除脚本转义，以及 Avalonia 无头 UI 状态机（确认/移除/已移除/错误四态的切换与按钮可见性）。
-  Linux 上可跑，CI 新增「安装器/删除器回归」stage 跑它（.NET SDK 走 dotnet-install.sh，重试 3 次）。
-- **新增 `desktop-setup/Tools/Preview`**：Avalonia Headless + Skia 无头渲染删除器各状态，
-  导出 `docs/assets/uninstall-preview/*.png`。
-- **发版接线**：`tools/release_local.sh` 与 `.github/workflows/desktop-release.yml` 的卸载器
-  从 `go build ./desktop-setup/uninstaller` 改为 `dotnet publish SiteLens.Uninstall`；
-  `desktop-setup` 版本号统一从 `desktop-wails/version.go` 读（此前安装器写死 5.3.4，与产品版本漂移）。
-- **修回滚时留下空目录**：安装中途失败回滚后会把新建的空目录骨架清干净。
+- **99 个高级设置分三档，不再一股脑挤在页尾**（用户反馈「会不会爆炸」）：
+  - `advanced_fields` 每个字段增 `tier`（1 基础 / 2 进阶 / 3 专家）、`danger`、`default`；99 项在 `advTiers` / `advDanger` 表里**显式标档**，漏标或 danger 项不在 T3 由单测拦下。
+  - 页面按档渲染：**T1 基础 4 项**（限速档位、并发扫描任务数、最大爬取深度、check 档位）平铺不折叠；**T2 进阶 66 项**按 13 个分组折叠；**T3 专家 29 项**默认整块隐藏，勾「显示专家项」并二次确认后才渲染，附风险提示条。
+  - 高级区顶部工具条：搜索框（名称 / 提示 / 键 / 分组）、「只看已改过的」开关、「本次改动 N 项」汇总；改过的行高亮 + 行尾「恢复默认」单键还原，分组标题显示「已改 N 项」。
+  - 全局设置搜索现在按「过滤后还有没有可见行」判定高级区命中（此前 99 项全在 `textContent` 里，搜什么都命中）。搜索命中只落在专家项时只提示数量，不自动展开专家档。
+- **修「选择字体大小没有反应」**（用户反馈）：界面 369 处字号都是 px 硬编码，`html[data-fs] body{font-size:…}` 谁都继承不到 —— 点小/标准/大/特大毫无变化（已实机复现）。改为对根元素整体 `zoom`（sm .9 / md 1 / lg 1.1 / xl 1.2），文字与控件一起缩放；9 个页面 × 3 档视口实测无横向溢出。工作台左侧分割条拖拽同步除以 zoom，避免字号放大后拖拽步长变两倍（`tw-left-w` 仍按 CSS 像素存）。
+
+- **登录爆破配置进设置页**：`loginbrute.*`（总尝试次数上限、用户名/口令字截取上限、尝试间隔、验证码形态与 OCR 地址、验证码重放探测）此前只能手改 `.sitelens.yml`。现于「设置 → 引擎配置 → 登录爆破」可读可写，保存热生效并写回 yml；非法值（越界、`captcha_type` 未知、OCR 地址非 http(s)）整单 400 拒绝。
+- **登录爆破字典可上传**：新增 `GET/POST/DELETE /api/loginbrute/wordlist?kind=users|passwords`。上传纯文本（每行一个词条，≤1MB）后服务端去空行、去重、保序、上限 5000 条，落到数据目录 `wordlists/`（桌面端安装目录只读，不能覆写随包词表），写 `loginbrute.users_file` / `passwords_file` 指向它并热生效；「恢复内置」删除副本并回退 `active.wordlist_dir` 下词表。multipart 上传与 `/api/audit` 同策略加入来源闸白名单。
+- **顺带补上两个同样只有 yml 入口的开关**：`crawler.headless` / `crawler.headless_timeout_sec`（无头渲染，登录爆破的动态登录框也吃这个开关）与 `netsec.port_scan`（网络层端口探测，默认关）。两个布尔项用「缺省不修改」语义，老缓存前端不回传也不会把它们改回 false。
+- **高级设置：剩下的可调键不再靠手改 yml**：设置页此前只覆盖十几个键，`crawler.max_depth`、`dast.max_params`、`batch.workers`、`audit.max_files`、`active.dir_max_paths`、`scan.max_hops`、`scan.max_concurrent`、`oob.*`、`ssrf.*`、`modules.*` 等 **99 个键只能手改 `.sitelens.yml`**。现在 `GET /api/settings` 增 `advanced`（当前值）+ `advanced_fields`（分组/标签/类型/范围，声明式白名单），设置页按字段表动态渲染分组控件；`PUT /api/settings` 的 `advanced` 段按同一份白名单校验（未知键 / 类型不符 / 越界整单 400，不落 yml 不改内存），合法值热生效并写回。页面只提交「改过」的键，不会把上百个默认值写进 yml。白名单在 `internal/server/settings_advanced.go`，新增配置项只需加一行。
+- **此前硬编码的阈值现在可调**：`crawler.auth_max_pages`（认证态爬取页数，默认 24）、`crawler.post_login_max_pages`（弱口令命中后带会话复扫页数，默认 12）、`crawler.post_login_max_anon_checks`（「匿名 vs 登录后」可达性差分上限，默认 10）——三个原本是引擎里的常量，设置页调不了。
+- **修「设置每次重启之后就恢复原状」**（用户反馈）：
+  - `fillDefaults` 把 yml 里**显式写的 0** 当成「未设置」回退默认：`scan.rate_interval_ms: 0`（不限速）→ 400、`crawler.timeout_sec: 0`（不限时）→ 60，一重启就弹回默认值。现按「文档里是否显式写了数值 0」判定（`config.keepExplicitZero`），负值仍按非法回退；缺省（键不存在）行为不变。
+  - 设置页保存把 `<= 0` 的数值键当成「未提交」，于是 `batch.max_urls`、`crawler.max_pages`、`checks.nuclei_cap` 等在提交里为 0 时会把 yml 里的既有值写成 0，下次启动又回退默认——现只写「本次提交且合法」的键。
+  - `crawler.timeout_sec` / `scan.rate_interval_ms` 改用指针语义（`nil` = 未提交、`0` = 不限），页面填 0 现在真能存住，老缓存前端不回传也不会把它们写成 0。
+  - npm/TUI 线：`ensureUserConfig` 此前每次调用**整文件重写** `~/.sitelens/config.yml`（用户改的 scan/loginbrute 全被抹掉）；`startServe` 每次起一份新的 `tui-<port>.yml` 并在退出时删掉——设置页保存写回的内容随文件一起消失。现固定使用 `config.yml`，启动只更新受管键（`web.listen` / `target.allow_private` / `ml.assets_dir`），其余键原样保留；`ensureUserConfig` 改成「缺失才补」，退出也不再删配置。
+
+
+### 黑盒注入召回：sqli-labs 类靶场一条 SQLi 都报不出（#107）
+
+对 sqli-labs-php7（40 个 GET/POST 注入关卡）跑综合扫描，此前 0 条 SQL 发现。三处叠加：
+
+- **默认 `crawler.max_pages=4` 到不了关卡**：索引页是图片地图，关卡全在第二层。现在显式开 DAST 时爬取页数下限抬到 `dastCrawlMaxPages`（24），非 DAST 扫描仍走配置的保守值。
+- **表单通道没有状态差分**：POST 表单的 `probeJudge` 拿到的 `Target.Status=0` / `ErrorStatus=false`，`display_errors=off` 的长（Less-11..16）只回一个空 500、正文无 SQL 报错特征 → 两条通道同时不成立。现在表单通道补上基线状态码与报错状态差分开关。
+- **参数只存在于服务端 `$_GET`**：Less-1..10 的页面既没有带参链接也没有表单（索引页只列 `Less-N`，参数 `id` 靠人输），`collectParams` 收不到参数 → DAST 整块空跑。新增 `internal/engine/paramguess.go`：候选参数名（`id`/`page`/`p`… 共 12 个）对爬到的无参页逐个探一发（值 `1`），带「不存在参数名」的对照探针排除「见参数就变」的页面，被服务端接受的合成 `?name=1` 插到探测点队首（`dast.max_params` 先到先得）。上限 48 发 / 24 页，只登记探测点不产出发现，关 DAST 不跑。
+
+同一靶场实测（匿名态综合扫描）：**0 → 26 条 SQLi**（`sqli-error` 22 / `bool-blind-sqli` 3 / `sqli-blind-time` 1；覆盖 Less-1..16 GET+POST 关卡）。
+
+> 这里的 24 页 / 48 发是当时的值，随后由「黑盒召回二次提升」抬到 48 / 48 / 192 / 48，再由「扫描预算默认值整体放开」抬到 200 / 200 / 1000 / 48。
+
+
+### 黑盒召回二次提升：爬到的关卡对齐探测面（#107）
+
+上一轮（v5.3.5）把 sqli-labs 的黑盒 SQL 从 0 抬到 26 条，但对着白盒 153 条仍显少。逐项拆下来，剩下的差距有三类，其中两类是纯粹的「预算卡在旧值」：
+
+- **探测面三处上限仍是 24**：`dastCrawlMaxPages`（24）、参数猜测的 `paramGuessMaxPages`（24）/ `paramGuessMaxProbes`（48）、`dast.max_params` 默认值（24）。爬取页数抬到 48 后，参数猜测只认前 24 页、探测点预算 24 个先到先得——**第 25 个入口往后爬到了也拿不到参数名**，表现为「页面都进了爬取队列，SQL 一条不报」。三处一起抬到 48 / 48 / 192 / 48，并保持「关 DAST 不跑、非 DAST 预算不变」。
+- **同一靶场实测（匿名态综合扫描）**：**26 → 47 条 SQLi**（35 处 (path,param) 注入点：`sqli-error` 35 / `bool-blind-sqli` 10 / `sqli-blind-time` 2，另有 `PHP pearcmd` 8 / 反射 XSS 6 等）；总发现 29 → 67 条。实测请求 3.0k → 7.2k（≈25s，本机无延迟；真实站点受 `rate_interval_ms` 限速）。
+- **新增回归用例** `TestDASTParamGuessBeyondOldBudget`：34 页 × 每页一个无参入口，断言尾部入口必须报 `sqli-error`。四个常量任一退回旧值即红（逐项消融验证过）。
+
+> 剩下对不上的那部分不是漏报而是口径差：白盒 `PHP-SQLI` + `PHP-TAINT-sql` 是同一行两条规则（同一处漏洞双计），且 sqli-labs 的 Less-17..65 里相当一部分在 `mysql_*` 已移除的 PHP 8 上**跑不出可利用响应**（关卡本身 500/无回显），黑盒按证据链判定必然不报。
+
 
 ### 扫描预算默认值整体放开（#107 后续）
 
@@ -70,52 +91,6 @@
 同步上调，`.sitelens.example.yml` 与设置页提示/高级设置白名单的取值范围跟着改（否则新默认值会
 高于白名单上界，`GET → 原样回传` 直接 400）；回归用例里的旧值断言一并更新。
 
-### 设置页补齐引擎配置入口（#113）
-
-- **99 个高级设置分三档，不再一股脑挤在页尾**（用户反馈「会不会爆炸」）：
-  - `advanced_fields` 每个字段增 `tier`（1 基础 / 2 进阶 / 3 专家）、`danger`、`default`；99 项在 `advTiers` / `advDanger` 表里**显式标档**，漏标或 danger 项不在 T3 由单测拦下。
-  - 页面按档渲染：**T1 基础 4 项**（限速档位、并发扫描任务数、最大爬取深度、check 档位）平铺不折叠；**T2 进阶 66 项**按 13 个分组折叠；**T3 专家 29 项**默认整块隐藏，勾「显示专家项」并二次确认后才渲染，附风险提示条。
-  - 高级区顶部工具条：搜索框（名称 / 提示 / 键 / 分组）、「只看已改过的」开关、「本次改动 N 项」汇总；改过的行高亮 + 行尾「恢复默认」单键还原，分组标题显示「已改 N 项」。
-  - 全局设置搜索现在按「过滤后还有没有可见行」判定高级区命中（此前 99 项全在 `textContent` 里，搜什么都命中）。搜索命中只落在专家项时只提示数量，不自动展开专家档。
-- **修「选择字体大小没有反应」**（用户反馈）：界面 369 处字号都是 px 硬编码，`html[data-fs] body{font-size:…}` 谁都继承不到 —— 点小/标准/大/特大毫无变化（已实机复现）。改为对根元素整体 `zoom`（sm .9 / md 1 / lg 1.1 / xl 1.2），文字与控件一起缩放；9 个页面 × 3 档视口实测无横向溢出。工作台左侧分割条拖拽同步除以 zoom，避免字号放大后拖拽步长变两倍（`tw-left-w` 仍按 CSS 像素存）。
-
-- **登录爆破配置进设置页**：`loginbrute.*`（总尝试次数上限、用户名/口令字截取上限、尝试间隔、验证码形态与 OCR 地址、验证码重放探测）此前只能手改 `.sitelens.yml`。现于「设置 → 引擎配置 → 登录爆破」可读可写，保存热生效并写回 yml；非法值（越界、`captcha_type` 未知、OCR 地址非 http(s)）整单 400 拒绝。
-- **登录爆破字典可上传**：新增 `GET/POST/DELETE /api/loginbrute/wordlist?kind=users|passwords`。上传纯文本（每行一个词条，≤1MB）后服务端去空行、去重、保序、上限 5000 条，落到数据目录 `wordlists/`（桌面端安装目录只读，不能覆写随包词表），写 `loginbrute.users_file` / `passwords_file` 指向它并热生效；「恢复内置」删除副本并回退 `active.wordlist_dir` 下词表。multipart 上传与 `/api/audit` 同策略加入来源闸白名单。
-- **顺带补上两个同样只有 yml 入口的开关**：`crawler.headless` / `crawler.headless_timeout_sec`（无头渲染，登录爆破的动态登录框也吃这个开关）与 `netsec.port_scan`（网络层端口探测，默认关）。两个布尔项用「缺省不修改」语义，老缓存前端不回传也不会把它们改回 false。
-- **高级设置：剩下的可调键不再靠手改 yml**：设置页此前只覆盖十几个键，`crawler.max_depth`、`dast.max_params`、`batch.workers`、`audit.max_files`、`active.dir_max_paths`、`scan.max_hops`、`scan.max_concurrent`、`oob.*`、`ssrf.*`、`modules.*` 等 **99 个键只能手改 `.sitelens.yml`**。现在 `GET /api/settings` 增 `advanced`（当前值）+ `advanced_fields`（分组/标签/类型/范围，声明式白名单），设置页按字段表动态渲染分组控件；`PUT /api/settings` 的 `advanced` 段按同一份白名单校验（未知键 / 类型不符 / 越界整单 400，不落 yml 不改内存），合法值热生效并写回。页面只提交「改过」的键，不会把上百个默认值写进 yml。白名单在 `internal/server/settings_advanced.go`，新增配置项只需加一行。
-- **此前硬编码的阈值现在可调**：`crawler.auth_max_pages`（认证态爬取页数，默认 24）、`crawler.post_login_max_pages`（弱口令命中后带会话复扫页数，默认 12）、`crawler.post_login_max_anon_checks`（「匿名 vs 登录后」可达性差分上限，默认 10）——三个原本是引擎里的常量，设置页调不了。
-- **修「设置每次重启之后就恢复原状」**（用户反馈）：
-  - `fillDefaults` 把 yml 里**显式写的 0** 当成「未设置」回退默认：`scan.rate_interval_ms: 0`（不限速）→ 400、`crawler.timeout_sec: 0`（不限时）→ 60，一重启就弹回默认值。现按「文档里是否显式写了数值 0」判定（`config.keepExplicitZero`），负值仍按非法回退；缺省（键不存在）行为不变。
-  - 设置页保存把 `<= 0` 的数值键当成「未提交」，于是 `batch.max_urls`、`crawler.max_pages`、`checks.nuclei_cap` 等在提交里为 0 时会把 yml 里的既有值写成 0，下次启动又回退默认——现只写「本次提交且合法」的键。
-  - `crawler.timeout_sec` / `scan.rate_interval_ms` 改用指针语义（`nil` = 未提交、`0` = 不限），页面填 0 现在真能存住，老缓存前端不回传也不会把它们写成 0。
-  - npm/TUI 线：`ensureUserConfig` 此前每次调用**整文件重写** `~/.sitelens/config.yml`（用户改的 scan/loginbrute 全被抹掉）；`startServe` 每次起一份新的 `tui-<port>.yml` 并在退出时删掉——设置页保存写回的内容随文件一起消失。现固定使用 `config.yml`，启动只更新受管键（`web.listen` / `target.allow_private` / `ml.assets_dir`），其余键原样保留；`ensureUserConfig` 改成「缺失才补」，退出也不再删配置。
-
-### 黑盒召回二次提升：爬到的关卡对齐探测面（#107）
-
-上一轮（v5.3.5）把 sqli-labs 的黑盒 SQL 从 0 抬到 26 条，但对着白盒 153 条仍显少。逐项拆下来，剩下的差距有三类，其中两类是纯粹的「预算卡在旧值」：
-
-- **探测面三处上限仍是 24**：`dastCrawlMaxPages`（24）、参数猜测的 `paramGuessMaxPages`（24）/ `paramGuessMaxProbes`（48）、`dast.max_params` 默认值（24）。爬取页数抬到 48 后，参数猜测只认前 24 页、探测点预算 24 个先到先得——**第 25 个入口往后爬到了也拿不到参数名**，表现为「页面都进了爬取队列，SQL 一条不报」。三处一起抬到 48 / 48 / 192 / 48，并保持「关 DAST 不跑、非 DAST 预算不变」。
-- **同一靶场实测（匿名态综合扫描）**：**26 → 47 条 SQLi**（35 处 (path,param) 注入点：`sqli-error` 35 / `bool-blind-sqli` 10 / `sqli-blind-time` 2，另有 `PHP pearcmd` 8 / 反射 XSS 6 等）；总发现 29 → 67 条。实测请求 3.0k → 7.2k（≈25s，本机无延迟；真实站点受 `rate_interval_ms` 限速）。
-- **新增回归用例** `TestDASTParamGuessBeyondOldBudget`：34 页 × 每页一个无参入口，断言尾部入口必须报 `sqli-error`。四个常量任一退回旧值即红（逐项消融验证过）。
-
-> 剩下对不上的那部分不是漏报而是口径差：白盒 `PHP-SQLI` + `PHP-TAINT-sql` 是同一行两条规则（同一处漏洞双计），且 sqli-labs 的 Less-17..65 里相当一部分在 `mysql_*` 已移除的 PHP 8 上**跑不出可利用响应**（关卡本身 500/无回显），黑盒按证据链判定必然不报。
-
-## v5.3.5（2026-12-29）
-
-> 5.3.4 之后的累计更新：引擎与指纹可靠性、桌面壳与工作台加固、登录与弱口令审计、白盒/黑盒纵深，
-> 以及一轮本仓源码自审修复。其中登录/纵深相关的条目前几条随 5.3.4 重打包的安装包发布；
-> 引擎可靠性（#111）、客户端加固（#112）与本次审计修复只进了源码主分支，在 5.3.5 首次随包。
-> 逐条细节见下方「5.3.4 之后的扫描链路与纵深」。
-
-### 黑盒注入召回：sqli-labs 类靶场一条 SQLi 都报不出（#107）
-
-对 sqli-labs-php7（40 个 GET/POST 注入关卡）跑综合扫描，此前 0 条 SQL 发现。三处叠加：
-
-- **默认 `crawler.max_pages=4` 到不了关卡**：索引页是图片地图，关卡全在第二层。现在显式开 DAST 时爬取页数下限抬到 `dastCrawlMaxPages`（24），非 DAST 扫描仍走配置的保守值。
-- **表单通道没有状态差分**：POST 表单的 `probeJudge` 拿到的 `Target.Status=0` / `ErrorStatus=false`，`display_errors=off` 的长（Less-11..16）只回一个空 500、正文无 SQL 报错特征 → 两条通道同时不成立。现在表单通道补上基线状态码与报错状态差分开关。
-- **参数只存在于服务端 `$_GET`**：Less-1..10 的页面既没有带参链接也没有表单（索引页只列 `Less-N`，参数 `id` 靠人输），`collectParams` 收不到参数 → DAST 整块空跑。新增 `internal/engine/paramguess.go`：候选参数名（`id`/`page`/`p`… 共 12 个）对爬到的无参页逐个探一发（值 `1`），带「不存在参数名」的对照探针排除「见参数就变」的页面，被服务端接受的合成 `?name=1` 插到探测点队首（`dast.max_params` 先到先得）。上限 48 发 / 24 页，只登记探测点不产出发现，关 DAST 不跑。
-
-同一靶场实测（匿名态综合扫描）：**0 → 26 条 SQLi**（`sqli-error` 22 / `bool-blind-sqli` 3 / `sqli-blind-time` 1；覆盖 Less-1..16 GET+POST 关卡）。
 
 ### 引擎与指纹匹配可靠性（#111）
 
@@ -131,6 +106,7 @@
 - **SAST 污点与 SCA**：赋值行不再提前 `continue`（带返回值 sink 恢复检出）；支持 Go 多返回值与 Python 变量传播；`stripCleanCalls` 括号偏移修正并全面启用分通道净化；SCA 补齐 PyPI PEP 503/`===`、`go.mod` replace、`package-lock` 嵌套与别名解析，取消空 affected 的盲通配。
 - **其他定点修复**：`jsmap` 限制同源并要求 200 且校验 SourceMap 结构；爬虫跨页共享脚本去重；配置缺 YAML 时仍执行 `fillDefaults`；`opsec` 不把空 `Checks` 升格为 `core`；`replay` 网络错误单列而非误判 `gone`。
 
+
 ### 客户端与桌面壳加固（#112）
 
 - **攻击链页**：`/chain` 现在按 `/api/history` 的 `{scans:[...]}` 解析（此前永远显示“无扫描历史”）；移除覆盖 `window.esc` 的弱转义实现；替换未定义的 `renderTables` 兜底。
@@ -140,6 +116,7 @@
 - **npm TUI**：平台包 `os`/`cpu` 从 Go 命名改为 Node 规范（`win32`/`x64`）；`startServe` 回调与退出清理修正；`overrides_path` 迁入数据目录并给 YAML 路径加引号；补齐 `exhaustive` 档位；`tui/dist/app.mjs` 重新构建。
 - **基准打分器**：英文短别名改为字母数字词边界匹配（`rce` 不再误吃 `sourcemap-leak`/`resource`）；消除 `coverage-catalog.json` 的 5 处跨类型重复别名并加唯一性校验。
 
+
 ### 自身安全防线加固（#114）
 
 - **弱口令审计开关硬守卫**：`opts.WeakAudit=false` 时不再无条件触发登录表单与 HTTP Basic 爆破（此前只要开了任一其他主动模块就会连带爆破）。
@@ -147,6 +124,64 @@
 - **目标校验与 DNS 固定拨号**：永久拒绝带 IPv6 Zone ID 的目标；NAT64/6to4 等内嵌 IPv4 的保留前缀移到 `allow_private` 判断之前；补上 AWS ECS/EKS 与 Azure WireServer 元数据地址；新增统一 `target.SafeDialContext`（一次解析 → 全 IP 校验 → 直连已校验 IP），接入 `netsec`、服务端口探测与协议探测。
 - **多租户与报告输出**：登录爆破端点补 `target.Validate` 与 `allow_hosts` 校验；定时批量任务清零客户端传入的 ID、`UpsertSchedule` 校验租户归属、`newID()` 升级为 128 位 `crypto/rand`；预检缓存在带 `auth_cookie` 时不入共享缓存、缓存键按 `(租户, 归一 URL, 浏览器 UA)` 隔离；Markdown/合规报告对 URL 统一脱敏；`/welcome` 只在无代理转发头的直接回环请求下注入 Token 且 `Cache-Control: no-store`。
 - **表达式与模板包资源上限**：`afrogx` 表达式与 `dsl` 补长度、嵌套深度与正则长度上限防栈溢出；`nuclei.SyncFromTar` 增加单文件/累计字节/条目数上限并拒绝写入符号链接路径。
+
+
+### Windows 自写删除器（#119）
+
+5.3.4 起 Windows 安装器是自写的 Avalonia/C# 程序，但「移除」那一半是 Go 写的小程序
+（`desktop-setup/uninstaller/main_windows.go`，只弹一个 MessageBox 就删）。现在删除器也是自写的、
+带界面的 Windows 程序，和安装器共用一套移除内核。
+
+- **新增 `desktop-setup/SiteLens.Uninstall`**（产物 `uninstall.exe`，随客户端装进安装目录）：
+  确认 → 移除 → 完成/错误四态界面，沿用安装器的品牌窗口与 `OpticView` 插画；支持 `/S` 静默卸载
+  （供命令行与自动更新清理调用）。
+- **抽出共享内核 `SiteLens.Setup.Core`**（net8.0）：安装事务、安装清单读写、路径校验、品牌样式、
+  自删除都收进这里。安装器的「移除」页与独立删除器走同一条 `Removal.Remove`，不再有两套移除实现。
+  卸载登记（HKLM 卸载项 + 快捷方式）与客户端进程结束也统一在 `WindowsRegistration` / `DesktopSession`。
+- **移除只删干净的文件**：仍按安装清单的 SHA-256 逐个核对，被修改的文件、
+  用户另放的文件/子目录都保留；清单里出现越界路径（`..`、盘符、反斜杠）、目录里有链接时直接拒绝；
+  清单缺失或损坏不猜测删除。删除不可逆，中途失败按实际已删数量报告，不假装回滚。
+- **修「移除后程序文件还在盘上」**：旧实现把文件移到暂存目录却没有真正删除，
+  只在安装目录外留下一个 `.sitelens-remove-<guid>`；现在直接删文件，不再建暂存目录。
+  卸载器自身（`uninstall.exe`）运行中删不掉，记在清单里由退出后的短脚本收尾。
+- **安装清单改走源生成 JSON**（`SetupJson`）：删除器是裁剪发布（20MB 单文件），
+  反射式 `JsonSerializer` 会被剪掉导致读不到清单。
+- **新增 `desktop-setup/Tests`**（xUnit，44 项）：安装→移除闭环、修复/回滚、清单伪造与越界、
+  自删除脚本转义，以及 Avalonia 无头 UI 状态机（确认/移除/已移除/错误四态的切换与按钮可见性）。
+  Linux 上可跑，CI 新增「安装器/删除器回归」stage 跑它（.NET SDK 走 dotnet-install.sh，重试 3 次）。
+- **新增 `desktop-setup/Tools/Preview`**：Avalonia Headless + Skia 无头渲染删除器各状态，
+  导出 `docs/assets/uninstall-preview/*.png`。
+- **发版接线**：`tools/release_local.sh` 与 `.github/workflows/desktop-release.yml` 的卸载器
+  从 `go build ./desktop-setup/uninstaller` 改为 `dotnet publish SiteLens.Uninstall`；
+  `desktop-setup` 版本号统一从 `desktop-wails/version.go` 读（此前安装器写死 5.3.4，与产品版本漂移）。
+- **修回滚时留下空目录**：安装中途失败回滚后会把新建的空目录骨架清干净。
+
+
+### 界面文案精简（#122）
+
+用户反馈「避免不必要的辅助标签与说明，让布局本身发挥解释作用」。只删文案与随之失效的样式/动画目标，
+交互、接口、配置语义一个没动。
+
+- **工作台**：左栏开关/下拉标签的括号补充一律收短（`端口探测（额外 TCP connect，仅授权目标）`→`端口探测`、
+  `浏览器 UA（应对按 UA 降级的站点）`→`浏览器 UA`、`输入后自动预检（1 次只读请求，可关）`→`自动预检`、
+  `多步登录（先用户名后密码）`→`多步登录`、`高级检测（默认关）`→`高级检测`、`账号密码登录（仅本次扫描）`→
+  `账号密码登录`、`验证码处理（可选）`→`验证码`）；删掉登录爆破的「登录页 URL」标签行、账号密码登录的
+  整段同源/凭据说明、审计按钮下的「本地静态分析 · 审计后即删」、拖拽区的「支持 ZIP 或源码文件」副标题；
+  连带删掉不再引用的 `.tw-note` / `.dz-mini-sub` / `.scan-auth-note`。
+- **设置页**：拆掉页签副标题与 6 条 `hints` 映射表（`sl-section-hint` 节点同步移除）；**29 枚逐字段的
+  「立即生效」徽章全删**（立即生效是常态，只保留「重启生效」例外，`.badge.hot` 样式一并移除）；
+  删掉 12 条复述字段名的 hint 与 9 段 note，语义必需的压短（`allow_private` 的合规说明收成一句）；
+  分组标题去掉 `(target)` / `(netsec)` / `(ml)` / `(exploit)` / `(loginbrute)` 这些内部键名；
+  高级项行内不再重复拼「范围 x–y」（后端 hint 已含）。
+- **其余页面**：history / intel / chain / feedback 删页首整段概述、检索框里的成串举例；
+  404 删「地址栏路径」回显及其配套脚本；design 删 12 段组件用法脚注与页尾接线备注。
+- **welcome**：删章节英文 eyebrow、`01 PROBLEM` 导轨列、statusband 状态带、hero 的 HUD 浮层
+  （EVIDENCE FIELD / SCAN FOCUS / X-Y 坐标）、lens 标签、ARTIFACT/STEP/tile 英文小标与
+  panel-note 脚注，final-side 英文键名改中文；对应 CSS 与已空转的动画目标一并清理。
+- **回补**：删过头的地方在 674275a 补回 —— 右画布空态的五模式（综合扫描 / 网络层检测 / 登录爆破 /
+  源码审计 / 批量扫描）与攻击链页各补回「一图一句用途」，`studio.css` 加通用的
+  `.empty-title` / `.empty-desc`。
+
 
 ### 本轮源码自审修复（本仓库自扫）
 
@@ -158,7 +193,10 @@
 - **依赖漏洞 GO-2026-7150**：`github.com/gobwas/ws` v1.5.0 的 `wsflate` 无限解压内存放大，升至 v1.6.0 并同步 vendor（`govulncheck ./...` 恢复 0 命中）。
 - **`gofmt` 漂移**：`tools/tpl2check/main.go` 过去未过 gofmt（CI 只检查 `internal/` 与 `cmd/`，此前未暴露），已格式化。
 
+
 ### 5.3.4 之后的扫描链路与纵深（逐条细节）
+
+> 本节逐条记录每轮提交当时的取值与口径；默认值最后一轮整体放开见上方「扫描预算默认值整体放开（#107 后续）」。
 
 #### 弱口令字典排序：admin123 不再被 Admin@123 挤出每账号 3 次额度
 
