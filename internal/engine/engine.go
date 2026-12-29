@@ -40,6 +40,14 @@ import (
 	"cnb.cool/feng-qiao/sitelens/internal/target"
 )
 
+// authCrawlMaxPages 认证态扫描的爬取页数上限。
+//
+// 匿名态默认 crawler.max_pages=4（保守，避免扫爆陌生站点）；但入口带认证态时
+// 爬到的是登录后的可达面，4 页连后台菜单都铺不开——Issue #107 靶场（高校
+// 学生信息管理系统）配 auth_login 后只报 3 条（admin.php 入口 + 两处 SQLi），
+// admin.php 的增删改表单与审计日志页一条都进不来。
+const authCrawlMaxPages = 24
+
 // Options 每次扫描可单独指定的开关（对齐 /api/scan 平铺 payload）。
 type Options struct {
 	Deep           bool                    // 同域浅爬取
@@ -542,6 +550,14 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 		onProgress(40, "同域浅爬取…")
 		live.setPhase("crawl", "同域爬取")
 		cc := cfg.Crawler
+		// 认证态扫描：入口已在登录之后，页面全是「登录后可达面」。
+		// 匿名态 default max_pages=4 只够看首页+几个入口，登录后的后台/管理页
+		// （admin.php 的增删改表单、审计日志页）整块进不了爬取队列 ——
+		// Issue #107 靶场配了 auth_login 后只报 3 条即此因。
+		// 匿名态预算不变，认证态按 authCrawlMaxPages 走。
+		if (authDone || strings.TrimSpace(opts.AuthCookie) != "") && cc.MaxPages < authCrawlMaxPages {
+			cc.MaxPages = authCrawlMaxPages
+		}
 		if overBudget() {
 			cc.MaxPages /= 2
 			noteBudget("爬取页数减半（" + fmt.Sprint(cc.MaxPages) + "）")
