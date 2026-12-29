@@ -203,3 +203,36 @@ test("回归流水线的 -race 门禁覆盖 ./cmd/...（与验收报告声明一
   assert.match(race, /\.\/internal\/\.\.\./, `-race 应覆盖 ./internal/...：${race}`);
   assert.match(race, /\.\/cmd\/\.\.\./, `-race 应覆盖 ./cmd/...（与 docs/验收报告 声明一致）：${race}`);
 });
+
+// ---------------------------------------------------------------------------
+// Wails 壳回归：依赖下载重试 + gofmt 断言不得吞掉前序步骤的失败
+//
+// 历史事故（PR #108）：`Wails 壳回归` 里 `go vet` 下载 wails/v3 时
+// proxy.golang.org 偶发 HTTP/2 流中断（stream error: ... INTERNAL_ERROR），
+// 而末尾的 `test -z "$(gofmt -l .)" || echo "× 未过 gofmt"` 是**裸的 `||`**，
+// CNB 把 script 列表项用 && 串成一条，于是依赖下载失败被报成「未过 gofmt」，
+// 把排查方向带偏。两件事都固化成断言：依赖预热带重试；gofmt 断言包在子 shell 里。
+// ---------------------------------------------------------------------------
+
+test("Wails 壳回归：desktop-wails 依赖预热带重试（proxy.golang.org 偶发流中断）", () => {
+  const items = stageScriptItems(regressionBlock(), "Wails 壳回归");
+  const prewarm = items.find((it) => /go\s+mod\s+download/.test(it));
+  assert.ok(prewarm, `缺少 desktop-wails 依赖预热步骤；实际项：\n  ${items.join("\n  ")}`);
+  assert.match(prewarm, /for\s+i\s+in\s+1\s+2\s+3/, `依赖预热应重试 3 次：${prewarm}`);
+  assert.match(prewarm, /desktop-wails/, `依赖预热应在 desktop-wails 模块内执行：${prewarm}`);
+  // 预热必须排在最前面：否则 vet/build 先触网，重试就白加了
+  const prewarmAt = items.indexOf(prewarm);
+  const firstBuild = items.findIndex((it) => /go\s+(test|vet|build)\b/.test(it));
+  assert.ok(prewarmAt < firstBuild,
+    `依赖预热必须排在 go test/vet/build 之前（预热在 ${prewarmAt}，首个构建在 ${firstBuild}）`);
+});
+
+test("Wails 壳回归：gofmt 断言包在子 shell 里，不把前序失败误报成格式问题", () => {
+  const items = stageScriptItems(regressionBlock(), "Wails 壳回归");
+  const fmtItem = items.find((it) => /gofmt\s+-l/.test(it));
+  assert.ok(fmtItem, "未找到 desktop-wails gofmt 门禁");
+  assert.ok(fmtItem.startsWith("(") && fmtItem.endsWith(")"),
+    `gofmt 断言必须用子 shell 包住（裸 || 会吞掉前序步骤失败）：${fmtItem}`);
+  assert.ok(!/^test\s+-z/.test(fmtItem),
+    `gofmt 断言不得以裸 test 开头（会被 && 链上的前序失败误触发）：${fmtItem}`);
+});
