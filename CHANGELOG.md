@@ -15,6 +15,16 @@
   - `crawler.timeout_sec` / `scan.rate_interval_ms` 改用指针语义（`nil` = 未提交、`0` = 不限），页面填 0 现在真能存住，老缓存前端不回传也不会把它们写成 0。
   - npm/TUI 线：`ensureUserConfig` 此前每次调用**整文件重写** `~/.sitelens/config.yml`（用户改的 scan/loginbrute 全被抹掉）；`startServe` 每次起一份新的 `tui-<port>.yml` 并在退出时删掉——设置页保存写回的内容随文件一起消失。现固定使用 `config.yml`，启动只更新受管键（`web.listen` / `target.allow_private` / `ml.assets_dir`），其余键原样保留；`ensureUserConfig` 改成「缺失才补」，退出也不再删配置。
 
+### 黑盒召回二次提升：爬到的关卡对齐探测面（#107）
+
+上一轮（v5.3.5）把 sqli-labs 的黑盒 SQL 从 0 抬到 26 条，但对着白盒 153 条仍显少。逐项拆下来，剩下的差距有三类，其中两类是纯粹的「预算卡在旧值」：
+
+- **探测面三处上限仍是 24**：`dastCrawlMaxPages`（24）、参数猜测的 `paramGuessMaxPages`（24）/ `paramGuessMaxProbes`（48）、`dast.max_params` 默认值（24）。爬取页数抬到 48 后，参数猜测只认前 24 页、探测点预算 24 个先到先得——**第 25 个入口往后爬到了也拿不到参数名**，表现为「页面都进了爬取队列，SQL 一条不报」。三处一起抬到 48 / 48 / 192 / 48，并保持「关 DAST 不跑、非 DAST 预算不变」。
+- **同一靶场实测（匿名态综合扫描）**：**26 → 47 条 SQLi**（35 处 (path,param) 注入点：`sqli-error` 35 / `bool-blind-sqli` 10 / `sqli-blind-time` 2，另有 `PHP pearcmd` 8 / 反射 XSS 6 等）；总发现 29 → 67 条。实测请求 3.0k → 7.2k（≈25s，本机无延迟；真实站点受 `rate_interval_ms` 限速）。
+- **新增回归用例** `TestDASTParamGuessBeyondOldBudget`：34 页 × 每页一个无参入口，断言尾部入口必须报 `sqli-error`。四个常量任一退回旧值即红（逐项消融验证过）。
+
+> 剩下对不上的那部分不是漏报而是口径差：白盒 `PHP-SQLI` + `PHP-TAINT-sql` 是同一行两条规则（同一处漏洞双计），且 sqli-labs 的 Less-17..65 里相当一部分在 `mysql_*` 已移除的 PHP 8 上**跑不出可利用响应**（关卡本身 500/无回显），黑盒按证据链判定必然不报。
+
 ## v5.3.5（2026-12-29）
 
 > 5.3.4 之后的累计更新：引擎与指纹可靠性、桌面壳与工作台加固、登录与弱口令审计、白盒/黑盒纵深，
