@@ -126,7 +126,7 @@ type Options struct {
 // DefaultOptions 最佳实践默认值。
 func DefaultOptions() Options {
 	return Options{
-		MaxParams:         24,
+		MaxParams:         48,
 		TimeBlind:         true,
 		BoolBlind:         true,
 		BlindThresholdMS:  3500,
@@ -247,7 +247,7 @@ func (r *Runner) BaseCacheHits() int64 { return r.cacheHits }
 // New 创建 DAST 探测器。
 func New(f Fetcher, opts Options) *Runner {
 	if opts.MaxParams <= 0 {
-		opts.MaxParams = 24
+		opts.MaxParams = 48
 	}
 	if opts.MaxURLLen <= 0 {
 		opts.MaxURLLen = 2048

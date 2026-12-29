@@ -55,7 +55,7 @@ const authCrawlMaxPages = 24
 // max_pages=4 在 sqli-labs 这类「索引页 + 关卡」结构上连第二层都进不去
 // （首页图片地图 → index-1/2/3.html → Less-N），DAST 有开等于没开。
 // 仅在显式开启 DAST 时抬到这个下限，非 DAST 扫描仍走配置的保守值。
-const dastCrawlMaxPages = 24
+const dastCrawlMaxPages = 48
 
 // Options 每次扫描可单独指定的开关（对齐 /api/scan 平铺 payload）。
 type Options struct {

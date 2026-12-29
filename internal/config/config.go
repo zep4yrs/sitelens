@@ -438,7 +438,7 @@ func Default() *Config {
 			PostLoginMaxAnonChecks: 10,
 		},
 		DAST: DASTConfig{
-			MaxParams:         24,
+			MaxParams:         48,
 			TimeBlind:         true,
 			BoolBlind:         true,
 			BlindThresholdMS:  3500,
