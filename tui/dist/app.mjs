@@ -27,19 +27,26 @@ function platToken(platform, arch) {
 function enginePkgName() {
   return `@fengqiao666/sitelens-${process.platform}-${process.arch}-engine`;
 }
+function isRegularFile(p) {
+  try {
+    return fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
+}
 function resolveEngine() {
   const errs = [];
   const envBin = (process.env.SITELENS_ENGINE || "").trim();
   if (envBin) {
-    if (fs.existsSync(envBin)) return { bin: envBin, from: "SITELENS_ENGINE" };
-    errs.push(`SITELENS_ENGINE \u6307\u5411\u7684\u6587\u4EF6\u4E0D\u5B58\u5728\uFF1A${envBin}`);
+    if (isRegularFile(envBin)) return { bin: envBin, from: "SITELENS_ENGINE" };
+    errs.push(`SITELENS_ENGINE \u4E0D\u662F\u53EF\u6267\u884C\u6587\u4EF6\uFF08\u4E0D\u5B58\u5728\u6216\u662F\u76EE\u5F55\uFF09\uFF1A${envBin}`);
   }
   let pkgDir = null;
   try {
     const req = createRequire(import.meta.url);
     pkgDir = path.dirname(req.resolve(`${enginePkgName()}/package.json`));
     const bin = path.join(pkgDir, `SiteLens_${platToken(process.platform, process.arch)}_engine_${selfVersion()}${EXE}`);
-    if (fs.existsSync(bin)) return { bin, from: enginePkgName(), pkgDir };
+    if (isRegularFile(bin)) return { bin, from: enginePkgName(), pkgDir };
     errs.push(`\u5E73\u53F0\u5305\u5DF2\u88C5\u4F46\u4E8C\u8FDB\u5236\u7F3A\u5931\uFF1A${bin}`);
   } catch (e) {
     errs.push(`\u5E73\u53F0\u5305\u672A\u5B89\u88C5\uFF08${enginePkgName()}\uFF09`);
@@ -47,7 +54,7 @@ function resolveEngine() {
   for (const dir of (process.env.PATH || "").split(path.delimiter)) {
     if (!dir) continue;
     const cand = path.join(dir, `sitelens${EXE}`);
-    if (fs.existsSync(cand)) return { bin: cand, from: "PATH", pkgDir };
+    if (isRegularFile(cand)) return { bin: cand, from: "PATH", pkgDir };
   }
   throw new Error(
     `\u672A\u627E\u5230 SiteLens \u5F15\u64CE\u4E8C\u8FDB\u5236\u3002
@@ -62,26 +69,27 @@ function userDataDir() {
   return path.join(userRoot(), "data");
 }
 var posix = (p) => p.replace(/\\/g, "/");
+var yamlQuote = (p) => JSON.stringify(posix(p));
 function configText({ listen, allowPrivate, mlAssets } = {}) {
-  const data = userDataDir();
+  const data = posix(userDataDir());
   const lines = [
     "store:",
-    `  data_dir: ${posix(data)}/state`,
+    `  data_dir: ${yamlQuote(`${data}/state`)}`,
     "intel:",
-    `  dump_path: ${posix(data)}/intel_dump.json.gz`,
-    `  ranges_path: ${posix(data)}/affected_ranges.json`,
-    `  nvd_path: ${posix(data)}/nvd_cves.json.gz`,
-    `  tpl_intel_path: ${posix(data)}/tpl_intel.json.gz`,
-    `  technologies_path: ${posix(data)}/go/technologies.json`,
-    `  overrides_path: ${posix(data)}/intel_overrides.json`,
+    `  dump_path: ${yamlQuote(`${data}/intel_dump.json.gz`)}`,
+    `  ranges_path: ${yamlQuote(`${data}/affected_ranges.json`)}`,
+    `  nvd_path: ${yamlQuote(`${data}/nvd_cves.json.gz`)}`,
+    `  tpl_intel_path: ${yamlQuote(`${data}/tpl_intel.json.gz`)}`,
+    `  technologies_path: ${yamlQuote(`${data}/go/technologies.json`)}`,
+    `  overrides_path: ${yamlQuote(`${data}/state/intel_overrides.json`)}`,
     "checks:",
-    `  nuclei_dir: ${posix(data)}/nuclei`,
+    `  nuclei_dir: ${yamlQuote(`${data}/nuclei`)}`,
     "active:",
-    `  wordlist_dir: ${posix(data)}/wordlists`
+    `  wordlist_dir: ${yamlQuote(`${data}/wordlists`)}`
   ];
-  if (listen) lines.push("web:", `  listen: 127.0.0.1:${listen}`);
+  if (listen) lines.push("web:", `  listen: ${yamlQuote(`127.0.0.1:${listen}`)}`);
   if (allowPrivate) lines.push("target:", "  allow_private: true");
-  if (mlAssets) lines.push("ml:", `  assets_dir: ${posix(mlAssets)}`, "  predict: true");
+  if (mlAssets) lines.push("ml:", `  assets_dir: ${yamlQuote(mlAssets)}`, "  predict: true");
   return lines.join("\n") + "\n";
 }
 function packageSeedDir() {
@@ -122,6 +130,33 @@ function freePort() {
     srv.on("error", reject);
   });
 }
+function killEngineTree(child) {
+  if (!child || !child.pid) return;
+  if (process.platform === "win32") {
+    try {
+      const tk = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+        windowsHide: true,
+        stdio: "ignore"
+      });
+      tk.on("error", () => {
+      });
+    } catch {
+      try {
+        child.kill();
+      } catch {
+      }
+    }
+    return;
+  }
+  try {
+    process.kill(-child.pid, "SIGTERM");
+  } catch {
+    try {
+      child.kill();
+    } catch {
+    }
+  }
+}
 async function startServe(log = () => {
 }, { allowPrivate = false } = {}) {
   const { bin: binRaw, from } = resolveEngine();
@@ -151,7 +186,10 @@ async function startServe(log = () => {
   const child = spawn(bin, ["-config", cfgPath, "serve"], {
     cwd: process.cwd(),
     stdio: ["ignore", "ignore", "pipe"],
-    windowsHide: true
+    windowsHide: true,
+    // POSIX：独立进程组，stop() 时按组杀（引擎会经 chromedp 拉起 Chrome 子进程，
+    // 只 kill 直接子进程会留下孤儿；Windows 走 taskkill /T）。
+    detached: process.platform !== "win32"
   });
   let errTail = "";
   child.stderr.on("data", (d) => {
@@ -176,10 +214,7 @@ async function startServe(log = () => {
           async stop() {
             if (stopped) return;
             stopped = true;
-            try {
-              child.kill();
-            } catch {
-            }
+            killEngineTree(child);
             try {
               child.stderr?.destroy();
             } catch {
@@ -202,6 +237,10 @@ async function startServe(log = () => {
     } catch {
     }
     if (child.exitCode !== null || spawnErr) {
+      try {
+        fs.rmSync(cfgPath, { force: true });
+      } catch {
+      }
       throw new Error(
         `\u5F15\u64CE serve \u542F\u52A8\u5931\u8D25${spawnErr ? `\uFF08${spawnErr.message}\uFF09` : `\uFF08\u9000\u51FA\u7801 ${child.exitCode}\uFF09`}\uFF1A
 ${errTail}`
@@ -209,8 +248,13 @@ ${errTail}`
     }
     await new Promise((r) => setTimeout(r, 120));
   }
+  killEngineTree(child);
   try {
-    child.kill();
+    child.stderr?.destroy();
+  } catch {
+  }
+  try {
+    fs.rmSync(cfgPath, { force: true });
   } catch {
   }
   throw new Error(`\u5F15\u64CE serve \u542F\u52A8\u8D85\u65F6\uFF1A
@@ -236,7 +280,7 @@ async function api(base, p, method = "GET", body) {
   }
   return r.json();
 }
-var LEVELS = ["quick", "standard", "deep", "full", "assets", "stealth", "apocalypse"];
+var LEVELS = ["quick", "standard", "deep", "full", "exhaustive", "assets", "stealth", "apocalypse"];
 async function scan(base, url, { level = "standard", timeoutSec = 1800, signal, onEvent, onProgress }) {
   const { job_id } = await api(base, "/api/scan", "POST", { url, level });
   const seenEvents = /* @__PURE__ */ new Set();
@@ -301,6 +345,7 @@ var LEVEL_DESC = {
   standard: "\u6807\u51C6\u2014\u2014\u540C\u57DF\u6D45\u722C\u53D6 + \u6307\u7EB9 + \u88AB\u52A8\u68C0\u6D4B",
   deep: "\u6DF1\u5EA6\u2014\u2014check \u6838\u5FC3\u96C6 + DAST \u53C2\u6570\u63A2\u6D4B",
   full: "\u5168\u9762\u2014\u2014\u76EE\u5F55/\u5B50\u57DF/WebShell/\u5168\u91CF check",
+  exhaustive: "\u7A77\u5C3D\u2014\u2014\u5168\u91CF\u9A8C\u8BC1\u96C6 + \u793E\u533A\u6A21\u677F\u6C60\uFF0812000 \u4E0A\u9650\uFF09+ \u6700\u5927\u5B57\u5178",
   assets: "\u8D44\u4EA7\u6D4B\u7ED8\u2014\u2014\u76EE\u5F55/\u5B50\u57DF/\u63A5\u7BA1/\u4E3B\u52A8\u6307\u7EB9",
   stealth: "\u9690\u533F\u2014\u2014\u6D4F\u89C8\u5668 UA + \u88AB\u52A8 + \u7F51\u7EDC\u5C42",
   apocalypse: "\u6BC1\u5929\u706D\u5730\u2014\u2014\u5168\u6A21\u5757 + \u5168\u91CF\u6A21\u677F\uFF08\u4EC5\u6388\u6743\u76EE\u6807\uFF09"
@@ -352,15 +397,17 @@ function App({ onAction }) {
       serve?.stop();
       exit();
     }
-    if (key.ctrlC || key.escape) {
+    if (key.ctrl && input === "c" || key.escape) {
       serve?.stop();
       exit();
     }
   });
   const startScan = async (target, level) => {
     setPhase("scanning");
+    let srv = null;
     try {
-      const srv = await startServe({}, { allowPrivate: process.env.SITELENS_ALLOW_PRIVATE === "1" });
+      srv = await startServe(() => {
+      }, { allowPrivate: process.env.SITELENS_ALLOW_PRIVATE === "1" });
       setServe(srv);
       const job = await scan(srv.baseUrl, target, {
         level,
@@ -369,11 +416,12 @@ function App({ onAction }) {
       });
       setResult(job.results ?? null);
       setPhase("summary");
-      await srv.stop();
     } catch (e) {
       setErr(e.message || String(e));
       setPhase("error");
-      await serve?.stop();
+    } finally {
+      await srv?.stop();
+      setServe(null);
     }
   };
   if (phase === "menu") {

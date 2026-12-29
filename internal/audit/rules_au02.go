@@ -110,7 +110,7 @@ func owaspOf(ruleID string) string { return ruleOWASP[ruleID] }
 // goWeakRandGate math/rand 导入判据：同一行 `rand.Read(b)` 在 crypto/rand
 // 文件里是正确写法，在 math/rand 文件里才是弱随机——只看正则会把本仓
 // 「已用 crypto/rand」的代码也报成 GO-WEAKRAND（实测 desktop-wails/main.go、
-// internal/mcp/confirm.go 等 6 处误报）。
+// internal/mcp/confirm.go 等 9 处误报）。
 var goWeakRandGate = regexp.MustCompile(`"math/rand(?:/v2)?"`)
 
 // mustGoWeakRand GO-WEAKRAND：仅对导入 math/rand 的 Go 文件生效。
