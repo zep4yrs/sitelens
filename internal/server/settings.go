@@ -87,7 +87,11 @@ type settingsConfig struct {
 		MaxPages        int  `json:"max_pages"`
 		RespectRobots   bool `json:"respect_robots"`
 		MaxLinksPerPage int  `json:"max_links_per_page"`
-		TimeoutSec      int  `json:"timeout_sec"`
+		// TimeoutSec 爬取阶段总时长上限（秒）。**指针**：0 是合法取值
+		// （不限时长，页面「0 = 不限」），必须与「字段缺省 = 不修改」区分开。
+		// 旧实现用 int + `> 0` 判定，于是用户在页面填 0 永远存不进去
+		// （保存后仍是旧值，重启更会退回默认 60）。
+		TimeoutSec *int `json:"timeout_sec,omitempty"`
 		// Headless 无头浏览器渲染（SPA 页面 / 动态登录框，登录爆破同样受益）。
 		// 用指针：老缓存的前端不提交该键 → 不改动（D-04 缺省不修改契约）。
 		Headless *bool `json:"headless,omitempty"`
@@ -95,8 +99,10 @@ type settingsConfig struct {
 		HeadlessTimeoutSec int `json:"headless_timeout_sec"`
 	} `json:"crawler"`
 	Scan struct {
-		RateIntervalMS int `json:"rate_interval_ms"`
-		TimeoutSec     int `json:"timeout_sec"`
+		// RateIntervalMS 请求最小间隔（毫秒）。指针：0 = 不限速（合法取值），
+		// nil = 未提交（不改动）。
+		RateIntervalMS *int `json:"rate_interval_ms,omitempty"`
+		TimeoutSec     int  `json:"timeout_sec"`
 	} `json:"scan"`
 	Target struct {
 		AllowPrivate *bool `json:"allow_private,omitempty"`
@@ -125,6 +131,11 @@ type settingsConfig struct {
 	// LoginBrute 登录爆破参数（Issue #113：此前只能手改 yml）。
 	// 字典文件本身走 /api/loginbrute/wordlist 上传接口，不在这里提交。
 	LoginBrute *loginbrutePatch `json:"loginbrute,omitempty"`
+	// Advanced 其余可调配置键（Issue #113：crawler.max_depth、dast.max_params、
+	// batch.workers、audit.max_files 等几十个只能手改 yml 的键）。
+	// 键集合由 settings_advanced.go 的白名单声明，这里是"键 → 值"的裸 map：
+	// 未知键 / 类型不符 / 越界由 validateAdvanced 整单拒绝，不落 yml 不改内存。
+	Advanced map[string]any `json:"advanced,omitempty"`
 }
 
 func (s *Server) settingsCfg() settingsConfig {
@@ -138,11 +149,11 @@ func (s *Server) settingsCfg() settingsConfig {
 		v.Crawler.MaxPages = cfg.Crawler.MaxPages
 		v.Crawler.RespectRobots = cfg.Crawler.RespectRobots
 		v.Crawler.MaxLinksPerPage = cfg.Crawler.MaxLinksPerPage
-		v.Crawler.TimeoutSec = cfg.Crawler.TimeoutSec
+		v.Crawler.TimeoutSec = intPtr(cfg.Crawler.TimeoutSec)
 		v.Crawler.Headless = boolPtr(cfg.Crawler.Headless)
 		v.Crawler.HeadlessTimeoutSec = cfg.Crawler.HeadlessTimeoutSec
 		v.Netsec.PortScan = boolPtr(cfg.Netsec.PortScan)
-		v.Scan.RateIntervalMS = cfg.Scan.RateIntervalMS
+		v.Scan.RateIntervalMS = intPtr(cfg.Scan.RateIntervalMS)
 		v.Scan.TimeoutSec = cfg.Scan.TimeoutSec
 		ap := cfg.Target.AllowPrivate
 		v.Target.AllowPrivate = &ap
@@ -200,11 +211,11 @@ func (s *Server) applySettings(v settingsConfig) {
 	if v.Crawler.MaxLinksPerPage > 0 {
 		newCfg.Crawler.MaxLinksPerPage = v.Crawler.MaxLinksPerPage
 	}
-	if v.Crawler.TimeoutSec > 0 {
-		newCfg.Crawler.TimeoutSec = v.Crawler.TimeoutSec
+	if v.Crawler.TimeoutSec != nil {
+		newCfg.Crawler.TimeoutSec = *v.Crawler.TimeoutSec
 	}
-	if v.Scan.RateIntervalMS >= 0 {
-		newCfg.Scan.RateIntervalMS = v.Scan.RateIntervalMS
+	if v.Scan.RateIntervalMS != nil {
+		newCfg.Scan.RateIntervalMS = *v.Scan.RateIntervalMS
 	}
 	if v.Scan.TimeoutSec > 0 {
 		newCfg.Scan.TimeoutSec = v.Scan.TimeoutSec
@@ -245,6 +256,8 @@ func (s *Server) applySettings(v settingsConfig) {
 	// 登录爆破段：下一次爆破/弱口令审计热生效（字典路径由上传接口单独维护，
 	// 这里只写参数，不动 users_file / passwords_file）。
 	applyLoginBrute(newCfg, v.LoginBrute)
+	// 高级设置段：按白名单写进新快照（已校验，非法值在 hSettingsPut 就 400 了）。
+	applyAdvanced(newCfg, v.Advanced)
 
 	// 原子换枪：此后新请求/新扫描读到新快照；旧快照（含进行中的扫描）
 	// 保持不变，不会被后续写入污染。
@@ -266,24 +279,56 @@ func (s *Server) persistSettings(v settingsConfig) error {
 	if len(data) == 0 {
 		data = []byte("{}\n")
 	}
+	// 只有「本次提交且合法」的键才写：0 值对多数数值项（max_pages /
+	// nuclei_cap / batch.max_urls / timeout_sec …）表示"未提交"，写进 yml
+	// 会被下次 Load 当成 0 又回退默认——正是用户反馈的「重启后恢复原状」。
+	// scan.rate_interval_ms 与 crawler.timeout_sec 例外：0 本身是合法取值
+	// （不限速 / 不限时），照写（config.Load 侧有 keepExplicitZero 兜底）。
 	updates := map[string]map[string]any{
-		"web":    {"listen": v.Web.Listen},
-		"target": {"allow_private": v.Target.AllowPrivate != nil && *v.Target.AllowPrivate},
-		"crawler": {
-			"max_pages":          v.Crawler.MaxPages,
-			"respect_robots":     v.Crawler.RespectRobots,
-			"max_links_per_page": v.Crawler.MaxLinksPerPage,
-			"timeout_sec":        v.Crawler.TimeoutSec,
-		},
-		"scan": {
-			"rate_interval_ms": v.Scan.RateIntervalMS,
-			"timeout_sec":      v.Scan.TimeoutSec,
-		},
-		"checks":  {"nuclei_cap": v.Checks.NucleiCap},
-		"exploit": {"enabled": v.Exploit.Enabled},
-		"intel":   {"overrides_path": v.Intel.OverridesPath},
-		"batch":   {"max_urls": v.Batch.MaxURLs},
+		"web":     {"listen": v.Web.Listen},
 		"ml":      {"predict": v.ML.Predict, "sev_linear": v.ML.SevLinear, "sev_onnx": v.ML.SevONNX},
+		"intel":   {"overrides_path": v.Intel.OverridesPath},
+		"exploit": {"enabled": v.Exploit.Enabled},
+	}
+	if v.Target.AllowPrivate != nil {
+		updates["target"] = map[string]any{"allow_private": *v.Target.AllowPrivate}
+	}
+	crawler := map[string]any{"respect_robots": v.Crawler.RespectRobots}
+	if v.Crawler.MaxPages > 0 {
+		crawler["max_pages"] = v.Crawler.MaxPages
+	}
+	if v.Crawler.MaxLinksPerPage > 0 {
+		crawler["max_links_per_page"] = v.Crawler.MaxLinksPerPage
+	}
+	if v.Crawler.TimeoutSec != nil {
+		crawler["timeout_sec"] = *v.Crawler.TimeoutSec
+	}
+	updates["crawler"] = crawler
+	scan := map[string]any{}
+	if v.Scan.RateIntervalMS != nil {
+		scan["rate_interval_ms"] = *v.Scan.RateIntervalMS
+	}
+	if v.Scan.TimeoutSec > 0 {
+		scan["timeout_sec"] = v.Scan.TimeoutSec
+	}
+	if len(scan) > 0 {
+		updates["scan"] = scan
+	}
+	if v.Checks.NucleiCap > 0 {
+		updates["checks"] = map[string]any{"nuclei_cap": v.Checks.NucleiCap}
+	}
+	if v.Batch.MaxURLs > 0 {
+		updates["batch"] = map[string]any{"max_urls": v.Batch.MaxURLs}
+	}
+	// 高级设置段（白名单键）：值已是校验过的 Go 值（int/bool/string/[]string）。
+	// []string 走 YAML 序列节点（UpsertYAMLSections 支持 list）。
+	for section, kvs := range advancedYAML(v.Advanced) {
+		if updates[section] == nil {
+			updates[section] = map[string]any{}
+		}
+		for k, val := range kvs {
+			updates[section][k] = val
+		}
 	}
 	// D-04：字段缺省时不写 api_token 键（避免把 yml 里的明文 token 抹掉）；
 	// 显式 "" 也要写（清除），非空则覆盖。
@@ -334,7 +379,11 @@ func (s *Server) hSettingsGet(w http.ResponseWriter, r *http.Request) {
 		"autofix":       c.AutoFix,
 		"loginbrute":    s.loginbruteStateOf(s.cfgSnap()),
 		"target":        c.Target,
-		"note":          "保存后：扫描/爬取/内网扫描开关/Token 立即生效；监听地址需重启服务",
+		// 高级设置：其余可调键的当前值 + 字段元数据（分组/标签/类型/范围）。
+		// 前端按 advanced_fields 动态渲染，无需硬编码每一个键。
+		"advanced":        advancedState(s.cfgSnap()),
+		"advanced_fields": advancedSchema(),
+		"note":            "保存后：扫描/爬取/内网扫描开关/Token 立即生效；监听地址需重启服务",
 	}
 	// config_path 含主机用户名/目录结构，仅 admin（none 模式按本机单用户处理）可见。
 	if isAdminRequest(r) && s.cfgPath != "" {
@@ -368,6 +417,16 @@ func (s *Server) hSettingsPut(w http.ResponseWriter, r *http.Request) {
 	if err := validateLoginBrute(v); err != nil {
 		writeJSON(w, 400, map[string]any{"error": err.Error()})
 		return
+	}
+	// Issue #113：高级设置段按白名单校验（未知键 / 类型不符 / 越界整单 400，
+	// 不落 yml 不改内存 —— 与 overrides_path 同样的「要么全成、要么全不成」语义）。
+	if len(v.Advanced) > 0 {
+		vals, aerr := validateAdvanced(v.Advanced)
+		if aerr != nil {
+			writeJSON(w, 400, map[string]any{"error": "高级设置非法：" + aerr.Error()})
+			return
+		}
+		v.Advanced = vals
 	}
 	// BUG-006：overrides_path 会被 OSV 同步当落盘路径使用，必须限定在
 	// 数据目录内；非法值整单拒绝（不落 yml、不改内存），避免"写盘路径

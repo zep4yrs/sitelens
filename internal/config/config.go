@@ -187,6 +187,18 @@ type CrawlerConfig struct {
 	HeadlessAllPages   bool   `yaml:"headless_all_pages"`   // 无头渲染扩展到全部已爬页（默认仅首页；页面多时显著变慢）
 	HeadlessTimeoutSec int    `yaml:"headless_timeout_sec"` // 单页渲染超时（秒）
 	HeadlessExecPath   string `yaml:"headless_exec_path"`   // 浏览器可执行路径（空 = 自动探测；支持 Chrome/Edge/Tabbit 等 Chromium 系）
+	// AuthMaxPages 带认证态扫描的爬取页数上限（默认 24）。
+	//
+	// 匿名态 crawler.max_pages 默认只有 4（保守），但入口带认证态时爬到的是
+	// 登录后可达面，4 页连后台菜单都铺不开（Issue #107 靶场实测只报 3 条）。
+	// 此前该值是引擎里的硬编码常量，设置页调不了。
+	AuthMaxPages int `yaml:"auth_max_pages"`
+	// PostLoginMaxPages 弱口令命中后「带会话复扫」的爬取页数上限（默认 12）。
+	// 复扫是追加面，不占主扫描预算；此前同样是硬编码常量。
+	PostLoginMaxPages int `yaml:"post_login_max_pages"`
+	// PostLoginMaxAnonChecks 「匿名 vs 登录后」逐页可达性差分的匿名探活上限
+	// （默认 10）。每多一页就多一次匿名请求，调大更准也更吵。
+	PostLoginMaxAnonChecks int `yaml:"post_login_max_anon_checks"`
 }
 
 // DASTConfig 参数级注入探测。
@@ -415,12 +427,15 @@ func Default() *Config {
 			NucleiDir: "data/nuclei",
 		},
 		Crawler: CrawlerConfig{
-			MaxPages:           4,
-			RespectRobots:      true,
-			MaxLinksPerPage:    80,
-			TimeoutSec:         60,
-			Headless:           false, // 默认关：需要本机 Chrome/Chromium
-			HeadlessTimeoutSec: 20,
+			MaxPages:               4,
+			RespectRobots:          true,
+			MaxLinksPerPage:        80,
+			TimeoutSec:             60,
+			Headless:               false, // 默认关：需要本机 Chrome/Chromium
+			HeadlessTimeoutSec:     20,
+			AuthMaxPages:           24,
+			PostLoginMaxPages:      12,
+			PostLoginMaxAnonChecks: 10,
 		},
 		DAST: DASTConfig{
 			MaxParams:         24,
@@ -502,6 +517,10 @@ func Default() *Config {
 
 // Load 从 YAML 文件加载配置；文件不存在返回默认值；解析出错返回默认值 + err。
 // 加载后做零值回退：未设置（0/空）的数值项恢复默认，负值视为非法同样回退。
+//
+// 例外（Issue #113「保存后重启又恢复原状」）：对**语义上 0 有意义**的键
+// （scan.rate_interval_ms=0 不限速、crawler.timeout_sec=0 不限时），
+// yml 里显式写的 0 视为有效取值，不再被当"未设置"回退默认。
 func Load(path string) (*Config, error) {
 	cfg := Default()
 	data, err := os.ReadFile(path)
@@ -528,7 +547,64 @@ func Load(path string) (*Config, error) {
 	// 数据写回安装目录。
 	applyEnvOverrides(cfg)
 	cfg.fillDefaults()
+	keepExplicitZero(cfg, data)
 	return cfg, nil
+}
+
+// zeroMeaningful 语义上 0 是有效取值的数值键（点分键）。
+//
+// 这些键写 0 = "不限/关掉该阈值"，不是"没设置"。此前它们与其它数值项一样
+// 被 fillDefaults 归零回默认，导致设置页保存 0 后一重启就弹回默认值。
+var zeroMeaningful = map[string]bool{
+	"scan.rate_interval_ms": true,
+	"crawler.timeout_sec":   true,
+}
+
+// keepExplicitZero 恢复 yml 里显式写 0 的 zeroMeaningful 键。
+//
+// 只在文档里确实写了该键（且值为数值 0）时生效；负值仍按非法回退默认。
+func keepExplicitZero(c *Config, data []byte) {
+	if c == nil || len(data) == 0 {
+		return
+	}
+	zeros := explicitZeroKeys(data)
+	if zeros["scan.rate_interval_ms"] {
+		c.Scan.RateIntervalMS = 0
+	}
+	if zeros["crawler.timeout_sec"] {
+		c.Crawler.TimeoutSec = 0
+	}
+}
+
+// explicitZeroKeys 返回 yml 文档里显式写成数值 0 的键集合（点分键）。
+func explicitZeroKeys(data []byte) map[string]bool {
+	out := map[string]bool{}
+	var root yaml.Node
+	if err := yaml.Unmarshal(data, &root); err != nil || len(root.Content) == 0 {
+		return out
+	}
+	doc := root.Content[0]
+	if doc.Kind != yaml.MappingNode {
+		return out
+	}
+	for i := 0; i+1 < len(doc.Content); i += 2 {
+		section := doc.Content[i].Value
+		sec := doc.Content[i+1]
+		if sec.Kind != yaml.MappingNode {
+			continue
+		}
+		for j := 0; j+1 < len(sec.Content); j += 2 {
+			key := section + "." + sec.Content[j].Value
+			if !zeroMeaningful[key] {
+				continue
+			}
+			val := sec.Content[j+1]
+			if val.Kind == yaml.ScalarNode && val.Tag == "!!int" && strings.TrimSpace(val.Value) == "0" {
+				out[key] = true
+			}
+		}
+	}
+	return out
 }
 
 // applyEnvOverrides 应用运行环境注入的覆盖项（优先级高于 yaml）。
@@ -619,6 +695,9 @@ func (c *Config) fillDefaults() {
 	fillInt(&c.Crawler.MaxLinksPerPage, d.Crawler.MaxLinksPerPage)
 	fillInt(&c.Crawler.TimeoutSec, d.Crawler.TimeoutSec)
 	fillInt(&c.Crawler.HeadlessTimeoutSec, d.Crawler.HeadlessTimeoutSec)
+	fillInt(&c.Crawler.AuthMaxPages, d.Crawler.AuthMaxPages)
+	fillInt(&c.Crawler.PostLoginMaxPages, d.Crawler.PostLoginMaxPages)
+	fillInt(&c.Crawler.PostLoginMaxAnonChecks, d.Crawler.PostLoginMaxAnonChecks)
 
 	fillInt(&c.DAST.MaxParams, d.DAST.MaxParams)
 	fillInt64(&c.DAST.BlindThresholdMS, d.DAST.BlindThresholdMS)

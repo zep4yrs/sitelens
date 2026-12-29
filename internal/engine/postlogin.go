@@ -29,9 +29,11 @@ import (
 )
 
 // postLoginMaxPages 登录后复扫的爬取页数上限（复扫是追加面，不占主预算）。
+// 可由 crawler.post_login_max_pages 覆盖（config.CrawlerConfig）。
 const postLoginMaxPages = 12
 
 // postLoginMaxAnonChecks 「匿名 vs 登录后」逐页可达性差分的匿名探活上限。
+// 可由 crawler.post_login_max_anon_checks 覆盖。
 const postLoginMaxAnonChecks = 10
 
 // cookieFromSetCookie 把命中证据里的 Set-Cookie 列表拼成 Cookie 请求头值。
@@ -121,7 +123,14 @@ func (e *Engine) runPostLoginScan(cfg *config.Config, opts Options, baseURL, log
 	// 会让「登录后可达面」刚到第 2 页就被 cap 掉（后台/管理页全看不到）。
 	// 复扫是追加的面，不占主预算，固定按 postLoginMaxPages 走。
 	cc := cfg.Crawler
-	cc.MaxPages = postLoginMaxPages
+	cc.MaxPages = cfg.Crawler.PostLoginMaxPages
+	if cc.MaxPages <= 0 {
+		cc.MaxPages = postLoginMaxPages
+	}
+	anonCap := cfg.Crawler.PostLoginMaxAnonChecks
+	if anonCap <= 0 {
+		anonCap = postLoginMaxAnonChecks
+	}
 	cr := crawler.New(sc, cc, baseURL)
 	cr.MaxDepth = cfg.Crawler.MaxDepth
 	resCr := cr.Crawl(homeResp, nil)
@@ -134,7 +143,7 @@ func (e *Engine) runPostLoginScan(cfg *config.Config, opts Options, baseURL, log
 	seen := map[string]bool{}
 	for _, p := range resCr.Pages {
 		u := p.FinalURL
-		if u == "" || seen[u] || anonChecked >= postLoginMaxAnonChecks {
+		if u == "" || seen[u] || anonChecked >= anonCap {
 			continue
 		}
 		seen[u] = true

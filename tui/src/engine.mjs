@@ -130,8 +130,12 @@ function configText({ listen, allowPrivate, mlAssets } = {}) {
 /**
  * 确保用户区配置存在，返回其路径。
  *
- * 该文件由 TUI 管理（幂等重写）：npm 线没有别的地方可放配置，用户改了会在
- * 下次命令时被覆盖——需要长期自定义请改用环境变量或桌面版配置文件。
+ * 旧实现每次调用都**整文件重写**（用户改过的 scan/loginbrute/dast 等键在
+ * 下一次命令时被静默抹掉）——这是「设置重启后恢复原状」在 npm 线的根因。
+ *
+ * 现在的语义：文件不存在才写；已存在则**只补齐缺失的受管段**（store/intel/
+ * checks/active 的路径键），其余内容原样保留。受管段的键若已存在也不覆盖
+ * （用户显式改过就尊重它）。
  */
 export function ensureUserConfig() {
   const root = userRoot();
@@ -140,8 +144,57 @@ export function ensureUserConfig() {
   const cfgPath = userConfigPath();
   const mlDir = (process.env.SITELENS_ML_ASSETS || "").trim();
   const mlAssets = mlDir && fs.existsSync(mlDir) ? mlDir : "";
-  fs.writeFileSync(cfgPath, configText({ mlAssets }));
+  if (!fs.existsSync(cfgPath)) {
+    fs.writeFileSync(cfgPath, configText({ mlAssets }));
+    return cfgPath;
+  }
+  // 已存在：只补缺失的键（文本级 merge，不重建整份文档）。
+  let cur = "";
+  try {
+    cur = fs.readFileSync(cfgPath, "utf8");
+  } catch {
+    cur = "";
+  }
+  const merged = mergeManagedConfig(cur, { mlAssets });
+  if (merged !== cur) fs.writeFileSync(cfgPath, merged);
   return cfgPath;
+}
+
+/**
+ * mergeManagedConfig 在原文上补齐受管键（缺失才补，已有则保留）。
+ *
+ * 只处理受管路径段（store.data_dir / intel.* / checks.nuclei_dir /
+ * active.wordlist_dir），其余顶层段（scan / dast / loginbrute / crawler …）
+ * 一律原样保留 —— 用户自己改的值不能被覆盖。
+ */
+export function mergeManagedConfig(src, { mlAssets } = {}) {
+  const text = String(src ?? "");
+  const defaults = configText({ mlAssets });
+  // 按 YAML 顶层段切分默认文本与原文；只把"原文里完全没有"的段追加进去。
+  const defaultsLines = defaults.split("\n").filter((l) => l.length > 0);
+  const existingSections = new Set();
+  for (const line of text.split("\n")) {
+    const m = /^([A-Za-z_][\w-]*):\s*(#.*)?$/.exec(line);
+    if (m) existingSections.add(m[1]);
+  }
+  const missing = [];
+  let cur = null;
+  for (const line of defaultsLines) {
+    const m = /^([A-Za-z_][\w-]*):\s*(#.*)?$/.exec(line);
+    if (m) {
+      cur = m[1];
+      if (existingSections.has(cur)) {
+        cur = null; // 该段已存在：整段跳过（不覆盖用户值）
+        continue;
+      }
+      missing.push(line);
+      continue;
+    }
+    if (cur) missing.push(line);
+  }
+  if (!missing.length) return text;
+  const base = text.replace(/\s*$/, "");
+  return (base ? base + "\n" : "") + missing.join("\n") + "\n";
 }
 
 /**
@@ -268,6 +321,74 @@ export function killEngineTree(child) {
   }
 }
 
+/**
+ * applyServeOverrides 在用户配置原文上只更新「本次 serve 需要的受管键」。
+ *
+ * 受管键：web.listen（本次协商到的端口）、target.allow_private（仅
+ * --allow-private 时写 true，否则不动）、ml.assets_dir（仅环境变量给出时）。
+ * 其余内容（用户从设置页保存的 scan / crawler / dast / loginbrute / audit …）
+ * 一律原样保留 —— 这是「重启后设置不回原状」的关键。
+ */
+export function applyServeOverrides(src, { listen, allowPrivate, mlAssets } = {}) {
+  let text = String(src ?? "");
+  if (listen) text = setTopLevelKey(text, "web", "listen", yamlQuote(`127.0.0.1:${listen}`));
+  if (allowPrivate) text = setTopLevelKey(text, "target", "allow_private", "true");
+  if (mlAssets) {
+    text = setTopLevelKey(text, "ml", "assets_dir", yamlQuote(mlAssets));
+    // predict 默认 true；用户没设过时才补，已有值不动。
+    if (!hasKey(text, "ml", "predict")) text = setTopLevelKey(text, "ml", "predict", "true");
+  }
+  return text;
+}
+
+/** hasKey 判断顶层段里是否已有某个键。 */
+function hasKey(text, section, key) {
+  let inSec = false;
+  for (const line of String(text).split("\n")) {
+    const top = /^([A-Za-z_][\w-]*):\s*(#.*)?$/.exec(line);
+    if (top) { inSec = top[1] === section; continue; }
+    if (!inSec) continue;
+    const kv = /^\s+([A-Za-z_][\w-]*):/.exec(line);
+    if (kv && kv[1] === key) return true;
+  }
+  return false;
+}
+
+/**
+ * setTopLevelKey 在顶层段里设置一个键（已有则原位替换，没有则追加到段尾；
+ * 段不存在则整段追加到文件末尾）。只碰这一个键，其余行逐字保留。
+ */
+function setTopLevelKey(text, section, key, rawValue) {
+  const lines = String(text).split("\n");
+  const out = [];
+  let inSec = false, seenSec = false, seenKey = false;
+  for (const line of lines) {
+    const top = /^([A-Za-z_][\w-]*):\s*(#.*)?$/.exec(line);
+    if (top) {
+      if (inSec && !seenKey) { out.push(`  ${key}: ${rawValue}`); seenKey = true; }
+      inSec = top[1] === section;
+      if (inSec) seenSec = true;
+      out.push(line);
+      continue;
+    }
+    if (inSec) {
+      const kv = /^(\s+)([A-Za-z_][\w-]*):(.*)$/.exec(line);
+      if (kv && kv[2] === key) {
+        out.push(`${kv[1]}${key}: ${rawValue}`);
+        seenKey = true;
+        continue;
+      }
+    }
+    out.push(line);
+  }
+  if (inSec && !seenKey) { out.push(`  ${key}: ${rawValue}`); seenKey = true; }
+  if (!seenSec) {
+    if (out.length && out[out.length - 1].trim() !== "") out.push("");
+    out.push(`${section}:`, `  ${key}: ${rawValue}`);
+  }
+  return out.join("\n");
+}
+
 // startServe 起一次私有 serve：独立端口 + 用户级 profile（~/.sitelens，
 // 历史落 ~/.sitelens/data/state，跨次运行保留）。工作目录指到引擎二进制所在
 // 目录——平台包内捆绑的 data/go/technologies.json（指纹库）按引擎默认
@@ -291,16 +412,23 @@ export async function startServe(log = () => {}, { allowPrivate = false } = {}) 
   const dataDir = path.join(profile, "data");
   fs.mkdirSync(path.join(dataDir, "state"), { recursive: true });
   fs.mkdirSync(path.join(dataDir, "go"), { recursive: true });
-  const cfgPath = path.join(profile, `tui-${port}.yml`);
-  // ML 模型资产就位时自动启用 5.0 融合（cve-tech 先验提权 + 预测富化）；
-  // 未设置则引擎按既有语义静默跳过，主流程零影响。
+  // 配置落点：**固定的 ~/.sitelens/config.yml**（不再每次起一个 tui-<port>.yml）。
+  //
+  // 旧实现每次 serve 都写一份新的 tui-<port>.yml，并在 stop() 时删掉——用户在
+  // 设置页保存的任何值（「保存后写回配置文件」）都随该文件一起消失，下次启动
+  // 又回到默认值。这正是用户反馈的「设置每次重启之后就会恢复原状」。
+  // 现在固定一份用户配置：服务启动时只更新 web.listen（受管键），其余键保留；
+  // 设置页保存写回的也是它，重启后照旧生效。
+  //
   // env 一律 trim：cmd 的 `set VAR=v &&` 链会把尾随空格塞进值里
   const mlDir = (process.env.SITELENS_ML_ASSETS || "").trim();
   const mlAssets = mlDir && fs.existsSync(mlDir) ? mlDir : "";
-  fs.writeFileSync(
-    cfgPath,
-    configText({ listen: port, allowPrivate, mlAssets }),
+  const cfgPath = ensureUserConfig();
+  const nextCfg = applyServeOverrides(
+    fs.readFileSync(cfgPath, "utf8"),
+    { listen: port, allowPrivate, mlAssets },
   );
+  fs.writeFileSync(cfgPath, nextCfg);
   // SITELENS_DEBUG=1：落一份 serve 装配现场（引擎路径 + 生效配置），
   // 排查"ML 没挂/allow_private 没生效"类问题的第一现场
   if ((process.env.SITELENS_DEBUG || "").trim() === "1") {
@@ -362,17 +490,11 @@ export async function startServe(log = () => {}, { allowPrivate = false } = {}) 
             try {
               child.unref();
             } catch {}
-            try {
-              fs.rmSync(cfgPath, { force: true });
-            } catch {}
           },
         };
       }
     } catch {}
     if (child.exitCode !== null || spawnErr) {
-      try {
-        fs.rmSync(cfgPath, { force: true });
-      } catch {}
       throw new Error(
         `引擎 serve 启动失败${spawnErr ? `（${spawnErr.message}）` : `（退出码 ${child.exitCode}）`}：\n${errTail}`,
       );
@@ -382,9 +504,6 @@ export async function startServe(log = () => {}, { allowPrivate = false } = {}) 
   killEngineTree(child);
   try {
     child.stderr?.destroy();
-  } catch {}
-  try {
-    fs.rmSync(cfgPath, { force: true });
   } catch {}
   throw new Error(`引擎 serve 启动超时：\n${errTail}`);
 }

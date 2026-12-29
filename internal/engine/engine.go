@@ -40,7 +40,8 @@ import (
 	"cnb.cool/feng-qiao/sitelens/internal/target"
 )
 
-// authCrawlMaxPages 认证态扫描的爬取页数上限。
+// authCrawlMaxPages 认证态扫描的爬取页数上限的缺省值（可由
+// crawler.auth_max_pages 覆盖，见 config.CrawlerConfig）。
 //
 // 匿名态默认 crawler.max_pages=4（保守，避免扫爆陌生站点）；但入口带认证态时
 // 爬到的是登录后的可达面，4 页连后台菜单都铺不开——Issue #107 靶场（高校
@@ -556,8 +557,12 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 		// （admin.php 的增删改表单、审计日志页）整块进不了爬取队列 ——
 		// Issue #107 靶场配了 auth_login 后只报 3 条即此因。
 		// 匿名态预算不变，认证态按 authCrawlMaxPages 走。
-		if (authDone || strings.TrimSpace(opts.AuthCookie) != "") && cc.MaxPages < authCrawlMaxPages {
-			cc.MaxPages = authCrawlMaxPages
+		authCap := cfg.Crawler.AuthMaxPages
+		if authCap <= 0 {
+			authCap = authCrawlMaxPages
+		}
+		if (authDone || strings.TrimSpace(opts.AuthCookie) != "") && cc.MaxPages < authCap {
+			cc.MaxPages = authCap
 		}
 		if overBudget() {
 			cc.MaxPages /= 2

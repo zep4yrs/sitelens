@@ -49,14 +49,17 @@ npm 线没有安装目录可写，所有可再生数据与状态都落在 `~/.si
 
 | 路径 | 内容 |
 |---|---|
-| `~/.sitelens/config.yml` | TUI 管理的配置（数据路径段） |
+| `~/.sitelens/config.yml` | 引擎配置（设置页保存写回这里；缺失的受管路径段自动补齐） |
 | `~/.sitelens/data/` | 数据资产（指纹库 / 情报 / 模板池 / 字典 / ML 模型） |
 | `~/.sitelens/data/state/` | 扫描历史（`store.data_dir`） |
 | `~/.sitelens/.seed-manifest.json` | 种子交付版本记录 |
 
 首次运行（或引擎版本变化后）会自动把**平台包内置的指纹库**交付到用户区——复用引擎自带的 `update-seed`，按引擎版本收敛：版本变化才覆盖，同版本二次启动是 no-op。
 
-> `config.yml` 由 TUI 管理（幂等重写）。需要长期自定义请改用环境变量或桌面版配置文件。
+> `config.yml` 是**用户配置**：`sitelens serve` 每次启动只更新受管键（`web.listen`
+> / `target.allow_private` / `ml.assets_dir`），其余键（设置页保存的 scan /
+> crawler / dast / loginbrute / audit …）原样保留，重启不回原状。文件不存在时
+> 按默认生成，已存在只补齐缺失的受管段。
 
 ## 引擎二进制解析顺序
 

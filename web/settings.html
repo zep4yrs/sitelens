@@ -435,6 +435,15 @@
       </div>
     </div>
 
+    <!-- 高级设置：后端 advanced_fields 声明的其余可调键（动态渲染）。
+         引擎配置页此前只覆盖十几个键，crawler.max_depth / dast.max_params /
+         batch.workers / audit.max_files 等几十个键只能手改 yml（Issue #113）。 -->
+    <div class="sec" id="adv-settings" hidden>
+      <div class="sec-title">高级设置（其余可调项）</div>
+      <p class="note">按分组展开；保存后对下一次扫描/审计/批量生效。字段与取值范围由引擎的配置白名单给出（未知键不会落盘）。</p>
+      <div id="adv-groups"></div>
+    </div>
+
     <div class="actions">
       <button class="btn" id="save">保存设置</button>
       <span id="saveMsg"></span>
@@ -1227,6 +1236,10 @@
     ui.setv("lb_captcha_type", lb.captcha_type || "digits");
     ui.setChecked("lb_captcha_replay", lb.captcha_replay !== false);
     ui.setv("overrides_path", intel.overrides_path);
+    // 高级设置：按后端字段表把当前值回填到动态控件（控件由 advRender 建）
+    if (ui.setAdv && typeof c.advanced === "object" && c.advanced) {
+      ui.setAdv(c.advanced);
+    }
     return {
       tokenSet: c.api_token_set === true ||
         w.api_token_set === true ||
@@ -1235,9 +1248,12 @@
     };
   }
   window.api.get("/api/settings").then(function (c) {
+    // 高级设置：字段元数据来自后端（advanced_fields），先建控件再回填值。
+    advBuild(c && c.advanced_fields);
     var st = applySettings(c, {
       setv: setv,
-      setChecked: function (id, v) { var el = $(id); if (el) el.checked = !!v; }
+      setChecked: function (id, v) { var el = $(id); if (el) el.checked = !!v; },
+      setAdv: advPaint
     });
     tokenState.set = st.tokenSet;
     tokenState.legacy = st.tokenLegacy;
@@ -1312,6 +1328,7 @@
         captcha_type: getv("lb_captcha_type"),
         captcha_replay: $("lb_captcha_replay").checked
       },
+      advanced: advCollect(),
       intel: { overrides_path: getv("overrides_path") }
     }).then(function (resp) {
       b.disabled = false;
@@ -1329,9 +1346,11 @@
       var clr = $("api_token_clear");
       if (clr) clr.checked = false;
       paintTokenState();
-      // 字典提示里的「最多取 N 条」随 max_users / max_passwords 变化，保存后刷新
+      // 字典提示里的「最多取 N 条」随 max_users / max_passwords 变化，保存后刷新；
+      // 高级设置也要用服务端的最终值刷新一次（含被拒后未改的部分与初值快照）。
       window.api.get("/api/settings").then(function (c2) {
         lbPaintWordlists(c2 && c2.loginbrute);
+        if (c2 && c2.advanced) advPaint(c2.advanced);
       }).catch(function () {});
       m.className = "ok";
       m.textContent = clearTok || (resp && resp.token_cleared) ? "已保存：鉴权已关闭"
@@ -1433,6 +1452,136 @@
       });
     }
   });
+
+  /* ---- 高级设置（后端 advanced_fields 驱动的动态控件） ----
+     键集合不做前端硬编码：GET /api/settings 给 advanced_fields（key/group/
+     label/hint/kind/min/max/enum），这里按分组渲染，保存时按同一份字段表
+     收集成 { "段.键": 值 }。后端白名单校验，未知键/越界整单 400。 */
+  var ADV_FIELDS = [];
+  var ADV_INIT = {}; // 回填时的初始值快照：保存时只提交「改过」的键（避免把 99 个默认值全写进 yml）
+
+  function advBuild(fields) {
+    var box = $("adv-groups");
+    var sec = $("adv-settings");
+    if (!box || !sec) return;
+    ADV_FIELDS = Array.isArray(fields) ? fields : [];
+    box.innerHTML = "";
+    if (!ADV_FIELDS.length) { sec.hidden = true; return; }
+    sec.hidden = false;
+    var groups = [], byName = {};
+    ADV_FIELDS.forEach(function (f) {
+      var g = f.group || "其它";
+      if (!byName[g]) { byName[g] = { name: g, fields: [] }; groups.push(byName[g]); }
+      byName[g].fields.push(f);
+    });
+    groups.forEach(function (g) {
+      var wrap = document.createElement("details");
+      wrap.className = "adv-group";
+      wrap.open = false;
+      var sum = document.createElement("summary");
+      sum.textContent = g.name + "（" + g.fields.length + "）";
+      wrap.appendChild(sum);
+      g.fields.forEach(function (f) {
+        wrap.appendChild(advRow(f));
+      });
+      box.appendChild(wrap);
+    });
+  }
+
+  function advId(key) { return "adv_" + key.replace(/[^a-zA-Z0-9]/g, "_"); }
+
+  function advRow(f) {
+    var row = document.createElement("div");
+    row.className = "row";
+    var lab = document.createElement("label");
+    lab.setAttribute("for", advId(f.key));
+    lab.textContent = f.label || f.key;
+    row.appendChild(lab);
+    var input;
+    if (f.kind === "bool") {
+      input = document.createElement("input");
+      input.type = "checkbox";
+    } else if (f.kind === "enum") {
+      input = document.createElement("select");
+      input.className = "sel";
+      (f.enum || []).forEach(function (e) {
+        var o = document.createElement("option");
+        o.value = e; o.textContent = e;
+        input.appendChild(o);
+      });
+    } else if (f.kind === "list") {
+      input = document.createElement("textarea");
+      input.rows = 2;
+      input.style.width = "320px";
+      input.placeholder = "每行一条";
+    } else if (f.kind === "int") {
+      input = document.createElement("input");
+      input.type = "number";
+      if (f.min != null) input.min = String(f.min);
+      if (f.max != null) input.max = String(f.max);
+      input.style.width = "140px";
+    } else {
+      input = document.createElement("input");
+      input.type = "text";
+      input.style.width = "320px";
+    }
+    input.id = advId(f.key);
+    input.setAttribute("data-adv", f.key);
+    input.setAttribute("data-kind", f.kind || "string");
+    row.appendChild(input);
+    var hint = document.createElement("span");
+    hint.className = "hint inline";
+    var bits = [];
+    if (f.hint) bits.push(f.hint);
+    if (f.kind === "int" && f.min != null && f.max != null) bits.push("范围 " + f.min + "–" + f.max);
+    if (f.reboot) bits.push("重启生效");
+    bits.push(f.key);
+    hint.textContent = bits.join(" · ");
+    row.appendChild(hint);
+    return row;
+  }
+
+  function advPaint(vals) {
+    if (!ADV_FIELDS.length) return;
+    ADV_FIELDS.forEach(function (f) {
+      var el = $(advId(f.key));
+      if (!el) return;
+      var v = vals[f.key];
+      if (f.kind === "bool") el.checked = v === true;
+      else if (f.kind === "list") el.value = Array.isArray(v) ? v.join("\n") : "";
+      else el.value = v == null ? "" : String(v);
+      ADV_INIT[f.key] = advFieldValue(f, el);
+    });
+  }
+
+  /** advFieldValue 取单个控件的当前值（按 kind 归一）。 */
+  function advFieldValue(f, el) {
+    if (f.kind === "bool") return !!el.checked;
+    if (f.kind === "list") {
+      return el.value.split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean);
+    }
+    if (f.kind === "int") {
+      var n = parseInt(el.value, 10);
+      return isNaN(n) ? null : n;
+    }
+    return el.value.trim();
+  }
+
+  /** advCollect 只收集「与回填时不同」的键：没动过的键不进请求体，
+      避免每次保存都把上百个默认值写进 yml（也保证 0 值/空串不会被误提交）。 */
+  function advCollect() {
+    var out = {};
+    if (!ADV_FIELDS.length) return out;
+    ADV_FIELDS.forEach(function (f) {
+      var el = $(advId(f.key));
+      if (!el) return;
+      var cur = advFieldValue(f, el);
+      if (cur === null) return; // 空输入（数值位留空）→ 不提交
+      if (JSON.stringify(cur) === JSON.stringify(ADV_INIT[f.key])) return; // 没改
+      out[f.key] = cur;
+    });
+    return out;
+  }
 
   /* ---- 关于与更新 ---- */
   // 桌面形态判定（5.2.3 修复）：以「壳桥是否可用」为准（D-06 的 window.sitelens.available）。

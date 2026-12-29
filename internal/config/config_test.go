@@ -232,3 +232,92 @@ func TestLoginBruteWordlistResolve(t *testing.T) {
 		t.Errorf("kind 别名归一失败")
 	}
 }
+
+// Issue #113 用户反馈「设置每次重启之后就会恢复原状」的根因之一：
+// 设置页保存会把当前值原样写回 yml，其中 scan.rate_interval_ms=0（不限速）与
+// crawler.timeout_sec=0（不限时）是合法取值，但 fillDefaults 把它们当「未设置」
+// 又回退成默认 400 / 60 —— 一重启就弹回默认值。
+func TestExplicitZeroSurvivesReload(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "sitelens.yml")
+	yml := "scan:\n  rate_interval_ms: 0\ncrawler:\n  timeout_sec: 0\n"
+	if err := os.WriteFile(p, []byte(yml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Scan.RateIntervalMS != 0 {
+		t.Errorf("显式写 0（不限速）被回退成默认值：%d", c.Scan.RateIntervalMS)
+	}
+	if c.Crawler.TimeoutSec != 0 {
+		t.Errorf("显式写 0（不限时）被回退成默认值：%d", c.Crawler.TimeoutSec)
+	}
+	// 缺省（键不存在）仍回退默认值 —— 宽松默认语义不变。
+	p2 := filepath.Join(dir, "bare.yml")
+	if err := os.WriteFile(p2, []byte("scan:\n  timeout_sec: 10\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c2, err := Load(p2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c2.Scan.RateIntervalMS != 400 || c2.Crawler.TimeoutSec != 60 {
+		t.Errorf("未设置的数值项应回退默认：rate=%d crawl=%d", c2.Scan.RateIntervalMS, c2.Crawler.TimeoutSec)
+	}
+	// 负值仍按非法处理（回退默认）。
+	p3 := filepath.Join(dir, "neg.yml")
+	if err := os.WriteFile(p3, []byte("scan:\n  rate_interval_ms: -5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c3, err := Load(p3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c3.Scan.RateIntervalMS != 400 {
+		t.Errorf("负值应回退默认 400，实得 %d", c3.Scan.RateIntervalMS)
+	}
+}
+
+// 新增的可调阈值（此前是引擎里的硬编码常量）必须有默认值且可被 yml 覆盖。
+func TestCrawlerAuthPostLoginDefaults(t *testing.T) {
+	d := Default()
+	if d.Crawler.AuthMaxPages != 24 || d.Crawler.PostLoginMaxPages != 12 || d.Crawler.PostLoginMaxAnonChecks != 10 {
+		t.Fatalf("默认值不符：%+v", d.Crawler)
+	}
+	dir := t.TempDir()
+	p := filepath.Join(dir, "sitelens.yml")
+	yml := "crawler:\n  auth_max_pages: 40\n  post_login_max_pages: 30\n  post_login_max_anon_checks: 20\n"
+	if err := os.WriteFile(p, []byte(yml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Crawler.AuthMaxPages != 40 || c.Crawler.PostLoginMaxPages != 30 || c.Crawler.PostLoginMaxAnonChecks != 20 {
+		t.Fatalf("yml 覆盖未生效：%+v", c.Crawler)
+	}
+}
+
+// UpsertYAMLSections 必须能写 YAML 序列（scan.allow_hosts 这类 []string）。
+func TestUpsertYAMLSequenceValue(t *testing.T) {
+	base := []byte("scan:\n  timeout_sec: 10\n")
+	out, err := UpsertYAMLSections(base, map[string]map[string]any{
+		"scan": {"allow_hosts": []string{"example.com", "*.foo.com"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg Config
+	if err := yaml.Unmarshal(out, &cfg); err != nil {
+		t.Fatalf("写回的 yml 解析失败：%v\n%s", err, out)
+	}
+	if len(cfg.Scan.AllowHosts) != 2 || cfg.Scan.AllowHosts[1] != "*.foo.com" {
+		t.Fatalf("序列值写回失败：%+v", cfg.Scan.AllowHosts)
+	}
+	if cfg.Scan.TimeoutSec != 10 {
+		t.Errorf("同段其它键应保留：%d", cfg.Scan.TimeoutSec)
+	}
+}

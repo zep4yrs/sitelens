@@ -68,6 +68,9 @@ function userRoot() {
 function userDataDir() {
   return path.join(userRoot(), "data");
 }
+function userConfigPath() {
+  return path.join(userRoot(), "config.yml");
+}
 var posix = (p) => p.replace(/\\/g, "/");
 var yamlQuote = (p) => JSON.stringify(posix(p));
 function configText({ listen, allowPrivate, mlAssets } = {}) {
@@ -91,6 +94,55 @@ function configText({ listen, allowPrivate, mlAssets } = {}) {
   if (allowPrivate) lines.push("target:", "  allow_private: true");
   if (mlAssets) lines.push("ml:", `  assets_dir: ${yamlQuote(mlAssets)}`, "  predict: true");
   return lines.join("\n") + "\n";
+}
+function ensureUserConfig() {
+  const root = userRoot();
+  fs.mkdirSync(path.join(root, "data", "go"), { recursive: true });
+  fs.mkdirSync(path.join(root, "data", "state"), { recursive: true });
+  const cfgPath = userConfigPath();
+  const mlDir = (process.env.SITELENS_ML_ASSETS || "").trim();
+  const mlAssets = mlDir && fs.existsSync(mlDir) ? mlDir : "";
+  if (!fs.existsSync(cfgPath)) {
+    fs.writeFileSync(cfgPath, configText({ mlAssets }));
+    return cfgPath;
+  }
+  let cur = "";
+  try {
+    cur = fs.readFileSync(cfgPath, "utf8");
+  } catch {
+    cur = "";
+  }
+  const merged = mergeManagedConfig(cur, { mlAssets });
+  if (merged !== cur) fs.writeFileSync(cfgPath, merged);
+  return cfgPath;
+}
+function mergeManagedConfig(src, { mlAssets } = {}) {
+  const text = String(src ?? "");
+  const defaults = configText({ mlAssets });
+  const defaultsLines = defaults.split("\n").filter((l) => l.length > 0);
+  const existingSections = /* @__PURE__ */ new Set();
+  for (const line of text.split("\n")) {
+    const m = /^([A-Za-z_][\w-]*):\s*(#.*)?$/.exec(line);
+    if (m) existingSections.add(m[1]);
+  }
+  const missing = [];
+  let cur = null;
+  for (const line of defaultsLines) {
+    const m = /^([A-Za-z_][\w-]*):\s*(#.*)?$/.exec(line);
+    if (m) {
+      cur = m[1];
+      if (existingSections.has(cur)) {
+        cur = null;
+        continue;
+      }
+      missing.push(line);
+      continue;
+    }
+    if (cur) missing.push(line);
+  }
+  if (!missing.length) return text;
+  const base = text.replace(/\s*$/, "");
+  return (base ? base + "\n" : "") + missing.join("\n") + "\n";
 }
 function packageSeedDir() {
   const { pkgDir } = resolveEngine();
@@ -157,6 +209,66 @@ function killEngineTree(child) {
     }
   }
 }
+function applyServeOverrides(src, { listen, allowPrivate, mlAssets } = {}) {
+  let text = String(src ?? "");
+  if (listen) text = setTopLevelKey(text, "web", "listen", yamlQuote(`127.0.0.1:${listen}`));
+  if (allowPrivate) text = setTopLevelKey(text, "target", "allow_private", "true");
+  if (mlAssets) {
+    text = setTopLevelKey(text, "ml", "assets_dir", yamlQuote(mlAssets));
+    if (!hasKey(text, "ml", "predict")) text = setTopLevelKey(text, "ml", "predict", "true");
+  }
+  return text;
+}
+function hasKey(text, section, key) {
+  let inSec = false;
+  for (const line of String(text).split("\n")) {
+    const top = /^([A-Za-z_][\w-]*):\s*(#.*)?$/.exec(line);
+    if (top) {
+      inSec = top[1] === section;
+      continue;
+    }
+    if (!inSec) continue;
+    const kv = /^\s+([A-Za-z_][\w-]*):/.exec(line);
+    if (kv && kv[1] === key) return true;
+  }
+  return false;
+}
+function setTopLevelKey(text, section, key, rawValue) {
+  const lines = String(text).split("\n");
+  const out = [];
+  let inSec = false, seenSec = false, seenKey = false;
+  for (const line of lines) {
+    const top = /^([A-Za-z_][\w-]*):\s*(#.*)?$/.exec(line);
+    if (top) {
+      if (inSec && !seenKey) {
+        out.push(`  ${key}: ${rawValue}`);
+        seenKey = true;
+      }
+      inSec = top[1] === section;
+      if (inSec) seenSec = true;
+      out.push(line);
+      continue;
+    }
+    if (inSec) {
+      const kv = /^(\s+)([A-Za-z_][\w-]*):(.*)$/.exec(line);
+      if (kv && kv[2] === key) {
+        out.push(`${kv[1]}${key}: ${rawValue}`);
+        seenKey = true;
+        continue;
+      }
+    }
+    out.push(line);
+  }
+  if (inSec && !seenKey) {
+    out.push(`  ${key}: ${rawValue}`);
+    seenKey = true;
+  }
+  if (!seenSec) {
+    if (out.length && out[out.length - 1].trim() !== "") out.push("");
+    out.push(`${section}:`, `  ${key}: ${rawValue}`);
+  }
+  return out.join("\n");
+}
 async function startServe(log = () => {
 }, { allowPrivate = false } = {}) {
   const { bin: binRaw, from } = resolveEngine();
@@ -167,13 +279,14 @@ async function startServe(log = () => {
   const dataDir = path.join(profile, "data");
   fs.mkdirSync(path.join(dataDir, "state"), { recursive: true });
   fs.mkdirSync(path.join(dataDir, "go"), { recursive: true });
-  const cfgPath = path.join(profile, `tui-${port}.yml`);
   const mlDir = (process.env.SITELENS_ML_ASSETS || "").trim();
   const mlAssets = mlDir && fs.existsSync(mlDir) ? mlDir : "";
-  fs.writeFileSync(
-    cfgPath,
-    configText({ listen: port, allowPrivate, mlAssets })
+  const cfgPath = ensureUserConfig();
+  const nextCfg = applyServeOverrides(
+    fs.readFileSync(cfgPath, "utf8"),
+    { listen: port, allowPrivate, mlAssets }
   );
+  fs.writeFileSync(cfgPath, nextCfg);
   if ((process.env.SITELENS_DEBUG || "").trim() === "1") {
     try {
       fs.writeFileSync(
@@ -227,20 +340,12 @@ async function startServe(log = () => {
               child.unref();
             } catch {
             }
-            try {
-              fs.rmSync(cfgPath, { force: true });
-            } catch {
-            }
           }
         };
       }
     } catch {
     }
     if (child.exitCode !== null || spawnErr) {
-      try {
-        fs.rmSync(cfgPath, { force: true });
-      } catch {
-      }
       throw new Error(
         `\u5F15\u64CE serve \u542F\u52A8\u5931\u8D25${spawnErr ? `\uFF08${spawnErr.message}\uFF09` : `\uFF08\u9000\u51FA\u7801 ${child.exitCode}\uFF09`}\uFF1A
 ${errTail}`
@@ -251,10 +356,6 @@ ${errTail}`
   killEngineTree(child);
   try {
     child.stderr?.destroy();
-  } catch {
-  }
-  try {
-    fs.rmSync(cfgPath, { force: true });
   } catch {
   }
   throw new Error(`\u5F15\u64CE serve \u542F\u52A8\u8D85\u65F6\uFF1A

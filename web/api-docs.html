@@ -118,6 +118,31 @@
   </div>
 
   <div class="sec">
+    <div class="sec-title"><span class="method get">GET</span>/api/settings</div>
+    <p>设置页读取的引擎配置。除既有段（web / crawler / scan / checks / exploit /
+      intel / batch / ml / netsec / autofix / loginbrute / target）外，新增两段：</p>
+    <ul>
+      <li><code>advanced</code>：其余可调配置键的当前值（<code>"段.键" → 值</code>，共 99 项）；</li>
+      <li><code>advanced_fields</code>：字段元数据（key / group / label / hint / kind / min / max / enum），
+        前端按它动态渲染控件，不硬编码键名。</li>
+    </ul>
+    <p>白名单外的键不出现在这两段里，也不能经 PUT 写入。</p>
+  </div>
+
+  <div class="sec">
+    <div class="sec-title"><span class="method put">PUT</span>/api/settings</div>
+    <p>保存引擎配置（写回 .sitelens.yml 并热生效）。新增 <code>advanced</code> 段：
+      <code>{ "advanced": { "batch.workers": 7, "dast.time_blind": false } }</code>。</p>
+    <ul>
+      <li>键必须在白名单内、类型相符、数值在声明范围内，否则**整单 400**（不落 yml、不改内存）；</li>
+      <li>数值 0 是合法取值（如 <code>crawler.timeout_sec=0</code> 不限时、<code>scan.rate_interval_ms=0</code> 不限速）；
+      字段缺省 = 不修改；</li>
+      <li>只提交「改过」的键即可（页面默认如此），未提交的键保持 yml 里的原值。</li>
+    </ul>
+    <pre class="code">→ { "ok": true, "note": "已保存：扫描/爬取/内网扫描开关/Token 立即生效；监听地址需重启服务" }</pre>
+  </div>
+
+  <div class="sec">
     <div class="sec-title"><span class="method get">GET</span>/api/captcha/capability</div>
     <p>登录爆破验证码识别能力探测：
       { "available": bool, "ocr": bool, "click": bool, "slider": bool, "reason": string }。

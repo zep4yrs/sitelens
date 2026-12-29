@@ -182,3 +182,38 @@ test("缺字段/空响应不抛异常（旧引擎/部分字段缺失时页面仍
   // listen 为空时回填 undefined 也不该炸；有 listen 时正常
   assert.equal(applySettings({ listen: "127.0.0.1:1" }, recorder().ui).tokenSet, false);
 });
+
+
+// Issue #113：设置页此前只覆盖十几个键，crawler.max_depth / dast.max_params /
+// batch.workers 等只能手改 yml。高级设置段由后端 advanced_fields 驱动，
+// applySettings 必须把 advanced 的当前值交给 ui.setAdv（动态控件回填）。
+test("高级设置（advanced）回填交给 ui.setAdv", () => {
+  let got = null;
+  const r = recorder();
+  const ui = Object.assign({}, r.ui, { setAdv(v) { got = v; } });
+  applySettings({
+    ...FLAT,
+    advanced: { "crawler.max_depth": 3, "batch.workers": 7, "dast.time_blind": false },
+  }, ui);
+  assert.ok(got, "applySettings 应把 advanced 段交给 ui.setAdv");
+  assert.equal(got["crawler.max_depth"], 3);
+  assert.equal(got["batch.workers"], 7);
+  assert.equal(got["dast.time_blind"], false);
+});
+
+test("无 advanced 段（旧引擎）时不调 setAdv、不抛异常", () => {
+  let called = false;
+  const r = recorder();
+  const ui = Object.assign({}, r.ui, { setAdv() { called = true; } });
+  assert.doesNotThrow(() => applySettings(FLAT, ui));
+  assert.equal(called, false, "响应里没有 advanced 就不该调 setAdv");
+});
+
+test("settings.html 有高级设置容器与动态渲染接线", () => {
+  assert.match(html, /id="adv-groups"/, "应有高级设置渲染容器");
+  assert.match(html, /advanced_fields/, "应按后端字段表渲染（不前端硬编码键名）");
+  assert.match(html, /function advBuild\(/, "应有字段表构建函数");
+  assert.match(html, /function advCollect\(/, "应有保存时的收集函数");
+  // 保存体必须带 advanced 段（否则高级设置在保存时全部丢失）
+  assert.match(html, /advanced:\s*advCollect\(\)/, "PUT 体应带 advanced");
+});
