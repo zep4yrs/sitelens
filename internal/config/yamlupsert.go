@@ -66,24 +66,33 @@ func appendMappingChild(mapNode *yaml.Node, key string) *yaml.Node {
 // setMappingValue 设置映射里键的标量值（不存在则追加）。
 // 值节点按 Go 类型打 tag：bool→!!bool、数值→!!int，字符串→!!str——
 // 否则 yml 写出全为字符串，重新解析 int 字段会失败并整体回退默认。
+// []string 写成 YAML 序列节点（如 scan.allow_hosts）。
 func setMappingValue(mapNode *yaml.Node, key string, val any) {
-	vn := &yaml.Node{Kind: yaml.ScalarNode}
-	switch v := val.(type) {
-	case bool:
-		vn.Tag = "!!bool"
-		vn.Value = fmt.Sprint(v)
-	case int:
-		vn.Tag = "!!int"
-		vn.Value = fmt.Sprint(v)
-	case int64:
-		vn.Tag = "!!int"
-		vn.Value = fmt.Sprint(v)
-	case float64:
-		vn.Tag = "!!float"
-		vn.Value = fmt.Sprint(v)
-	default:
-		vn.Tag = "!!str"
-		vn.Value = fmt.Sprint(v)
+	var vn *yaml.Node
+	if list, ok := val.([]string); ok {
+		vn = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+		for _, it := range list {
+			vn.Content = append(vn.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: it})
+		}
+	} else {
+		vn = &yaml.Node{Kind: yaml.ScalarNode}
+		switch v := val.(type) {
+		case bool:
+			vn.Tag = "!!bool"
+			vn.Value = fmt.Sprint(v)
+		case int:
+			vn.Tag = "!!int"
+			vn.Value = fmt.Sprint(v)
+		case int64:
+			vn.Tag = "!!int"
+			vn.Value = fmt.Sprint(v)
+		case float64:
+			vn.Tag = "!!float"
+			vn.Value = fmt.Sprint(v)
+		default:
+			vn.Tag = "!!str"
+			vn.Value = fmt.Sprint(v)
+		}
 	}
 	for i := 0; i+1 < len(mapNode.Content); i += 2 {
 		if mapNode.Content[i].Value == key {

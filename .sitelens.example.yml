@@ -41,6 +41,9 @@ crawler:
   headless: false             # 无头渲染（SPA 支持；需本机 Chrome/Chromium，缺失自动降级）
   headless_all_pages: false   # 渲染扩展到全部已爬页（默认仅首页；页面多时显著变慢）
   headless_timeout_sec: 20
+  auth_max_pages: 24          # 认证态扫描的爬取页数上限（匿名态默认 max_pages=4 太窄）
+  post_login_max_pages: 12    # 弱口令命中后带会话复扫的页数上限（追加面，不占主预算）
+  post_login_max_anon_checks: 10  # 「匿名 vs 登录后」逐页可达性差分的匿名探活上限
 dast:
   max_params: 24
   time_blind: true
@@ -116,6 +119,8 @@ loginbrute:                  # 仅限授权目标；前端需勾选授权确认
                              # 空 = 验证码表单不做口令爆破（侧信道通道仍跑）
   captcha_type: digits       # 验证码形态 digits | calc（配了 OCR 才生效）
   captcha_replay: true       # 验证码重放/校验缺失（侧信道，独立于 OCR）
+  users_file: ""             # 自定义用户名/账号字典（设置页可上传；空 = 用
+  passwords_file: ""         #   active.wordlist_dir 下的 weak_users.txt / weak_passwords.txt）
   # max_concurrent 为保留键：爆破刻意顺序执行（降低触发账户锁定风险）
 
 audit:

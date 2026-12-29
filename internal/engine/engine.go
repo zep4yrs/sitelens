@@ -40,7 +40,8 @@ import (
 	"cnb.cool/feng-qiao/sitelens/internal/target"
 )
 
-// authCrawlMaxPages 认证态扫描的爬取页数上限。
+// authCrawlMaxPages 认证态扫描的爬取页数上限的缺省值（可由
+// crawler.auth_max_pages 覆盖，见 config.CrawlerConfig）。
 //
 // 匿名态默认 crawler.max_pages=4（保守，避免扫爆陌生站点）；但入口带认证态时
 // 爬到的是登录后的可达面，4 页连后台菜单都铺不开——Issue #107 靶场（高校
@@ -564,8 +565,12 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 		// （admin.php 的增删改表单、审计日志页）整块进不了爬取队列 ——
 		// Issue #107 靶场配了 auth_login 后只报 3 条即此因。
 		// 匿名态预算不变，认证态按 authCrawlMaxPages 走。
-		if (authDone || strings.TrimSpace(opts.AuthCookie) != "") && cc.MaxPages < authCrawlMaxPages {
-			cc.MaxPages = authCrawlMaxPages
+		authCap := cfg.Crawler.AuthMaxPages
+		if authCap <= 0 {
+			authCap = authCrawlMaxPages
+		}
+		if (authDone || strings.TrimSpace(opts.AuthCookie) != "") && cc.MaxPages < authCap {
+			cc.MaxPages = authCap
 		}
 		// DAST 开启时匿名态页数也要抬：默认 crawler.max_pages=4 只够
 		// 「首页 + 3 页」——sqli-labs 这类「索引页 → N 个关卡」的靶场
@@ -1206,9 +1211,9 @@ func (e *Engine) scanImpl(rawURL string, opts Options, onProgress progress, canc
 					}
 				}()
 				users := loginbrute.LoadList(
-					wordlistPath(cfg, "weak_users.txt"), cfg.LoginBrute.MaxUsers)
+					cfg.LoginBruteWordlist(config.WordlistKindUsers), cfg.LoginBrute.MaxUsers)
 				pwds := loginbrute.LoadList(
-					wordlistPath(cfg, "weak_passwords.txt"), cfg.LoginBrute.MaxPasswords)
+					cfg.LoginBruteWordlist(config.WordlistKindPasswords), cfg.LoginBrute.MaxPasswords)
 				// 表单弱口令：爬取阶段发现的登录表单（DVWA/pikachu 这类弱口令
 				// 靶场的入口就在表单里）。此前只做 HTTP Basic 401 审计，
 				// 表单口令完全没覆盖——这是「登录爆破未识别 DVWA 表单」的根因。
@@ -1495,11 +1500,6 @@ func lookupIP(host string) string {
 }
 
 func normalizeKey(u string) string { return strings.TrimSuffix(u, "/") }
-
-// wordlistPath 字典文件路径（wordlist_dir 下）。
-func wordlistPath(cfg *config.Config, name string) string {
-	return filepath.Join(cfg.Active.WordlistDir, name)
-}
 
 // chromeRenderer 把 headless.Chrome 适配为 crawler.Renderer。
 type chromeRenderer struct{ c *headless.Chrome }

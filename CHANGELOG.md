@@ -1,5 +1,20 @@
 # 更新日志
 
+## 未发布
+
+### 设置页补齐引擎配置入口（#113）
+
+- **登录爆破配置进设置页**：`loginbrute.*`（总尝试次数上限、用户名/口令字截取上限、尝试间隔、验证码形态与 OCR 地址、验证码重放探测）此前只能手改 `.sitelens.yml`。现于「设置 → 引擎配置 → 登录爆破」可读可写，保存热生效并写回 yml；非法值（越界、`captcha_type` 未知、OCR 地址非 http(s)）整单 400 拒绝。
+- **登录爆破字典可上传**：新增 `GET/POST/DELETE /api/loginbrute/wordlist?kind=users|passwords`。上传纯文本（每行一个词条，≤1MB）后服务端去空行、去重、保序、上限 5000 条，落到数据目录 `wordlists/`（桌面端安装目录只读，不能覆写随包词表），写 `loginbrute.users_file` / `passwords_file` 指向它并热生效；「恢复内置」删除副本并回退 `active.wordlist_dir` 下词表。multipart 上传与 `/api/audit` 同策略加入来源闸白名单。
+- **顺带补上两个同样只有 yml 入口的开关**：`crawler.headless` / `crawler.headless_timeout_sec`（无头渲染，登录爆破的动态登录框也吃这个开关）与 `netsec.port_scan`（网络层端口探测，默认关）。两个布尔项用「缺省不修改」语义，老缓存前端不回传也不会把它们改回 false。
+- **高级设置：剩下的可调键不再靠手改 yml**：设置页此前只覆盖十几个键，`crawler.max_depth`、`dast.max_params`、`batch.workers`、`audit.max_files`、`active.dir_max_paths`、`scan.max_hops`、`scan.max_concurrent`、`oob.*`、`ssrf.*`、`modules.*` 等 **99 个键只能手改 `.sitelens.yml`**。现在 `GET /api/settings` 增 `advanced`（当前值）+ `advanced_fields`（分组/标签/类型/范围，声明式白名单），设置页按字段表动态渲染分组控件；`PUT /api/settings` 的 `advanced` 段按同一份白名单校验（未知键 / 类型不符 / 越界整单 400，不落 yml 不改内存），合法值热生效并写回。页面只提交「改过」的键，不会把上百个默认值写进 yml。白名单在 `internal/server/settings_advanced.go`，新增配置项只需加一行。
+- **此前硬编码的阈值现在可调**：`crawler.auth_max_pages`（认证态爬取页数，默认 24）、`crawler.post_login_max_pages`（弱口令命中后带会话复扫页数，默认 12）、`crawler.post_login_max_anon_checks`（「匿名 vs 登录后」可达性差分上限，默认 10）——三个原本是引擎里的常量，设置页调不了。
+- **修「设置每次重启之后就恢复原状」**（用户反馈）：
+  - `fillDefaults` 把 yml 里**显式写的 0** 当成「未设置」回退默认：`scan.rate_interval_ms: 0`（不限速）→ 400、`crawler.timeout_sec: 0`（不限时）→ 60，一重启就弹回默认值。现按「文档里是否显式写了数值 0」判定（`config.keepExplicitZero`），负值仍按非法回退；缺省（键不存在）行为不变。
+  - 设置页保存把 `<= 0` 的数值键当成「未提交」，于是 `batch.max_urls`、`crawler.max_pages`、`checks.nuclei_cap` 等在提交里为 0 时会把 yml 里的既有值写成 0，下次启动又回退默认——现只写「本次提交且合法」的键。
+  - `crawler.timeout_sec` / `scan.rate_interval_ms` 改用指针语义（`nil` = 未提交、`0` = 不限），页面填 0 现在真能存住，老缓存前端不回传也不会把它们写成 0。
+  - npm/TUI 线：`ensureUserConfig` 此前每次调用**整文件重写** `~/.sitelens/config.yml`（用户改的 scan/loginbrute 全被抹掉）；`startServe` 每次起一份新的 `tui-<port>.yml` 并在退出时删掉——设置页保存写回的内容随文件一起消失。现固定使用 `config.yml`，启动只更新受管键（`web.listen` / `target.allow_private` / `ml.assets_dir`），其余键原样保留；`ensureUserConfig` 改成「缺失才补」，退出也不再删配置。
+
 ## v5.3.5（2026-12-29）
 
 > 5.3.4 之后的累计更新：引擎与指纹可靠性、桌面壳与工作台加固、登录与弱口令审计、白盒/黑盒纵深，

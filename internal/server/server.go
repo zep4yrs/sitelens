@@ -360,6 +360,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/replay/{id}", s.hReplay)
 	mux.HandleFunc("POST /api/netsec", s.hNetsec)
 	mux.HandleFunc("POST /api/loginbrute", s.hLoginBrute)
+	mux.HandleFunc("GET /api/loginbrute/wordlist", s.hLoginBruteWordlistGet)
+	mux.HandleFunc("POST /api/loginbrute/wordlist", s.hLoginBruteWordlistPut)
+	mux.HandleFunc("DELETE /api/loginbrute/wordlist", s.hLoginBruteWordlistDelete)
 	mux.HandleFunc("GET /api/captcha/capability", s.hCaptchaCapability)
 	mux.HandleFunc("POST /api/audit", s.hAudit)
 	mux.HandleFunc("GET /api/audit/demo", s.hAuditDemo)
@@ -1686,9 +1689,9 @@ func (s *Server) hLoginBrute(w http.ResponseWriter, r *http.Request) {
 		defer bruteClient.Close()
 		f := &httpPoster{c: bruteClient}
 		users := loginbrute.LoadList(
-			filepath.Join(cfg.Active.WordlistDir, "weak_users.txt"), cfg.LoginBrute.MaxUsers)
+			cfg.LoginBruteWordlist(config.WordlistKindUsers), cfg.LoginBrute.MaxUsers)
 		pwds := loginbrute.LoadList(
-			filepath.Join(cfg.Active.WordlistDir, "weak_passwords.txt"), cfg.LoginBrute.MaxPasswords)
+			cfg.LoginBruteWordlist(config.WordlistKindPasswords), cfg.LoginBrute.MaxPasswords)
 		s.jobs.Update(jobID, func(j *store.Job) { j.Status = "running" })
 
 		// SPA 登录页支持：开启无头渲染时先渲染登录页，用渲染后的 DOM 解析表单

@@ -245,6 +245,15 @@
     </div>
 
     <div class="sec">
+      <div class="sec-title">网络层检测（netsec）</div>
+      <div class="row">
+        <label for="netsec_port_scan">端口探测</label>
+        <input type="checkbox" id="netsec_port_scan">
+        <span class="hint inline">额外发 TCP connect 探测常见端口；仅限已授权目标（默认关）。</span>
+      </div>
+    </div>
+
+    <div class="sec">
       <div class="sec-title">爬取</div>
       <div class="row">
         <label>max_pages</label>
@@ -267,6 +276,17 @@
         <input type="checkbox" id="respect_robots">
         <span class="badge hot">立即生效</span>
         <span class="hint inline">本地/靶场（robots 禁爬）需关闭</span>
+      </div>
+      <div class="row">
+        <label for="headless">无头浏览器渲染</label>
+        <input type="checkbox" id="headless">
+        <span class="badge hot">立即生效</span>
+        <span class="hint inline">用本机 Chrome/Edge 渲染 SPA 页面（动态登录框、指纹更准）；未装浏览器自动降级。</span>
+      </div>
+      <div class="row">
+        <label for="headless_timeout_sec">渲染超时（秒）</label>
+        <input type="number" id="headless_timeout_sec" min="1" max="120" value="20">
+        <span class="hint inline">单页渲染等待上限（1–120）。</span>
       </div>
     </div>
 
@@ -321,6 +341,63 @@
     </div>
 
     <div class="sec">
+      <div class="sec-title" id="loginbrute-settings">登录爆破（loginbrute）</div>
+      <p class="note">仅对已获书面授权的目标使用；爆破刻意顺序执行，命中即停。保存后对下一次爆破 / 弱口令审计生效。</p>
+      <div class="row">
+        <label for="lb_max_tries">总尝试次数上限</label>
+        <input type="number" id="lb_max_tries" min="1" max="5000" value="400">
+        <span class="badge hot">立即生效</span>
+        <span class="hint inline">一次爆破最多发出的登录请求数（1–5000）。</span>
+      </div>
+      <div class="row">
+        <label for="lb_max_users">用户名截取上限</label>
+        <input type="number" id="lb_max_users" min="1" max="500" value="8">
+        <span class="hint inline">从用户名（账号）字典里最多取多少条。</span>
+      </div>
+      <div class="row">
+        <label for="lb_max_passwords">口令截取上限</label>
+        <input type="number" id="lb_max_passwords" min="1" max="5000" value="50">
+        <span class="hint inline">从密码字典里最多取多少条。</span>
+      </div>
+      <div class="row">
+        <label for="lb_interval_ms">尝试间隔（毫秒）</label>
+        <input type="number" id="lb_interval_ms" min="1" max="60000" value="150">
+        <span class="hint inline">相邻两次尝试之间等待的毫秒数（降低触发账号锁定风险）。</span>
+      </div>
+      <div class="row">
+        <label for="lb_captcha_type">验证码形态</label>
+        <select class="sel" id="lb_captcha_type">
+          <option value="digits">数字 / 字母识别（digits）</option>
+          <option value="calc">算术计算（calc）</option>
+        </select>
+        <span class="hint inline">仅在配置了 OCR 地址时生效；未配置则遇到验证码表单即跳过。</span>
+      </div>
+      <div class="row">
+        <label for="lb_captcha_ocr_url">验证码 OCR 地址</label>
+        <input type="text" id="lb_captcha_ocr_url" placeholder="http://127.0.0.1:9898" style="width:320px">
+        <span class="hint inline">ddddocr sidecar 地址（python tools/ocr_server.py）；留空 = 不做 OCR。</span>
+      </div>
+      <div class="row">
+        <label for="lb_captcha_replay">验证码重放探测</label>
+        <input type="checkbox" id="lb_captcha_replay">
+        <span class="hint inline">侧信道探测「验证码校验结果被跨步骤复用」，不需要 OCR。</span>
+      </div>
+      <div class="row">
+        <label for="lb_wl_users">用户名字典</label>
+        <input type="file" id="lb_wl_users" accept=".txt,.lst,.dic,.conf,text/plain">
+        <button class="btn ghost small" type="button" id="lb_wl_users_clear">恢复内置</button>
+        <span class="hint inline" id="lb_wl_users_note">每行一个用户名；上传后保存到数据目录，覆盖内置词表。</span>
+      </div>
+      <div class="row">
+        <label for="lb_wl_passwords">密码字典</label>
+        <input type="file" id="lb_wl_passwords" accept=".txt,.lst,.dic,.conf,text/plain">
+        <button class="btn ghost small" type="button" id="lb_wl_passwords_clear">恢复内置</button>
+        <span class="hint inline" id="lb_wl_passwords_note">每行一个口令；上传后保存到数据目录，覆盖内置词表。</span>
+      </div>
+      <p class="note" id="lb_wl_msg" role="status"></p>
+    </div>
+
+    <div class="sec">
       <div class="sec-title" id="autofix-settings">源码审计 · AutoFix</div>
       <div class="row">
         <label for="autofix_enabled">生成修复建议</label>
@@ -356,6 +433,15 @@
         <input type="text" id="overrides_path" style="width:420px">
         <span class="badge reboot">重启生效</span>
       </div>
+    </div>
+
+    <!-- 高级设置：后端 advanced_fields 声明的其余可调键（动态渲染）。
+         引擎配置页此前只覆盖十几个键，crawler.max_depth / dast.max_params /
+         batch.workers / audit.max_files 等几十个键只能手改 yml（Issue #113）。 -->
+    <div class="sec" id="adv-settings" hidden>
+      <div class="sec-title">高级设置（其余可调项）</div>
+      <p class="note">按分组展开；保存后对下一次扫描/审计/批量生效。字段与取值范围由引擎的配置白名单给出（未知键不会落盘）。</p>
+      <div id="adv-groups"></div>
     </div>
 
     <div class="actions">
@@ -1125,6 +1211,9 @@
     ui.setv("max_links_per_page", crawler.max_links_per_page);
     ui.setv("crawl_timeout", crawler.timeout_sec);
     ui.setChecked("respect_robots", crawler.respect_robots);
+    ui.setChecked("headless", crawler.headless === true);
+    ui.setv("headless_timeout_sec", crawler.headless_timeout_sec);
+    ui.setChecked("netsec_port_scan", sec("netsec").port_scan === true);
     ui.setChecked("allow_private", target.allow_private === true);
     ui.setv("rate_interval_ms", scan.rate_interval_ms);
     ui.setv("scan_timeout", scan.timeout_sec);
@@ -1137,7 +1226,20 @@
     ui.setChecked("ml_predict", ml.predict);
     ui.setChecked("ml_sev_linear", ml.sev_linear);
     ui.setChecked("ml_sev_onnx", ml.sev_onnx);
+    var lb = sec("loginbrute");
+    var lbv = function (v) { return v == null || v === 0 ? "" : v; };
+    ui.setv("lb_max_tries", lbv(lb.max_tries));
+    ui.setv("lb_max_users", lbv(lb.max_users));
+    ui.setv("lb_max_passwords", lbv(lb.max_passwords));
+    ui.setv("lb_interval_ms", lbv(lb.interval_ms));
+    ui.setv("lb_captcha_ocr_url", lb.captcha_ocr_url || "");
+    ui.setv("lb_captcha_type", lb.captcha_type || "digits");
+    ui.setChecked("lb_captcha_replay", lb.captcha_replay !== false);
     ui.setv("overrides_path", intel.overrides_path);
+    // 高级设置：按后端字段表把当前值回填到动态控件（控件由 advRender 建）
+    if (ui.setAdv && typeof c.advanced === "object" && c.advanced) {
+      ui.setAdv(c.advanced);
+    }
     return {
       tokenSet: c.api_token_set === true ||
         w.api_token_set === true ||
@@ -1146,13 +1248,17 @@
     };
   }
   window.api.get("/api/settings").then(function (c) {
+    // 高级设置：字段元数据来自后端（advanced_fields），先建控件再回填值。
+    advBuild(c && c.advanced_fields);
     var st = applySettings(c, {
       setv: setv,
-      setChecked: function (id, v) { var el = $(id); if (el) el.checked = !!v; }
+      setChecked: function (id, v) { var el = $(id); if (el) el.checked = !!v; },
+      setAdv: advPaint
     });
     tokenState.set = st.tokenSet;
     tokenState.legacy = st.tokenLegacy;
     paintTokenState();
+    lbPaintWordlists(c.loginbrute);
   }).catch(function (e) {
     /* 401 = 本机存的 Token 与服务端不一致（旧配置/换端口）：给出可恢复入口，
        否则设置页永远打不开、用户无从自救。 */
@@ -1198,8 +1304,11 @@
         max_pages: num("max_pages"),
         respect_robots: $("respect_robots").checked,
         max_links_per_page: num("max_links_per_page"),
-        timeout_sec: num("crawl_timeout")
+        timeout_sec: num("crawl_timeout"),
+        headless: $("headless").checked,
+        headless_timeout_sec: num("headless_timeout_sec")
       },
+      netsec: { port_scan: $("netsec_port_scan").checked },
       scan: { rate_interval_ms: num("rate_interval_ms"), timeout_sec: num("scan_timeout") },
       target: { allow_private: $("allow_private").checked },
       checks: { nuclei_cap: num("nuclei_cap") },
@@ -1210,6 +1319,16 @@
         sev_linear: $("ml_sev_linear").checked,
         sev_onnx: $("ml_sev_onnx").checked
       },
+      loginbrute: {
+        max_tries: num("lb_max_tries"),
+        max_users: num("lb_max_users"),
+        max_passwords: num("lb_max_passwords"),
+        interval_ms: num("lb_interval_ms"),
+        captcha_ocr_url: getv("lb_captcha_ocr_url"),
+        captcha_type: getv("lb_captcha_type"),
+        captcha_replay: $("lb_captcha_replay").checked
+      },
+      advanced: advCollect(),
       intel: { overrides_path: getv("overrides_path") }
     }).then(function (resp) {
       b.disabled = false;
@@ -1227,6 +1346,12 @@
       var clr = $("api_token_clear");
       if (clr) clr.checked = false;
       paintTokenState();
+      // 字典提示里的「最多取 N 条」随 max_users / max_passwords 变化，保存后刷新；
+      // 高级设置也要用服务端的最终值刷新一次（含被拒后未改的部分与初值快照）。
+      window.api.get("/api/settings").then(function (c2) {
+        lbPaintWordlists(c2 && c2.loginbrute);
+        if (c2 && c2.advanced) advPaint(c2.advanced);
+      }).catch(function () {});
       m.className = "ok";
       m.textContent = clearTok || (resp && resp.token_cleared) ? "已保存：鉴权已关闭"
         : (typed ? "已保存：Token 已写入本机浏览器；其它已打开的页面刷新后继续可用"
@@ -1254,6 +1379,209 @@
       b.disabled = false; m.className = "err"; m.textContent = e.message;
     });
   });
+
+  /* ---- 登录爆破字典（上传 / 恢复内置） ---- */
+  var LB_WL = {
+    users: { input: "lb_wl_users", clear: "lb_wl_users_clear", note: "lb_wl_users_note", label: "用户名字典" },
+    passwords: { input: "lb_wl_passwords", clear: "lb_wl_passwords_clear", note: "lb_wl_passwords_note", label: "密码字典" }
+  };
+  function lbWordlistNote(kind, wl) {
+    var el = $(LB_WL[kind].note);
+    if (!el) return;
+    if (!wl || !wl.count) {
+      el.textContent = "未找到内置词表（每行一个词条）。";
+      return;
+    }
+    el.textContent = (wl.source === "custom" ? "当前为自定义字典：" : "当前为内置词表：") +
+      wl.count + " 条（本次爆破最多取 " + wl.limit + " 条）";
+  }
+  function lbPaintWordlists(st) {
+    var wls = (st && st.wordlists) || [];
+    wls.forEach(function (wl) {
+      if (LB_WL[wl.kind]) lbWordlistNote(wl.kind, wl);
+    });
+  }
+  function lbWordlistMsg(text, cls) {
+    var m = $("lb_wl_msg");
+    if (!m) return;
+    m.className = cls || "";
+    m.textContent = text || "";
+  }
+  Object.keys(LB_WL).forEach(function (kind) {
+    var cfg = LB_WL[kind];
+    var inp = $(cfg.input);
+    if (inp) {
+      inp.addEventListener("change", function () {
+        var f = this.files && this.files[0];
+        if (!f) return;
+        if (f.size > 1024 * 1024) {
+          lbWordlistMsg("字典超过 1MB 上限，请裁剪后再上传", "err");
+          this.value = "";
+          return;
+        }
+        var fd = new FormData();
+        fd.append("file", f, f.name);
+        lbWordlistMsg("上传中…", "");
+        fetch("/api/loginbrute/wordlist?kind=" + encodeURIComponent(kind), {
+          method: "POST",
+          headers: window.apiTok ? window.apiTok() : {},
+          body: fd
+        }).then(function (r) {
+          return r.json().then(function (j) { return { ok: r.ok, j: j }; });
+        }).then(function (res) {
+          inp.value = "";
+          if (!res.ok) throw new Error((res.j && res.j.error) || "上传失败");
+          lbWordlistMsg((res.j.note || "已保存") + "（" + cfg.label + "）", "ok");
+          if (res.j.state) lbWordlistNote(kind, res.j.state);
+        }).catch(function (e) {
+          inp.value = "";
+          lbWordlistMsg("上传失败：" + (e && e.message ? e.message : e), "err");
+        });
+      });
+    }
+    var clr = $(cfg.clear);
+    if (clr) {
+      clr.addEventListener("click", function () {
+        lbWordlistMsg("恢复中…", "");
+        window.api.del("/api/loginbrute/wordlist?kind=" + encodeURIComponent(kind)).then(function (r) {
+          lbWordlistMsg((r && r.note) || "已恢复内置词表", "ok");
+          if (r && r.state) lbWordlistNote(kind, r.state);
+        }).catch(function (e) {
+          lbWordlistMsg("恢复失败：" + (e && e.message ? e.message : e), "err");
+        });
+      });
+    }
+  });
+
+  /* ---- 高级设置（后端 advanced_fields 驱动的动态控件） ----
+     键集合不做前端硬编码：GET /api/settings 给 advanced_fields（key/group/
+     label/hint/kind/min/max/enum），这里按分组渲染，保存时按同一份字段表
+     收集成 { "段.键": 值 }。后端白名单校验，未知键/越界整单 400。 */
+  var ADV_FIELDS = [];
+  var ADV_INIT = {}; // 回填时的初始值快照：保存时只提交「改过」的键（避免把 99 个默认值全写进 yml）
+
+  function advBuild(fields) {
+    var box = $("adv-groups");
+    var sec = $("adv-settings");
+    if (!box || !sec) return;
+    ADV_FIELDS = Array.isArray(fields) ? fields : [];
+    box.innerHTML = "";
+    if (!ADV_FIELDS.length) { sec.hidden = true; return; }
+    sec.hidden = false;
+    var groups = [], byName = {};
+    ADV_FIELDS.forEach(function (f) {
+      var g = f.group || "其它";
+      if (!byName[g]) { byName[g] = { name: g, fields: [] }; groups.push(byName[g]); }
+      byName[g].fields.push(f);
+    });
+    groups.forEach(function (g) {
+      var wrap = document.createElement("details");
+      wrap.className = "adv-group";
+      wrap.open = false;
+      var sum = document.createElement("summary");
+      sum.textContent = g.name + "（" + g.fields.length + "）";
+      wrap.appendChild(sum);
+      g.fields.forEach(function (f) {
+        wrap.appendChild(advRow(f));
+      });
+      box.appendChild(wrap);
+    });
+  }
+
+  function advId(key) { return "adv_" + key.replace(/[^a-zA-Z0-9]/g, "_"); }
+
+  function advRow(f) {
+    var row = document.createElement("div");
+    row.className = "row";
+    var lab = document.createElement("label");
+    lab.setAttribute("for", advId(f.key));
+    lab.textContent = f.label || f.key;
+    row.appendChild(lab);
+    var input;
+    if (f.kind === "bool") {
+      input = document.createElement("input");
+      input.type = "checkbox";
+    } else if (f.kind === "enum") {
+      input = document.createElement("select");
+      input.className = "sel";
+      (f.enum || []).forEach(function (e) {
+        var o = document.createElement("option");
+        o.value = e; o.textContent = e;
+        input.appendChild(o);
+      });
+    } else if (f.kind === "list") {
+      input = document.createElement("textarea");
+      input.rows = 2;
+      input.style.width = "320px";
+      input.placeholder = "每行一条";
+    } else if (f.kind === "int") {
+      input = document.createElement("input");
+      input.type = "number";
+      if (f.min != null) input.min = String(f.min);
+      if (f.max != null) input.max = String(f.max);
+      input.style.width = "140px";
+    } else {
+      input = document.createElement("input");
+      input.type = "text";
+      input.style.width = "320px";
+    }
+    input.id = advId(f.key);
+    input.setAttribute("data-adv", f.key);
+    input.setAttribute("data-kind", f.kind || "string");
+    row.appendChild(input);
+    var hint = document.createElement("span");
+    hint.className = "hint inline";
+    var bits = [];
+    if (f.hint) bits.push(f.hint);
+    if (f.kind === "int" && f.min != null && f.max != null) bits.push("范围 " + f.min + "–" + f.max);
+    if (f.reboot) bits.push("重启生效");
+    bits.push(f.key);
+    hint.textContent = bits.join(" · ");
+    row.appendChild(hint);
+    return row;
+  }
+
+  function advPaint(vals) {
+    if (!ADV_FIELDS.length) return;
+    ADV_FIELDS.forEach(function (f) {
+      var el = $(advId(f.key));
+      if (!el) return;
+      var v = vals[f.key];
+      if (f.kind === "bool") el.checked = v === true;
+      else if (f.kind === "list") el.value = Array.isArray(v) ? v.join("\n") : "";
+      else el.value = v == null ? "" : String(v);
+      ADV_INIT[f.key] = advFieldValue(f, el);
+    });
+  }
+
+  /** advFieldValue 取单个控件的当前值（按 kind 归一）。 */
+  function advFieldValue(f, el) {
+    if (f.kind === "bool") return !!el.checked;
+    if (f.kind === "list") {
+      return el.value.split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean);
+    }
+    if (f.kind === "int") {
+      var n = parseInt(el.value, 10);
+      return isNaN(n) ? null : n;
+    }
+    return el.value.trim();
+  }
+
+  /** advCollect 只收集「与回填时不同」的键：没动过的键不进请求体，
+      避免每次保存都把上百个默认值写进 yml（也保证 0 值/空串不会被误提交）。 */
+  function advCollect() {
+    var out = {};
+    if (!ADV_FIELDS.length) return out;
+    ADV_FIELDS.forEach(function (f) {
+      var el = $(advId(f.key));
+      if (!el) return;
+      var cur = advFieldValue(f, el);
+      if (cur === null) return; // 空输入（数值位留空）→ 不提交
+      if (JSON.stringify(cur) === JSON.stringify(ADV_INIT[f.key])) return; // 没改
+      out[f.key] = cur;
+    });
+    return out;
+  }
 
   /* ---- 关于与更新 ---- */
   // 桌面形态判定（5.2.3 修复）：以「壳桥是否可用」为准（D-06 的 window.sitelens.available）。
