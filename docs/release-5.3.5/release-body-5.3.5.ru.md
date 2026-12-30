@@ -48,10 +48,12 @@
 
 ## Загрузки
 
-- Windows x64: `SiteLens-Setup-5.3.5.exe`
-- Linux x64 (Debian/Ubuntu): `SiteLens_5.3.5_amd64.deb`
-- macOS Apple Silicon: `SiteLens_5.3.5_arm64.dmg`
-- `SHA256SUMS.txt`: контрольные суммы SHA-256 для трёх пакетов
+На этой странице версии (CNB) собраны пакеты для Windows и Linux:
+
+- Windows x64: [SiteLens-Setup-5.3.5.exe](https://cnb.cool/feng-qiao/sitelens/-/releases/download/v5.3.5/SiteLens-Setup-5.3.5.exe)
+- Linux x64 (Debian/Ubuntu): [SiteLens_5.3.5_amd64.deb](https://cnb.cool/feng-qiao/sitelens/-/releases/download/v5.3.5/SiteLens_5.3.5_amd64.deb)
+
+`SiteLens_5.3.5_arm64.dmg` для macOS Apple Silicon и `SHA256SUMS.txt` для всех трёх пакетов публикуются в GitHub Release: конвейер CNB работает на Linux, поэтому DMG не собирается и файл контрольных сумм не создаётся.
 
 DMG для macOS не подписан Developer ID и не нотаризован — при первом запуске разрешите его в «Конфиденциальность и безопасность».
 Настольные пакеты не содержат моделей ML / ONNX; предсказания, которым они нужны, пропускаются автоматически.
