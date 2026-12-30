@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 
 namespace SiteLens.Setup;
@@ -10,8 +11,19 @@ public static class Product
     public const string ReceiptName = ".sitelens-install.json";
     public const string UninstallerName = "uninstall.exe";
     public static string Version => typeof(Product).Assembly.GetName().Version!.ToString(3);
-    public static Stream Asset(string name) => typeof(Product).Assembly.GetManifestResourceStream(name)
-        ?? throw new InvalidDataException("安装包资源不完整，请重新下载 SiteLens 安装器。");
+    public static Stream Asset(string name)
+    {
+        // 品牌图标随共享内核编译；Client.zip / Client.sha256 则由 Setup 项目生成并
+        // 嵌入安装器主程序集。分别从两处查找，避免只查 Setup.Core 导致正式包启动失败。
+        var core = typeof(Product).Assembly;
+        var resource = core.GetManifestResourceStream(name)
+            ?? Assembly.GetEntryAssembly()?.GetManifestResourceStream(name)
+            ?? AppDomain.CurrentDomain.GetAssemblies()
+                .Where(assembly => assembly != core && assembly != Assembly.GetEntryAssembly())
+                .Select(assembly => assembly.GetManifestResourceStream(name))
+                .FirstOrDefault(stream => stream is not null);
+        return resource ?? throw new InvalidDataException("安装包资源不完整，请重新下载 SiteLens 安装器。");
+    }
     public static string Platform => "Windows · x64";
 }
 

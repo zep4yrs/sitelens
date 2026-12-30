@@ -1,8 +1,0 @@
-预发布标记：本目录存在此文件表示对应版本是预发布版。
-
-作用（tools/release_upload.sh 与 .github/workflows/desktop-release.yml 读取）：
-1. 重建 CNB Release 时带上 prerelease，不把预发布刷成正式版 / 最新版；
-2. GitHub 侧发布时加 --prerelease，且不更新 desktop-stable 自动更新源
-   （预发布不该被普通用户自动升级到）。
-
-转正时删掉本文件即可。

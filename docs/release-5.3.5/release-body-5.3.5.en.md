@@ -1,6 +1,6 @@
 # SiteLens 5.3.5
 
-**Pre-release.** A roundup of the changes since 5.3.4: the engine is configurable from Settings, black-box
+A roundup of the changes since 5.3.4: the engine is configurable from Settings, black-box
 scanning finds injection classes more readily, default scan scope is one notch wider, and Windows
 uninstall is a custom GUI program.
 
@@ -38,6 +38,7 @@ uninstall is a custom GUI program.
 - Fixed: "Font size" had no visible effect. — @fengqiao(枫桥)
 - Fixed: the CLI/TUI failed to install on some platforms and its config got overwritten. — @Planto-AI(Rey)
 - Fixed several auto-update security issues: strict installer file-name checks, elevation through system APIs, HTTPS enforced for the update manifest and downloads. — @Planto-AI(Rey)
+- Fixed Windows installer startup incorrectly reporting the embedded client payload as incomplete. — @fengqiao(枫桥)
 - Fixed several security boundaries around outbound requests and reports; sensitive data is redacted consistently. — @Planto-AI(Rey) @fengqiao(枫桥)
 - Fixed false positives in self-scanning and unified the version reported in all places. — @fengqiao(枫桥)
 
