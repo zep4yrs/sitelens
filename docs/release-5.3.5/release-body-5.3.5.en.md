@@ -48,10 +48,12 @@ uninstall is a custom GUI program.
 
 ## Downloads
 
-- Windows x64: `SiteLens-Setup-5.3.5.exe`
-- Linux x64 (Debian/Ubuntu): `SiteLens_5.3.5_amd64.deb`
-- macOS Apple Silicon: `SiteLens_5.3.5_arm64.dmg`
-- `SHA256SUMS.txt`: SHA-256 checksums for the three packages
+This release page (CNB) ships the Windows and Linux packages:
+
+- Windows x64: [SiteLens-Setup-5.3.5.exe](https://cnb.cool/feng-qiao/sitelens/-/releases/download/v5.3.5/SiteLens-Setup-5.3.5.exe)
+- Linux x64 (Debian/Ubuntu): [SiteLens_5.3.5_amd64.deb](https://cnb.cool/feng-qiao/sitelens/-/releases/download/v5.3.5/SiteLens_5.3.5_amd64.deb)
+
+The macOS Apple Silicon `SiteLens_5.3.5_arm64.dmg` and the `SHA256SUMS.txt` covering all three packages come from the GitHub Release — the CNB pipeline runs on Linux, so it cannot build the DMG and does not produce a checksum file.
 
 The macOS DMG is not Developer ID signed or notarized; on first launch allow it under "Privacy & Security".
 Desktop packages ship without ML / ONNX model assets; predictions that depend on them are skipped automatically.

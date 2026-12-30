@@ -27,7 +27,7 @@
 | 差分包 | `SiteLens-Setup-<ver>.exe.blockmap` | Windows x64 | ✅（GitHub feed，可选） | — | 与 exe 同名同版本 |
 | 发行说明 | `docs/release-<ver>/release-body-<ver>.md` | — | ✅ | — | 存在；发布前 `【待发布】` 占位必须全部回填 |
 | 发行说明（英文 / 俄文） | `docs/release-<ver>/release-body-<ver>.en.md`、`.ru.md` | — | ✅ | — | 与中文版同结构（新增功能 / 体验优化 / 问题修复 / 其他变更 / 下载 / 升级说明）；每条改动署作者；三份互链。**只随仓库分发**——CNB / GitHub Release 正文仍取中文版（`release_upload.sh` / `desktop-release.yml` 读的文件名不变），外语版供仓库内与 README 链接阅读 |
-| CNB 版本页 | 安装包 + 发行说明 | Windows x64 | ✅ | — | **不上传 latest.yml/blockmap**（防双源漂移） |
+| CNB 版本页 | 安装包 + 发行说明 | Windows x64 + Linux x64（deb） | ✅ | — | **不上传 latest.yml/blockmap**（防双源漂移）；**不放 dmg 与 SHA256SUMS.txt**——dmg 只在 GitHub Actions 的 macos 任务里出，校验清单也只在那边生成，发行说明「下载」一节按此分平台写 |
 | npm CLI/TUI | `@fengqiao666/sitelens-cli` | win/linux/mac，x64/arm64 | ✅ 正式 | npm 完整性 | `bin`/`files`/版本；引擎平台包名与产物命名 |
 | Linux 桌面 | `dist/wails/SiteLens_<ver>_<arch>.deb`、`dist/wails/linux-<arch>/SiteLens/` | Linux x64/arm64 | 🚧 可构建（CI 已验证 amd64 构建+deb） | 未签名（GPG 待） | ELF 魔数、壳/引擎版本一致、engine/data 存在 |
 | macOS 桌面 | `dist/wails/SiteLens_<ver>_<arch>.dmg`、`SiteLens.app` | macOS arm64/x64 | 🚧 代码已移植，待 macOS 实机验证 | 计划 Developer ID + 公证 | Mach-O 魔数、壳/引擎版本一致 |
@@ -92,4 +92,5 @@ pwsh scripts/release/check.ps1 -Strict
 | 日期 | 版本 | 变更 |
 |---|---|---|
 | 2026-11-01 | v0.1 | 初稿：权威来源、产物矩阵、R1–R12 校验规则、usage 与发版衔接。 |
+| 2026-12-30 | v0.3 | 5.3.5 发布时分两处发：CNB 版本页只放 Windows exe 与 Linux deb，macOS dmg 与 SHA256SUMS.txt 走 GitHub Release；矩阵「CNB 版本页」一行与发行说明下载章节统一按此口径写。 |
 | 2026-12-30 | v0.2 | 界面扩到 8 门语言后补文档口径：权威来源加 README 三语；产物矩阵加发行说明英/俄文版；新增 R14 多语言文档门禁（`scripts/docs-i18n.test.mjs`）。 |
