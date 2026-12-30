@@ -14,6 +14,11 @@
     <a href="docs/产品说明.md">产品能力</a> ·
     <a href="docs/开发文档.md">开发文档</a>
   </p>
+  <p>
+    <a href="README.md">简体中文</a> ·
+    <a href="README.en.md">English</a> ·
+    <a href="README.ru.md">Русский</a>
+  </p>
 </div>
 
 ---
@@ -52,6 +57,7 @@
 | 审计源码 | Python、PHP、JavaScript / TypeScript、Java、Go 规则与污点分析；支持的依赖清单 SCA |
 | 复核交付 | 历史与差异、证据记录、离线交互报告、JSON / CSV / Markdown / SARIF / HAR |
 | 自动化 | REST API、批量任务、结构化事实图、MCP stdio 接口、部分发现回归重放 |
+| 界面语言 | 简体中文、English、日本語、한국어、Deutsch、Français、Español、Русский（界面外壳与设置页外观页签） |
 
 ### 一次任务的路径
 
@@ -65,6 +71,42 @@ flowchart LR
 ```
 
 ## 详细说明
+
+<details>
+<summary>界面语言（8 门）与覆盖率边界</summary>
+
+### 支持的语言
+
+| 语言 | 代码 | 自称 |
+| --- | --- | --- |
+| 简体中文 | zh-CN | 简体中文 |
+| English | en-US | English |
+| 日本語 | ja-JP | 日本語 |
+| 한국어 | ko-KR | 한국어 |
+| Deutsch | de-DE | Deutsch |
+| Français | fr-FR | Français |
+| Español | es-ES | Español |
+| Русский | ru-RU | Русский |
+
+在 **设置 → 外观与个性化 → 语言** 切换，选完立即生效并记住。选项列表取自 `i18n.langs()`（单一来源），仍由 `web/js/i18n.js` 异步加载，字典未就绪时按静态两门降级显示，不空着。
+
+短码与地区变体会归到上表某一门：`zh-Hans / zh-TW → zh-CN`、`en-GB → en-US`、`ja / jp → ja-JP`、`ko / kr → ko-KR`、`de-AT → de-DE`、`fr-CA → fr-FR`、`es-419 → es-ES`、`ru → ru-RU`；未知语言回退中文。
+
+切换语言时一并跟随的三处：`<html lang>`（屏幕阅读器发音规则）、字体栈（日文汉字走日文字体栈，不会被中文字体顶成中文写法）、日期与数字的 `toLocaleString()`。
+
+### 已覆盖
+
+导航、模式行、按钮、表单标签、状态提示、空态、严重度、表头、页面标题、无障碍名，以及设置页「外观与个性化」页签的全部文案。
+
+### 还没覆盖（说清楚）
+
+设置页「引擎配置 / 数据管理 / 协议与声明」三个页签正文、工作台左栏选项，以及历史 / 情报 / 攻击链 / 反馈 / API 文档等页面正文仍是中文（约 1.9 万条文案）。字典骨架与门禁已就位，后续按页面逐批补。
+
+### 新增一门语言
+
+在 `web/js/i18n.js` 里加一份与 `zh-CN` 键集合完全对称的字典，并把代码加进 `SUPPORTED` 与 `LANG_NAMES`——设置页选项、皮肤导入导出的语言白名单、短码归一都从同一处取，不用再改页面。`node --test scripts/i18n.test.mjs` 会拦住缺键、缺 `{n}` 占位符和空译文。
+
+</details>
 
 <details>
 <summary>扫描范围、强度与安全控制</summary>
@@ -204,6 +246,9 @@ Go 引擎提供 REST API。MCP stdio server 可向兼容客户端提供能力查
 - [AutoFix 与离线复核](docs/release-5.3.4/AutoFix与离线复核.md)
 - [开发文档](docs/开发文档.md)
 - [桌面端说明](desktop-wails/README.md)
+- [更新日志](CHANGELOG.md)
+- [发行校验口径（release-matrix）](scripts/release/release-matrix.md)
+- [English README](README.en.md) · [Русский README](README.ru.md)
 - [问题反馈](https://github.com/zep4yrs/sitelens/issues)
 
 提交问题前，请移除 Token、账号、真实目标、私网信息和扫描证据。
