@@ -6,6 +6,8 @@
 > 求稳可以继续用 5.3.4。本版的默认扫描范围与登录爆破力度都比之前大，升级前先看文末「升级说明」。
 > 每条改动末尾署了作者：NPC 出的改动记在 @fengqiao(枫桥) 名下，外部贡献记 @Planto-AI(Rey) 名下。
 
+[简体中文](release-body-5.3.5.md) · [English](release-body-5.3.5.en.md) · [Русский](release-body-5.3.5.ru.md)
+
 ## 新增功能
 
 - 界面新增六门常用外语（日本語 / 한국어 / Deutsch / Français / Español / Русский），在「设置 → 外观与个性化 → 语言」里选，选完立即生效并记住。 — @fengqiao(枫桥)
