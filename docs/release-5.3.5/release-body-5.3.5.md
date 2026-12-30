@@ -4,45 +4,44 @@
 默认扫描范围放大一档，Windows 卸载换成自写的带界面程序。
 
 > 求稳可以继续用 5.3.4。本版的默认扫描范围与登录爆破力度都比之前大，升级前先看文末「升级说明」。
-> 每条改动末尾署了作者：NPC 出的改动记在 @fengqiao(枫桥) 名下，外部贡献记 @Planto-AI(Rey) 名下。
 
 [简体中文](release-body-5.3.5.md) · [English](release-body-5.3.5.en.md) · [Русский](release-body-5.3.5.ru.md)
 
 ## 新增功能
 
-- 界面新增六门常用外语（日本語 / 한국어 / Deutsch / Français / Español / Русский），在「设置 → 外观与个性化 → 语言」里选，选完立即生效并记住。 — @fengqiao(枫桥)
-- 设置页里就能配引擎：常用项直接可见，高级项按基础 / 进阶 / 专家三档收起，支持搜索、只看改过的项、一键恢复默认，危险项默认隐藏并标出风险。 — @fengqiao(枫桥)
-- 登录爆破的参数与字典也进了设置页：尝试上限、间隔、验证码相关配置都能改；用户名与口令字典可上传自己的词表，也能一键恢复内置。 — @fengqiao(枫桥)
-- Windows 卸载换成和安装程序同款的带界面程序：确认 → 移除 → 完成，也支持静默卸载；只删除安装时校验过、未被修改的程序文件，用户数据保留。 — @fengqiao(枫桥)
-- 黑盒扫描新增参数名探测：页面上没有链接、没有表单的隐藏参数也能被发现，注入类漏洞的检出明显增加。 — @fengqiao(枫桥)
-- 源码审计增强：PHP 规则扩充并加入误报净化，JavaScript / TypeScript / Java / Go 补上行级污点线索；随程序自带公开漏洞区间库，离线也能查依赖漏洞；支持配置或源码注释豁免，被豁免的条目在报告里单独留痕。 — @fengqiao(枫桥)
-- 登录检测更准：SPA 与 JSON 接口的登录框也能识别，命中弱口令后会带着会话继续检查登录后才能访问的页面。 — @fengqiao(枫桥)
+- 界面新增六门常用外语（日本語 / 한국어 / Deutsch / Français / Español / Русский），在「设置 → 外观与个性化 → 语言」里选，选完立即生效并记住。 — [@zep4yrs](https://github.com/zep4yrs)(枫桥)
+- 设置页里就能配引擎：常用项直接可见，高级项按基础 / 进阶 / 专家三档收起，支持搜索、只看改过的项、一键恢复默认，危险项默认隐藏并标出风险。 — [@zep4yrs](https://github.com/zep4yrs)(枫桥)
+- 登录爆破的参数与字典也进了设置页：尝试上限、间隔、验证码相关配置都能改；用户名与口令字典可上传自己的词表，也能一键恢复内置。 — [@zep4yrs](https://github.com/zep4yrs)(枫桥)
+- Windows 卸载换成和安装程序同款的带界面程序：确认 → 移除 → 完成，也支持静默卸载；只删除安装时校验过、未被修改的程序文件，用户数据保留。 — [@zep4yrs](https://github.com/zep4yrs)(枫桥)
+- 黑盒扫描新增参数名探测：页面上没有链接、没有表单的隐藏参数也能被发现，注入类漏洞的检出明显增加。 — [@zep4yrs](https://github.com/zep4yrs)(枫桥)
+- 源码审计增强：PHP 规则扩充并加入误报净化，JavaScript / TypeScript / Java / Go 补上行级污点线索；随程序自带公开漏洞区间库，离线也能查依赖漏洞；支持配置或源码注释豁免，被豁免的条目在报告里单独留痕。 — [@zep4yrs](https://github.com/zep4yrs)(枫桥)
+- 登录检测更准：SPA 与 JSON 接口的登录框也能识别，命中弱口令后会带着会话继续检查登录后才能访问的页面。 — [@zep4yrs](https://github.com/zep4yrs)(枫桥)
 
 ## 体验优化
 
-- 扫描记录多的时候启动不再卡住。 — @Planto-AI(Rey)
-- 开启无头渲染后，前端渲染页面能正常参与指纹与登录框识别。 — @Planto-AI(Rey)
-- 指纹与组件版本匹配更准，Log4Shell 等历史漏洞重新能命中。 — @Planto-AI(Rey)
-- 默认扫描范围整体放大一档：爬取页数、探测点与字典、源码审计范围都上调，同一目标的覆盖更完整。 — @fengqiao(枫桥)
-- 界面去掉多余的说明文字与徽章，页面更干净。 — @fengqiao(枫桥)
-- 启动动画不再和主界面一起弹出，浅色壁纸上的文字也能看清。 — @fengqiao(枫桥)
-- 攻击链页恢复显示扫描历史，导出 HTML 改为附件下载，自动更新开关状态不再回弹。 — @Planto-AI(Rey)
-- 随包漏洞情报按厂商 / 产品去重，条目少了一半，匹配更快、更省内存。 — @Planto-AI(Rey)
+- 扫描记录多的时候启动不再卡住。 — [@Planto-AI](https://github.com/Planto-AI)(Rey)
+- 开启无头渲染后，前端渲染页面能正常参与指纹与登录框识别。 — [@Planto-AI](https://github.com/Planto-AI)(Rey)
+- 指纹与组件版本匹配更准，Log4Shell 等历史漏洞重新能命中。 — [@Planto-AI](https://github.com/Planto-AI)(Rey)
+- 默认扫描范围整体放大一档：爬取页数、探测点与字典、源码审计范围都上调，同一目标的覆盖更完整。 — [@zep4yrs](https://github.com/zep4yrs)(枫桥)
+- 界面去掉多余的说明文字与徽章，页面更干净。 — [@zep4yrs](https://github.com/zep4yrs)(枫桥)
+- 启动动画不再和主界面一起弹出，浅色壁纸上的文字也能看清。 — [@zep4yrs](https://github.com/zep4yrs)(枫桥)
+- 攻击链页恢复显示扫描历史，导出 HTML 改为附件下载，自动更新开关状态不再回弹。 — [@Planto-AI](https://github.com/Planto-AI)(Rey)
+- 随包漏洞情报按厂商 / 产品去重，条目少了一半，匹配更快、更省内存。 — [@Planto-AI](https://github.com/Planto-AI)(Rey)
 
 ## 问题修复
 
-- 修设置里填的 0（不限速、不限时）重启后被打回默认值。 — @fengqiao(枫桥)
-- 修「选择字体大小」没有反应。 — @fengqiao(枫桥)
-- 修命令行 TUI 在部分平台装不上、配置被意外覆盖。 — @Planto-AI(Rey)
-- 修自动更新的几处安全问题：安装包文件名严格校验、用系统接口提权拉起安装器、更新清单与下载强制 HTTPS。 — @Planto-AI(Rey)
-- 修复 Windows 安装器启动时无法读取内嵌客户端载荷、误报安装包资源不完整的问题。 — @fengqiao(枫桥)
-- 修外部请求与报告的几处安全边界，敏感信息统一脱敏。 — @Planto-AI(Rey) @fengqiao(枫桥)
-- 修自身扫描的误报，并统一各处的版本号自报。 — @fengqiao(枫桥)
+- 修设置里填的 0（不限速、不限时）重启后被打回默认值。 — [@zep4yrs](https://github.com/zep4yrs)(枫桥)
+- 修「选择字体大小」没有反应。 — [@zep4yrs](https://github.com/zep4yrs)(枫桥)
+- 修命令行 TUI 在部分平台装不上、配置被意外覆盖。 — [@Planto-AI](https://github.com/Planto-AI)(Rey)
+- 修自动更新的几处安全问题：安装包文件名严格校验、用系统接口提权拉起安装器、更新清单与下载强制 HTTPS。 — [@Planto-AI](https://github.com/Planto-AI)(Rey)
+- 修复 Windows 安装器启动时无法读取内嵌客户端载荷、误报安装包资源不完整的问题。 — [@zep4yrs](https://github.com/zep4yrs)(枫桥)
+- 修外部请求与报告的几处安全边界，敏感信息统一脱敏。 — [@Planto-AI](https://github.com/Planto-AI)(Rey) [@zep4yrs](https://github.com/zep4yrs)(枫桥)
+- 修自身扫描的误报，并统一各处的版本号自报。 — [@zep4yrs](https://github.com/zep4yrs)(枫桥)
 
 ## 其他变更
 
-- 升级依赖，修掉一处 WebSocket 内存放大漏洞。 — @fengqiao(枫桥)
-- 版本常量、安装程序与启动窗口统一到 5.3.5。 — @fengqiao(枫桥)
+- 升级依赖，修掉一处 WebSocket 内存放大漏洞。 — [@zep4yrs](https://github.com/zep4yrs)(枫桥)
+- 版本常量、安装程序与启动窗口统一到 5.3.5。 — [@zep4yrs](https://github.com/zep4yrs)(枫桥)
 
 ## 下载
 
