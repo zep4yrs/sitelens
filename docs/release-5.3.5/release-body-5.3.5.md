@@ -45,12 +45,12 @@
 
 ## 下载
 
-本页（CNB 版本页）当前提供 Windows 与 Linux 两个安装包：
+CNB 版本页提供 Windows、Linux 与 macOS Apple Silicon 安装包，并附有三端 SHA-256 校验清单：
 
 - Windows x64：[SiteLens-Setup-5.3.5.exe](https://cnb.cool/feng-qiao/sitelens/-/releases/download/v5.3.5/SiteLens-Setup-5.3.5.exe)
 - Linux x64（Debian/Ubuntu）：[SiteLens_5.3.5_amd64.deb](https://cnb.cool/feng-qiao/sitelens/-/releases/download/v5.3.5/SiteLens_5.3.5_amd64.deb)
-
-macOS Apple Silicon 的 `SiteLens_5.3.5_arm64.dmg` 与三个包的 `SHA256SUMS.txt` 由 GitHub Release 提供（CNB 流水线跑在 Linux 上，产不了 dmg，也不生成校验清单）。
+- macOS Apple Silicon：[SiteLens_5.3.5_arm64.dmg](https://cnb.cool/feng-qiao/sitelens/-/releases/download/v5.3.5/SiteLens_5.3.5_arm64.dmg)
+- 校验清单：[SHA256SUMS.txt](https://cnb.cool/feng-qiao/sitelens/-/releases/download/v5.3.5/SHA256SUMS.txt)
 
 macOS DMG 未使用 Developer ID 签名与公证，首次打开需在「隐私与安全性」中手动允许。
 桌面发行包不含 ML / ONNX 模型资产，依赖模型资产的补充预测在资产缺席时自动跳过。
