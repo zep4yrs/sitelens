@@ -186,9 +186,11 @@ jobs:
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
               --title "SiteLens ${VERSION}" \
               --notes-file "docs/release-${VERSION}/release-body-${VERSION}.md" $PRE_FLAG || exit 1
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
-              --latest=$(if [ -n "$PRE_FLAG" ]; then echo false; else echo true; fi)
             gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber release-assets/*
+            # GitHub refuses to set a draft as Latest. Upload first, then publish
+            # the draft and choose its latest status in the same update.
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false \
+              --latest=$(if [ -n "$PRE_FLAG" ]; then echo false; else echo true; fi)
           else
             if [ -n "$PRE_FLAG" ]; then
               gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
